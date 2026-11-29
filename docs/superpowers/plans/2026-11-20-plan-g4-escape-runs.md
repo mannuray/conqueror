@@ -144,6 +144,7 @@ state (AI engine LLD §28.25).
 
 ### Task 12: Floor check 6
 
-- [ ] Restart the helper on the branch; the owner runs `escape_game` (phone screen kept on). Check in the log: no
+- [ ] Quiet laptop (uptime, the helper's AGE line); flash OTA app + source (the bridge changed in f618944); restart
+      the helper on the branch; the owner presses STOP (the game is held) and runs `escape_game` (screen kept on). Check in the log: no
       `no_way` "not in view" with the person in front; record in design-notes.
 

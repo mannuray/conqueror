@@ -4326,7 +4326,8 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
   search on its route's recovery or any backward move (`test_escape_run_never_backs_in_its_route_recovery`).
 - **I1 fixed:** the bridge's run limit counted no time for forward messages 251-300 ms apart (`kRunGapMs` 250 vs the
   drive deadman 300) - a slow laptop (§268.5) drove with the 3 s limit never reached. `kRunGapMs` is now
-  `kRateDeadmanMs`; the engine's `RUN_GAP_S` 0.30 to match (`test_a_run_counts_slow_forward_messages`).
+  `kRateDeadmanMs`; the engine's `RUN_GAP_S` 0.30 to match (`test_a_run_counts_slow_forward_messages`). The bridge's run
+  can drive ~4 s in all (the first second out of view is not counted, R34.15 note); the engine's 2.8 s ends it first.
 - **I2 fixed:** the out-of-view spot was placed from the pose when the picture was processed, not taken (off by
   turn rate x latency: ~10-25 deg in ESCAPE's turn). `World` passes the camera's capture pose
   (`test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at`). ESCAPE's own `Sight` keeps the pose now
@@ -4336,6 +4337,8 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
   ~21 cm against 12 counted (the same ~9 cm shortfall as before this branch). §265.3 corrected. Options: (a) as
   is; (b) count the roll at game speed (a measured 12 cm) - the tank keeps ~9 cm more away; (c) measure the
   keep-out's own stop at 70 % on the floor first. Recommended: (b), and (c) at the next floor run.
+- **Not written:** the reviewer's extra engine test of a catch during the run through the Logo `onCaught` path
+  (the bridge's own catch tests cover it) - in the ledger.
 - **Minors fixed:** ESCAPE's run speed no longer lowers the near-thing cost on seen floor (the unknown term is left
   out, not subtracted); `game_cap.py --save` takes only the measured 50-70 % and prints a refusal; `game_limits`
   keeps a careful file's backing speed; ESCAPE's docstring turn list; the ledger's stale R34.15 line.

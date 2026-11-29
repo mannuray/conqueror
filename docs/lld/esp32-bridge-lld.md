@@ -4135,6 +4135,10 @@ allowed; a turn or a back move unchanged; caught still holds forward behind.
 through; a sighting clears `m_running` (`noteSeen`), as does a new run (`startRun`). `playGate` is no longer `const`.
 Native tests 1029 / 1029.
 
+**Note (G4 final review I1, design-notes §269):** the 3 s counts forward moves once out of view beyond `kUnseenMs`;
+in the first second out of view a forward move goes through `KeepOut::forward` (beyond ±60 deg: allowed) and is not
+counted, so the run can drive up to ~4 s in all. The engine's own `RUN_MAX_S` 2.8 s ends it first.
+
 ### R34.16 Turns past an echo when the child is behind; the run rule for ESCAPE only (design-notes §255, owner 2026-11-20)
 
 **Blind turn** (`GameMode::playGate`, out of view beyond 1 s, last seen from `kBlindTurnCm` 30): passes when the sonar

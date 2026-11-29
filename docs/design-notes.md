@@ -4280,3 +4280,18 @@ cm/s from its FOL / ESCT decision lines; phases from the ESCT state changes (1 s
 4. **FOLLOW lost the person 4 times** (`lost`), the next FACE found them again within ~2 s.
 5. **3 of 4 runs ended 7046 "The page was closed or hidden"**: the phone's screen locked or it switched away.
 6. Known small items seen again: the caught count carries into the next run (1 at arming), 4 NOT_OWNER nacks.
+
+## 267. ESCAPE waits up to 1 s for a sighting before it gives up (proposed 2026-11-29, from §266.2)
+**The finding (run 40, picture by picture):** each of the 4 `no_way` starts fell on the one picture that missed
+the person, between pictures that saw them (e.g. seen at 37.685 / .793 / .896, missed at .917 - ESCAPE started
+there - seen again at .958). The next sighting came 0.04-0.44 s later every time. ESCAPE's start decides on the one
+instant it begins (`_start`: not seen, or the estimate older than `FRESH_US` 0.3 s → `NO_WAY`).
+**Options:** (a) start from the held estimate (last distance and direction) - acts on a picture up to a second old;
+(b) **wait up to 1 s for a fresh sighting**, standing still, then decide exactly as today; (c) no change (the
+Logo program could repeat the word - every program would have to).
+**Recommendation: (b).** The decision still rests only on a fresh sighting (the M1 rule, `FRESH_US`, is unchanged),
+the wait is the bridge's own unseen time (`kUnseenMs` 1 s, "hold, then look") and the engine's `LOST_S` 1 s, and the
+tank stands still while it waits (STOP is always safe; caught is still only a sighting or a touch, §248). A person
+behind or truly gone still ends `NO_WAY`, 1 s later than today. All 4 starts of run 40 would have run.
+**Test change (owner's decision):** `test_escape_never_starts_on_an_old_estimate` today expects `NO_WAY` on the
+first tick; it would expect no move and `NO_WAY` after the wait - the same "never acts on an old estimate", later.

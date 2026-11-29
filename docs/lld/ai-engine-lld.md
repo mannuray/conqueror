@@ -4150,3 +4150,36 @@ Tests: `test_game_limits_are_quicker` (30 / 30 / 25 / back 30); `test_backing_ra
 30); `test_speed_cap_ignores_unknown_floor_when_asked` (an all-unknown map: 30 with `unknown_slows=False`, less
 without; a near thing still slows both); `test_roam_keeps_its_planner_untrusted_when_asked`;
 `test_follow_brakes_only_in_the_last_30_cm`.
+
+
+### 28.27 ESCAPE waits for a sighting at its start (design-notes §267, proposed 2026-11-29)
+
+`EscapeSkill` in state `start`, with no fresh sighting in view (`p is None`, not `seen`, no distance, beyond
+`VIEW_DEG`, or older than `FRESH_US`), no longer ends at once: it commands `STOP` and stays in `start` until
+**`START_WAIT_S` 1.0** (= `LOST_S`, the bridge's `kUnseenMs`) has passed since its first tick, then ends `NO_WAY` with
+today's details. A fresh sighting in view within the wait goes on exactly as today (near: back off; farther: watch).
+Nothing else in ESCAPE changes; FACE and FOLLOW are untouched.
+
+```mermaid
+stateDiagram-v2
+  [*] --> start
+  start --> start : no fresh sighting in view, waited < START_WAIT_S (STOP)
+  start --> failed : no fresh sighting in view for START_WAIT_S (NO_WAY)
+  start --> back : fresh sighting within ESCAPE_FROM_M
+  start --> watch : fresh sighting farther
+```
+
+```mermaid
+classDiagram
+  class EscapeSkill {
+    +state
+    -_start_s : float | None
+    -_start(now_s, at, inp) SkillOut
+  }
+  note for EscapeSkill "START_WAIT_S = 1.0 (= LOST_S)"
+```
+
+Tests: `test_escape_waits_for_a_flickering_sighting` (unseen for the first 0.3 s, then seen at 0.25 m ahead: no
+move while unseen, then the back-off); `test_escape_unseen_never_starts` (unchanged: behind, or nobody - `NO_WAY`,
+never moved); `test_escape_never_starts_on_an_old_estimate` (changed, owner: an old estimate - no move, `NO_WAY`
+once `START_WAIT_S` has passed, not on the first tick).

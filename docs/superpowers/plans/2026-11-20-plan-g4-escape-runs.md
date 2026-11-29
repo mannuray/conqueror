@@ -132,3 +132,18 @@ state (AI engine LLD §28.25).
 - [ ] Charge the battery; flash (OTA app + source); `game_cap.py` on the floor (what moves: straight steps of ~1 m
       each); the owner saves the cap with the button. Compare the printed roll with the learned one.
 - [ ] The helper; the owner runs FOLLOW and `escape_game.logo`. Results in design-notes.
+
+### Task 11: ESCAPE waits up to 1 s for a sighting (§267, after the owner's approval)
+
+**Files:** `ai-engine/src/conqueror_ai/domain/drive/game_skills.py`, `ai-engine/tests/test_game_skills.py`.
+
+**Produces:** `START_WAIT_S` 1.0 and the waiting `start` state (AI engine LLD §28.27).
+
+- [ ] `test_escape_waits_for_a_flickering_sighting` and the changed `test_escape_never_starts_on_an_old_estimate`:
+      FAIL; implement; engine suite + ruff + pyright. Commit `fix(ai): ESCAPE waits for a sighting at its start`.
+
+### Task 12: Floor check 6
+
+- [ ] Restart the helper on the branch; the owner runs `escape_game` (phone screen kept on). Check in the log: no
+      `no_way` "not in view" with the person in front; record in design-notes.
+

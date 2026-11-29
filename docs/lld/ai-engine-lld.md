@@ -4012,7 +4012,7 @@ classDiagram
   class EscapeSkill {
     +ESCAPE_FROM_M = 0.80
     +RUN_SHORTER_M = (0.50, 0.30)
-    +RUN_GAP_S = 0.25
+    +RUN_GAP_S = 0.30
     +RUN_COUNTS_M = 0.10
     +RUN_START_S = 1.0
     +RUN_TRIES = 3
@@ -4183,3 +4183,18 @@ Tests: `test_escape_waits_for_a_flickering_sighting` (unseen for the first 0.3 s
 move while unseen, then the back-off); `test_escape_unseen_never_starts` (unchanged: behind, or nobody - `NO_WAY`,
 never moved); `test_escape_never_starts_on_an_old_estimate` (changed, owner: an old estimate - no move, `NO_WAY`
 once `START_WAIT_S` has passed, not on the first tick).
+
+### 28.28 The G4 final review's fixes (design-notes §269)
+
+- `EscapeSkill._running`: once the try has counted, the route skill's `recover` state or any backward command ends
+  the run to the search; before it counted, the same drops the try (C1, S4: the run never backs).
+- `RUN_GAP_S` 0.30 (= the bridge's `kRunGapMs` = `kRateDeadmanMs`, I1); a longer gap (a turn between tries)
+  counts one tick, not the cap (the bridge counts none).
+- `World` hands `PersonWatch.update` the camera's capture pose (`taken_at(cam)`), not the pose now (I2).
+- `CostMap.outline_cost(xy, unknown_counts=True)` and `Footprint.highest_cost(..., unknown_counts=True)`:
+  `Planner.speed_cap` with `unknown_slows=False` leaves the unknown term out rather than subtracting it (m1).
+- `game_limits` keeps a file's lower `back_cms` (m3).
+
+Tests: `test_escape_run_never_backs_in_its_route_recovery`, `test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at`,
+`test_a_near_thing_on_seen_floor_slows_the_run_as_much_as_any_move`, `test_game_limits_keep_a_careful_files_backing`;
+bridge `test_a_run_counts_slow_forward_messages`.

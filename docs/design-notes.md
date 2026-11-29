@@ -4259,8 +4259,10 @@ mean counts in the 1 s ease-off after drive_rate 0.
    (mean 29.2) cm/s; rolls 8.7, 8.8, 10.5, 10.8, 12.1 / 12.0 cm. Cap for ≤ 30 cm/s: **70 %, saved with the button**
    (was 45 % ≈ 25 cm/s, §233). The speed still rises at 70 %, so 30 cm/s lies just above it (~72 %, by eye from
    the table); the tool's steps stop at 70 %, which keeps the cap at or under the owner's 30.
-3. **The roll matches the bridge's stop distance:** ~12 cm from ~29 cm/s, and the keep-out's stopCm counts
-   3 + 30 × 0.3 = 12 cm (R34.18).
+3. ~~The roll matches the bridge's stop distance~~ **Corrected (G4 final review I3, §269):** the 12 cm measured is
+   the roll after the stop alone; the keep-out's stopCm (3 + 30 × 0.3 = 12 cm) is the learned roll (3 cm, from slow
+   stops) plus the reaction travel (9 cm). The real travel is ~9 + 12 = 21 cm against 12 counted - the same
+   shortfall as before this branch (~9 cm at the 45 % cap). An owner decision, §269.
 4. **Tool fix:** the save after a long "save?" prompt went to a closed socket (the bridge drops a client silent
    for 3 s, §142). Now the save opens a fresh connection and keeps it alive, and `--save PCT` saves a cap measured
    before without driving again (`test_save_takes_a_measured_cap_without_driving_again`).
@@ -4316,3 +4318,24 @@ in the Playwright browser on the laptop. Times are the helper's clock; ages are 
    Studio - not this project's). The helper's age split shows it: picture → estimate 389 ms median (was ~156) and
    the person message 469-618 ms old when sent (90th percentile 1.0-1.5 s), so most messages arrive older than the
    bridge's 300 ms and are not news. The bridge held as designed. Floor tests need a quiet laptop.
+
+## 269. Plan G4 final review (Opus, whole branch 1e68226..f87c135, 2026-11-29)
+Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 and the §267 wait passed.
+- **C1 fixed:** once ESCAPE's run had counted, its route skill's stuck recovery could back straight up 0.20 m at
+  18 cm/s - towards the unseen person (S4); the bridge lets a skill's backing through. The run now ends to the
+  search on its route's recovery or any backward move (`test_escape_run_never_backs_in_its_route_recovery`).
+- **I1 fixed:** the bridge's run limit counted no time for forward messages 251-300 ms apart (`kRunGapMs` 250 vs the
+  drive deadman 300) - a slow laptop (§268.5) drove with the 3 s limit never reached. `kRunGapMs` is now
+  `kRateDeadmanMs`; the engine's `RUN_GAP_S` 0.30 to match (`test_a_run_counts_slow_forward_messages`).
+- **I2 fixed:** the out-of-view spot was placed from the pose when the picture was processed, not taken (off by
+  turn rate x latency: ~10-25 deg in ESCAPE's turn). `World` passes the camera's capture pose
+  (`test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at`). ESCAPE's own `Sight` keeps the pose now
+  for in-view sightings (pre-existing, its estimate carries no capture pose) - ruled: deferred.
+- **I3, owner's decision:** the keep-out's stopping distance counts the learned roll (3 cm, slow stops) plus the
+  reaction travel (9 cm at 30 cm/s); the floor measured a 12 cm roll from ~29 cm/s (§265), so the real travel is
+  ~21 cm against 12 counted (the same ~9 cm shortfall as before this branch). §265.3 corrected. Options: (a) as
+  is; (b) count the roll at game speed (a measured 12 cm) - the tank keeps ~9 cm more away; (c) measure the
+  keep-out's own stop at 70 % on the floor first. Recommended: (b), and (c) at the next floor run.
+- **Minors fixed:** ESCAPE's run speed no longer lowers the near-thing cost on seen floor (the unknown term is left
+  out, not subtracted); `game_cap.py --save` takes only the measured 50-70 % and prints a refusal; `game_limits`
+  keeps a careful file's backing speed; ESCAPE's docstring turn list; the ledger's stale R34.15 line.

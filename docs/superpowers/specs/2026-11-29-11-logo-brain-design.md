@@ -1,6 +1,6 @@
 # Spec 11 - The brain in Logo: lists, a word per engine capability, FIND / WANDER / EXPLORE as built-in procedures
 
-Status: **DRAFT** for owner review · Date: 2026-11-29 · Decision record: `docs/design-notes.md` §264, §271
+Status: **APPROVED in principle** (owner 2026-11-29: "seems good" - §9 answered with the recommendations; a spec review follows) · Date: 2026-11-29 · Decision record: `docs/design-notes.md` §264, §271
 Builds on: Spec 5 (Tank Logo, Revisions 2-3), Spec 8 §4.3-§4.5 (the AI words, the skill server), Spec 9 (explore
 without bumping), Spec 10 (people games; G5 and §6 "FIND, WANDER and EXPLORE later as prebuilt Logo programs").
 
@@ -134,12 +134,12 @@ page. A program can only ask for spots; only `GOTO` moves, through the same plan
 2. The engine words of §4 (AI engine LLD + Tank Logo LLD for the words; own plan).
 3. The library and the replacement checks (§5-§6; own plan).
 
-## 9. Open for the owner
+## 9. Owner's answers (2026-11-29)
 
-1. **How the replay runs a Logo FIND (§6):** the tank's own Logo runner built for the laptop (recommended - one
-   Logo, and the replay tests exactly what the tank runs) or replays only on the floor (no replay check).
-2. The "+20 %" time allowance for the first Logo FIND (§6).
-3. Anything in §4 to rename (the names follow the current words' style).
+1. **The replay runs a Logo FIND with the tank's own Logo runner built for the laptop** (one Logo; the replay tests
+   what the tank runs).
+2. **+20 %** time allowance for the first Logo FIND.
+3. The word names stay as in §4.
 
 ## 10. My calls (for the owner to check)
 - The built-in procedures are protected; a child edits a copy (§5).

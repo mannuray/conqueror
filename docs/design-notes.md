@@ -4370,3 +4370,6 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
 5. **GOTO comes back (owner 2026-11-29):** `GOTO [x y]` and `GOTO "name` (a named place) - go to the spot by a safe
    route, done or why not. The reason for "no GOTO" (§191: FIND already drives to the thing) no longer holds once
    FIND is a Logo program that picks its own spots.
+6. **Spec 11 approved in principle (owner 2026-11-29, "seems good"):** the replay uses the tank's Logo runner built
+   for the laptop, +20 % time for the first Logo FIND, the word names as drafted. A spec review comes next, then
+   Part 1 (lists): the Tank Logo LLD and its plan.

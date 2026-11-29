@@ -29,6 +29,7 @@ BLIND_TURN_M = 0.30  # ... not found: the tank turns to look only when last seen
 FACE_STEP_LOOK_S = 1.0  # ... in TURN_STEP_DEG steps, looking this long after each, a full circle at most
 TURN_FROM_M = 0.15  # a turn on the spot only with the person this far or farther (bridge LLD R34.14)
 LOST_S = 1.0  # not seen this long (while not spinning): lost
+START_WAIT_S = LOST_S  # ESCAPE waits this long for a fresh sighting before no_way (§267: one missed picture)
 VIEW_DEG = 41.0  # half the camera's view: ESCAPE knows where the person is only inside it
 FACE_MIN_S = 0.5  # FACE is done no sooner: a program looping on it runs ~2 a second (design-notes §251)
 FOLLOW_MIN_M = 0.30  # FOLLOW never nearer than this, whatever the setting (S4, §248)
@@ -354,6 +355,7 @@ class EscapeSkill(_Base):
         self._face: FaceSkill | None = None
         self._th: float | None = None
         self._progress = Progress()
+        self._start_s: float | None = None  # the first tick: the start waits from here (START_WAIT_S)
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         self._clock(now_s, inp)
@@ -375,10 +377,19 @@ class EscapeSkill(_Base):
         return self._search(now_s, at, inp)
 
     def _start(self, now_s: float, at: XYTh, inp: SkillInput) -> SkillOut:
+        """Decides only on a fresh sighting in view (it must know where they are); without one it stands still
+        up to START_WAIT_S first - one missed picture is not "gone" (design-notes §267)."""
         p, snap = inp.person, inp.snap
+        if self._start_s is None:
+            self._start_s = now_s
+        waited = now_s - self._start_s >= START_WAIT_S - 1e-9
         if p is None or not p.seen or p.d_m is None or abs(p.bearing_deg) > VIEW_DEG:
-            return self._end(Result.NO_WAY, "the person is not in view")  # it must know where they are
+            if not waited:
+                return self._halt()
+            return self._end(Result.NO_WAY, "the person is not in view")
         if snap is None or snap.t_us - p.t_us > FRESH_US:
+            if not waited:
+                return self._halt()
             return self._end(Result.NO_WAY, "no fresh picture of the person")
         if self._near(inp):
             return self._to_back(at)

@@ -4152,7 +4152,7 @@ without; a near thing still slows both); `test_roam_keeps_its_planner_untrusted_
 `test_follow_brakes_only_in_the_last_30_cm`.
 
 
-### 28.27 ESCAPE waits for a sighting at its start (design-notes §267, proposed 2026-11-29)
+### 28.27 ESCAPE waits for a sighting at its start (design-notes §267, owner approved 2026-11-29)
 
 `EscapeSkill` in state `start`, with no fresh sighting in view (`p is None`, not `seen`, no distance, beyond
 `VIEW_DEG`, or older than `FRESH_US`), no longer ends at once: it commands `STOP` and stays in `start` until

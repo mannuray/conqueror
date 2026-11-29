@@ -4281,7 +4281,7 @@ cm/s from its FOL / ESCT decision lines; phases from the ESCT state changes (1 s
 5. **3 of 4 runs ended 7046 "The page was closed or hidden"**: the phone's screen locked or it switched away.
 6. Known small items seen again: the caught count carries into the next run (1 at arming), 4 NOT_OWNER nacks.
 
-## 267. ESCAPE waits up to 1 s for a sighting before it gives up (proposed 2026-11-29, from §266.2)
+## 267. ESCAPE waits up to 1 s for a sighting before it gives up (owner approved 2026-11-29 with the test change, from §266.2)
 **The finding (run 40, picture by picture):** each of the 4 `no_way` starts fell on the one picture that missed
 the person, between pictures that saw them (e.g. seen at 37.685 / .793 / .896, missed at .917 - ESCAPE started
 there - seen again at .958). The next sighting came 0.04-0.44 s later every time. ESCAPE's start decides on the one

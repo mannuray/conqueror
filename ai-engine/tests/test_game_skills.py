@@ -27,6 +27,7 @@ from conqueror_ai.domain.drive.game_skills import (
     RUN_START_S,
     RUN_TRIES,
     RUN_TURN_MAX_S,
+    START_WAIT_S,
     EscapeSkill,
     FaceSkill,
     FollowSkill,
@@ -110,6 +111,7 @@ def play(
     hold_spins_after_run: bool = False,
     seen_marks: list[tuple[float, float]] | None = None,
     hold_spins: bool = False,
+    hide_until_s: float | None = None,
 ) -> Play:
     """edge_clip: a person up to 35 deg beyond the view is seen cut by the picture's side edge (their box's
     bottom centre at the edge, so the bearing reads short); always_edge: every sighting says edge; walk: the
@@ -143,6 +145,9 @@ def play(
             d, b = front_gap(at, person)
             out.gaps.append(d)
             hidden = (hide_from_s is not None and t >= hide_from_s) or (
+                hide_until_s is not None and t < hide_until_s
+            )
+            hidden = hidden or (
                 hide_after_turn_s is not None and turned_t is not None and t >= turned_t + hide_after_turn_s
             )
             hidden = hidden or (blind_spin and turning)  # the tank's pictures blur above GATE_DPS (§241)
@@ -528,7 +533,20 @@ def test_escape_never_starts_on_an_old_estimate() -> None:  # final review M1: a
         at=(0.0, 0.0, 0.0), snap=room.snapshot(2_000_000, pose, False, True), map_ok=True, person=old
     )
     out = skill.tick(T0_S, inp)
-    assert out.result == Result.NO_WAY and out.cmd.v_cms == 0
+    assert out.result is None and out.cmd == STOP  # §267 (owner): no move while it waits for a sighting
+    ticks = 0
+    while out.result is None and ticks < 40:
+        ticks += 1
+        out = skill.tick(T0_S + ticks * LIM.dt_s, inp)
+        assert out.cmd == STOP
+    assert out.result == Result.NO_WAY and ticks * LIM.dt_s >= START_WAIT_S - 1e-9
+
+
+def test_escape_waits_for_a_flickering_sighting() -> None:  # design-notes §266-§267: one missed picture
+    p = play(EscapeSkill(LIM, 0.80), at_bearing(0.25, 0.0), limit_s=5.0, hide_until_s=T0_S + 0.3)
+    waited = round(0.3 / LIM.dt_s)
+    assert all(c == STOP for c in p.cmds[:waited])
+    assert p.result != Result.NO_WAY and "back" in p.states
 
 
 def test_escape_search_looks_round_for_someone_who_moved() -> None:  # final review I1

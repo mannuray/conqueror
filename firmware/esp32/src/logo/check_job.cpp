@@ -26,7 +26,9 @@ bool checkProgram(const char* src, uint16_t len, const Caps& caps, CheckSpace& s
   s.compiled = c->compile(prog, s.result.handles_obstacles, s.program, s.result.game);
   c->~Compiler();
   if (!s.compiled) return false;
-  s.sim = Simulator(s.vm).plan(s.program, s.path);
+  Simulator sim(s.vm);
+  sim.setPool(&s.lists);
+  s.sim = sim.plan(s.program, s.path);
   return true;
 }
 

@@ -46,7 +46,7 @@ struct SimResult {
   uint8_t n_areas = 0;
 };
 
-class Simulator {
+class Simulator : private RootVisitor {
  public:
   static constexpr uint32_t kMaxInstructions = 200000;
   static constexpr uint32_t kTickMs = 100;     // one WAIT UNTIL check
@@ -54,6 +54,8 @@ class Simulator {
   static constexpr double kTurnDegPerS = 90.0;  // spin speed of the model (time only)
 
   explicit Simulator(Vm& vm) : m_vm(vm) {}
+  // The pool a previewed program's lists live in (emptied at every plan); without one a list word ends 7035.
+  void setPool(ListPool* pool) { m_pool = pool; }
   SimResult plan(const Program& p, PathBuffer& out, uint32_t seed = 1);
 
  private:
@@ -73,7 +75,9 @@ class Simulator {
   Sensors sensors() const;
   double cmPerS() const;
 
+  void visit(ListPool& pool) override { m_vm.markRoots(pool); }
   Vm& m_vm;
+  ListPool* m_pool = nullptr;
   const Program* m_p = nullptr;
   PathBuffer* m_out = nullptr;
   Pose m_pose;

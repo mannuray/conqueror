@@ -183,6 +183,10 @@ void LogoController::finish(const logo::RunOut& o, uint32_t now) {
   m_out.all(core::jsonLogoEnded(m_out.buf(), m_out.cap(), m_tel.nextEventSeq(), m_tel.tankMs(), o.code, o.end_line,
                                 o.msg));
   m_log.add(core::LogKind::kLogo, o.code, o.end_line, m_name, m_tel.tankMs(), now);
+  if (m_lists != nullptr && m_lists->collections() > 0) {  // Plan N10: how the list pool did (the tank check)
+    m_log.add(core::LogKind::kLists, static_cast<int32_t>(m_lists->longestUs()),
+              static_cast<int32_t>(m_lists->collections()), "lists", m_tel.tankMs(), now);
+  }
   if (m_h.game_end != nullptr) m_h.game_end(now);
   m_fd = -1;
   m_wait_ack = m_has_pending = false;

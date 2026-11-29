@@ -983,6 +983,24 @@ void test_a_games_moves_are_within_its_speed_cap() {  // review I7
   TEST_ASSERT_EQUAL_UINT8(50, g_motions[0].speed_pct);
 }
 
+// Plan N10 Task 5: a run that collected lists leaves one "lists" line in the log (collections, longest time).
+void test_a_run_that_collected_logs_its_lists() {
+  static logo::Cell cells[30];
+  static logo::ListPool pool(cells, 30);
+  lc->setListPool(&pool);
+  run("REPEAT 20 [ IF EMPTY? LIST 1 2 [ BEEP ] ]");
+  ticks(200);
+  core::LogEntry e[8];
+  bool gap = false;
+  const uint8_t n = logbook.since(0, e, 8, gap);
+  bool found = false;
+  for (uint8_t i = 0; i < n; ++i) {
+    if (e[i].kind == core::LogKind::kLists) found = e[i].b > 0 && strcmp(e[i].client, "lists") == 0;
+  }
+  TEST_ASSERT_TRUE(found);
+  lc->setListPool(nullptr);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_run_starts_and_carries_out_moves);
@@ -1051,5 +1069,6 @@ int main() {
   RUN_TEST(test_kept_away_ends_a_running_skill_normally_and_the_program_goes_on);
   RUN_TEST(test_kept_away_without_a_skill_does_nothing_to_the_program);
   RUN_TEST(test_a_games_moves_are_within_its_speed_cap);
+  RUN_TEST(test_a_run_that_collected_logs_its_lists);
   return UNITY_END();
 }

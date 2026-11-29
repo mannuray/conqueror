@@ -165,6 +165,7 @@ def render_words_h(spec: Spec) -> str:
     lines.append(f"inline constexpr uint16_t kGameRunTimeS = {lim['game_run_time_s']};\n")
     lines.append(f"inline constexpr uint8_t kWaitS = {lim['wait_s']};\n")
     lines.append(f"inline constexpr uint8_t kNesting = {lim['nesting']};\n")
+    lines.append(f"inline constexpr uint32_t kListCells = {lim['list_cells']};  // the list pool (LLD §28.3)\n")
     lines.append("\n}  // namespace gen\n}  // namespace logo\n}  // namespace cq\n")
     return "".join(lines)
 

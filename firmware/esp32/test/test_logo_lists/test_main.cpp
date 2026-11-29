@@ -115,6 +115,22 @@ void test_constant_and_pool_lists_compare_equal() {
   TEST_ASSERT_EQUAL_UINT32(0, ListView(g_p, g_pool, kEmptyList).count());
 }
 
+uint32_t g_fake_us = 0;
+uint32_t fakeClock() { return g_fake_us += 700; }  // each reading 700 us later
+
+void test_collections_are_counted_and_timed() {  // Plan N10 Task 5: the tank logs these after a run
+  g_pool.setClock(fakeClock);
+  Roots r;
+  build({1, 2});
+  g_pool.collect(r);
+  g_pool.collect(r);
+  TEST_ASSERT_EQUAL_UINT32(2, g_pool.collections());
+  TEST_ASSERT_EQUAL_UINT32(700, g_pool.longestUs());
+  g_pool.reset();
+  TEST_ASSERT_EQUAL_UINT32(0, g_pool.collections());
+  g_pool.setClock(nullptr);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_alloc_then_view_counts_and_items);
@@ -124,5 +140,6 @@ int main(int, char**) {
   RUN_TEST(test_full_pool_alloc_returns_no_cell);
   RUN_TEST(test_reset_empties_the_pool);
   RUN_TEST(test_constant_and_pool_lists_compare_equal);
+  RUN_TEST(test_collections_are_counted_and_timed);
   return UNITY_END();
 }

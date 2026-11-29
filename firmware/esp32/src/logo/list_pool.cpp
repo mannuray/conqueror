@@ -14,6 +14,8 @@ void ListPool::reset() {
   m_free_n = m_n;
   m_sp = 0;
   m_overflow = false;
+  m_collections = 0;
+  m_longest_us = 0;
 }
 
 uint32_t ListPool::alloc(Value head, Value next) {
@@ -50,6 +52,17 @@ void ListPool::drain() {
 }
 
 uint32_t ListPool::collect(RootVisitor& roots) {
+  const uint32_t t0 = m_clock != nullptr ? m_clock() : 0;
+  const uint32_t freed = sweepAfter(roots);
+  if (m_clock != nullptr) {
+    const uint32_t dt = m_clock() - t0;
+    if (dt > m_longest_us) m_longest_us = dt;
+  }
+  ++m_collections;
+  return freed;
+}
+
+uint32_t ListPool::sweepAfter(RootVisitor& roots) {
   const uint32_t was_free = m_free_n;
   m_sp = 0;
   m_overflow = false;

@@ -357,6 +357,7 @@ void linkTaskStart(const char* (*camera_sensor)()) {
   net::appForgetAiUrl();  // design-notes §200: the retired Settings AI address leaves the flash
   g_logo = new (g_logo_mem) app::LogoController(g_out, g_log, g_link, g_tel, logoRunningProgram(), logoVm(),
                                                 logoLaunchedVm());
+  g_logo->setListPool(logoListPool());  // Plan N10
   g_router = new (g_router_mem) app::CommandRouter(g_drive, g_motion, g_settings, g_tank, *g_logo, g_tel, g_out);
   g_router->setHello(CQ_FW_VERSION, g_sensor);
   g_router->setSkillHub(&g_skills);

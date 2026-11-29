@@ -31,6 +31,10 @@ struct CheckSpace {
   alignas(Compiler) unsigned char compiler_mem[sizeof(Compiler)];  // built per check (it keeps the source)
   Program program;
   Vm vm;
+  // The preview's own list pool (Tank Logo LLD §28.3): a list program's planned path builds its lists here.
+  static constexpr uint32_t kSimCells = 4000;
+  Cell sim_cells[kSimCells];
+  ListPool lists{sim_cells, kSimCells};
   PathPoint points[kPathPoints];
   PathBuffer path{points, kPathPoints, 0};
   CheckResult result;

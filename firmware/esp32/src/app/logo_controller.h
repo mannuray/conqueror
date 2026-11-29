@@ -78,6 +78,11 @@ class LogoController {
   void onUnoDone(uint8_t status, uint32_t now);      // the answer to the program's request (UnoChannel)
   // Plan Z2a: the link task's SkillHub (its questions, the lease, its deadman - tick() runs hub->tick each loop).
   void setSkillHub(core::SkillHub* hub) { m_hub = hub; }
+  // The list pool programs build their lists in (Tank Logo LLD §28.3; Plan N10: PSRAM on the tank, null: 7035).
+  void setListPool(logo::ListPool* pool) {
+    m_lists = pool;
+    m_rc.setPool(pool);
+  }
   // The server's skill_answer / skill_done / skill_failed: anything the hub says is not the current question or
   // lease (an old id, another fd, too late) is dropped - it never answers or ends the next word.
   void onSkillAnswer(int fd, int32_t id, int32_t value, uint32_t now);
@@ -124,6 +129,7 @@ class LogoController {
   TelemetryPublisher& m_tel;
   logo::Program& m_prog;
   logo::RunController m_rc;
+  logo::ListPool* m_lists = nullptr;
   logo::Odometry m_odo;
   Hooks m_h;
   bool m_running = false;

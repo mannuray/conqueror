@@ -46,6 +46,7 @@ app::LogoController::Took logoTake(uint32_t prog, logo::Program& out, char* name
 bool logoRunReady();  // false only when not even ≈ 46 KB (the program and two Vms) were free at boot
 logo::Program& logoRunningProgram();
 logo::Vm& logoVm();
+logo::ListPool* logoListPool();  // Plan N10: null when PSRAM had no room (list words end 7035)
 logo::Vm& logoLaunchedVm();  // LAUNCH's part (Tank Logo LLD §26.4)
 
 }  // namespace net

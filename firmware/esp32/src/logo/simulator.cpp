@@ -25,6 +25,9 @@ double wrap180(double deg) {
 
 SimResult Simulator::plan(const Program& p, PathBuffer& out, uint32_t seed) {
   m_p = &p;
+  if (m_pool != nullptr) m_pool->reset();
+  p.pool = m_pool;
+  m_vm.setPool(m_pool, this);
   m_out = &out;
   out.n = 0;
   m_pose = Pose();

@@ -865,6 +865,7 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
       case "boot": return { cat: "system", sev: "sys", icon: SVG_REST, title: "BRIDGE STARTED", detail: "reason: " + (BOOT[e.a] || "code " + e.a) };
       case "restart": return { cat: "system", sev: "sys", icon: SVG_REST, title: "BRIDGE RESTART", detail: "asked by " + who };
       case "ota": return { cat: "system", sev: "warn", icon: SVG_REST, title: "FIRMWARE UPDATE", detail: "an update over WiFi started" };
+      case "lists": return { cat: "system", sev: "sys", icon: SVG_INFO, title: "LOGO LISTS", detail: e.b + " clean-ups, longest " + (e.a / 1000).toFixed(1) + " ms" };
       case "body_online": return { cat: "system", sev: "ok", icon: SVG_OK, title: "UNO ONLINE", detail: "firmware " + (e.a >> 8) + "." + (e.a & 255) + " · protocol " + e.b };
       case "body_offline": return { cat: "system", sev: "warn", icon: SVG_WARN, title: "UNO OFFLINE",
                                     detail: e.a === 1 ? "wrong firmware (protocol " + e.b + ") - flash the Uno and the bridge together" : "the body stopped answering" };

@@ -269,3 +269,7 @@ def test_the_person_words_and_7062() -> None:
 
 def test_a_skill_may_end_caught() -> None:
     assert "caught" in model.SKILL_ENDS
+
+
+def test_words_h_carries_the_list_pool_size() -> None:  # Plan N10: one place for list_cells (words.yaml)
+    assert "kListCells = 50000" in emit.render_words_h(spec())

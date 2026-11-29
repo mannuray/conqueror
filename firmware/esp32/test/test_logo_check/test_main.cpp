@@ -86,6 +86,12 @@ void test_a_run_time_error_in_the_plan() {
   TEST_ASSERT_TRUE(has("\"sim_error\":{\"code\":7013,\"line\":2,\"msg\":\"Can't divide by zero on line 2.\"}"));
 }
 
+void test_a_list_program_is_previewed() {  // Plan N10: the preview builds its lists in its own pool
+  TEST_ASSERT_TRUE(check("FOREACH MAP [ ? * 10 ] [ 1 2 ] [ FD ? ]"));
+  TEST_ASSERT_TRUE(has("\"sim_error\":null}"));
+  TEST_ASSERT_EQUAL(3, g_s.path.n);  // the start, 10 cm, 20 cm more
+}
+
 void test_text_is_escaped() {
   g_json.clear();
   JsonOut out(sink, nullptr);
@@ -104,5 +110,6 @@ int main(int, char**) {
   RUN_TEST(test_a_long_path_goes_out_in_chunks_and_is_cut_short);
   RUN_TEST(test_a_run_time_error_in_the_plan);
   RUN_TEST(test_text_is_escaped);
+  RUN_TEST(test_a_list_program_is_previewed);
   return UNITY_END();
 }

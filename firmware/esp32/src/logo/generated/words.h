@@ -241,6 +241,7 @@ inline constexpr uint16_t kRunTimeS = 300;
 inline constexpr uint16_t kGameRunTimeS = 900;
 inline constexpr uint8_t kWaitS = 60;
 inline constexpr uint8_t kNesting = 100;
+inline constexpr uint32_t kListCells = 50000;  // the list pool (LLD §28.3)
 
 }  // namespace gen
 }  // namespace logo

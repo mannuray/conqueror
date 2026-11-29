@@ -42,7 +42,11 @@ class ListPool {
   void mark(Value v);  // for RootVisitor::visit
   uint32_t freeCells() const { return m_free_n; }
   uint32_t size() const { return m_n; }
-  void reset();  // a run starts: nothing outlives its run
+  void reset();  // a run starts: nothing outlives its run (the counts below too)
+  // How often the run collected and its longest collection (the tank logs them after a run, Plan N10 Task 5).
+  void setClock(uint32_t (*now_us)()) { m_clock = now_us; }
+  uint32_t collections() const { return m_collections; }
+  uint32_t longestUs() const { return m_longest_us; }
   const Cell& cell(uint32_t c) const { return m_cells[c]; }
 
  private:
@@ -50,6 +54,7 @@ class ListPool {
   static constexpr uint16_t kStack = 128;  // pending nested heads; on overflow the whole pool is scanned again
   void push(uint32_t c);
   void drain();
+  uint32_t sweepAfter(RootVisitor& roots);  // mark from the roots, sweep; the cells freed
   bool marked(uint32_t c) const { return (m_cells[c].next & kMarkBit) != 0; }
 
   Cell* m_cells;
@@ -59,6 +64,9 @@ class ListPool {
   uint32_t m_stack[kStack];
   uint16_t m_sp = 0;
   bool m_overflow = false;
+  uint32_t (*m_clock)() = nullptr;
+  uint32_t m_collections = 0;
+  uint32_t m_longest_us = 0;
 };
 
 // One list, constant or in the pool, read the same way.

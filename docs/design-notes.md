@@ -4295,3 +4295,19 @@ tank stands still while it waits (STOP is always safe; caught is still only a si
 behind or truly gone still ends `NO_WAY`, 1 s later than today. All 4 starts of run 40 would have run.
 **Test change (owner's decision):** `test_escape_never_starts_on_an_old_estimate` today expects `NO_WAY` on the
 first tick; it would expect no move and `NO_WAY` after the wait - the same "never acts on an old estimate", later.
+
+## 268. Floor run 41: ESCAPE with the start wait - held by a 1 s gap in the pictures (Plan G4 Task 12, 2026-11-29)
+Helper log `serve41` (engine f105c60, bridge a47453b, cap 70 %); the owner ran `escape_game` once from the Logo page
+in the Playwright browser on the laptop. Times are the helper's clock; ages are the person messages' `age_ms`.
+1. **Round 1 went as designed up to the run:** the person seen at 1.40 m at the start (the §267 wait was not needed),
+   watched until 0.80 m (18:31:00.6), backed at up to -30 cm/s for 0.32 m, turned ~180° in 2.7 s (18:31:02.3-04.9),
+   began the run at 22 cm/s.
+2. **Then no fresh picture for ~1 s:** the person messages' age rose from ~200 ms to 311, 423 ... 860 ms
+   (18:31:05.73-06.35); the bridge counts a message as news only while its picture is at most 300 ms old
+   (`GameMode::onPerson`, `kStaleMs`), so 1 s later (`kHeldMs`) the game was **held**, run ended **7066** "no news
+   of where the person is" (18:31:06.447). Just before it the keep-out ended the run's held forward move (`skill_end`
+   "ended", 06.109). Safety did what it is for; the cause is the gap.
+3. **The cause is not found yet:** the engine kept sending (no slow sends); it had no newer picture. The bridge's
+   telemetry in the log also shows a gap (05.678 → 06.109). A camera / WiFi stall at the run's start is the likely
+   one; to check: the stream's frame times on the next run (the helper's arrived ages around the hold).
+4. The game stays held until a person presses STOP (never from a script).

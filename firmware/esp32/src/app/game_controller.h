@@ -34,6 +34,7 @@ class GameController {
   static constexpr uint32_t kHoldEndMs = 300;         // a longer hold ends the move (the motion's watches, review I4)
   static constexpr uint32_t kReactionMs = 300;        // the stopping distance's reaction time (review I7)
   static constexpr uint16_t kGameTopCmsX10 = 300;     // a game's top speed, 30 cm/s: every forward move counts at it (R34.18)
+  static constexpr uint16_t kGameRollCm = 12;  // the roll after a stop from the game's top speed (floor §265, owner §269 b)
 
   void setHooks(const Hooks& h) { m_h = h; }
   void setCap(uint8_t pct) { m_cap = pct; }

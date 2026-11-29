@@ -620,3 +620,9 @@
     SAY FIRSTBIG [ 5 15 25 ]  SAY FIRSTBIG [ 1 2 ]
   does: [SAY 15, SAY 0]
   ends: finished
+
+- name: constant and built lists mixed
+  version: v1.1
+  source: SAY ITEM 2 SENTENCE [ 1 ] LIST 2 3  SAY ( ( FPUT 1 [ 2 3 ] ) = [ 1 2 3 ] )  SAY BUTFIRST FPUT 0 [ 4 5 ]
+  does: [SAY 2, SAY TRUE, SAY 4 5]
+  ends: finished

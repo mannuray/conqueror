@@ -517,6 +517,58 @@ void test_stop_during_foreach_ends_7040() {
   TEST_ASSERT_EQUAL_STRING("FORWARD 10", g_trace);
 }
 
+// ---- Plan N10 Task 4: the pool under load and across LAUNCH (Review Focus 2-5)
+namespace {
+void runWith(ListPool& pool, const char* src) {
+  TEST_ASSERT_TRUE(load(src));
+  g_rc.setPool(&pool);
+  g_rc.start(g_prog, RunConfig(), g_tel, g_now);
+  drive(4000000);
+}
+}  // namespace
+
+void test_garbage_every_tick_never_runs_out() {  // Review Focus 3: 2 000 000 cells through 1 000
+  static Cell cells[1000];
+  static ListPool pool(cells, 1000);
+  runWith(pool,
+          "TO KEEP :n :xs IF :n = 0 [ OUTPUT :xs ] OUTPUT KEEP :n - 1 MAP [ ? + 1 ] [ 1 2 3 4 5 6 7 8 9 10 ] END\n"
+          "SAY COUNT KEEP 100000 [ ]");
+  TEST_ASSERT_EQUAL_STRING("SAY 10", g_trace);
+  TEST_ASSERT_EQUAL(0, g_last.code);
+}
+
+void test_a_live_list_bigger_than_the_pool_ends_7035() {
+  static Cell cells[50];
+  static ListPool pool(cells, 50);
+  runWith(pool, "TO GROW :n :xs IF :n = 0 [ OUTPUT :xs ] OUTPUT GROW :n - 1 FPUT :n :xs END\nSAY COUNT GROW 100 [ ]");
+  TEST_ASSERT_TRUE(g_last.ended);
+  TEST_ASSERT_EQUAL(7035, g_last.code);
+}
+
+void test_launch_and_main_keep_their_lists_through_a_collection() {  // Review Focus 2
+  static Cell cells[40];
+  static ListPool pool(cells, 40);
+  runWith(pool,
+          "TO HOLDIT :xs WAIT 1 SAY :xs END\n"
+          "LAUNCH [ HOLDIT LIST 7 8 ]\n"
+          "REPEAT 200 [ IF EMPTY? MAP [ ? + 1 ] [ 1 2 3 4 5 ] [ BEEP ] ]\n"
+          "WAIT 2\nSAY LIST 1 2");
+  TEST_ASSERT_EQUAL(0, g_last.code);
+  TEST_ASSERT_NOT_NULL(strstr(g_trace, "SAY 7 8"));
+  TEST_ASSERT_NOT_NULL(strstr(g_trace, "SAY 1 2"));
+}
+
+void test_stop_during_map_then_a_new_run_starts_with_an_empty_pool() {  // Review Focus 5
+  TEST_ASSERT_TRUE(load("TO SLOW :x WAIT 1 OUTPUT :x END\nSAY MAP \"SLOW LIST 1 2"));
+  until(RunState::kWaiting);
+  TEST_ASSERT_TRUE(g_lists.freeCells() < g_lists.size());  // the list and MAP's result are in the pool
+  const RunOut o = g_rc.onMotionEvent(MotionEvent::kStop);
+  TEST_ASSERT_TRUE(o.ended);
+  TEST_ASSERT_EQUAL(7040, o.code);
+  TEST_ASSERT_TRUE(load("SAY 1"));
+  TEST_ASSERT_EQUAL_UINT32(g_lists.size(), g_lists.freeCells());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_square_finishes);
@@ -550,5 +602,9 @@ int main(int, char**) {
   RUN_TEST(test_each_launch_has_its_own_random_numbers);
   RUN_TEST(test_a_collection_inside_foreach_keeps_cursor_and_acc);
   RUN_TEST(test_stop_during_foreach_ends_7040);
+  RUN_TEST(test_garbage_every_tick_never_runs_out);
+  RUN_TEST(test_a_live_list_bigger_than_the_pool_ends_7035);
+  RUN_TEST(test_launch_and_main_keep_their_lists_through_a_collection);
+  RUN_TEST(test_stop_during_map_then_a_new_run_starts_with_an_empty_pool);
   return UNITY_END();
 }

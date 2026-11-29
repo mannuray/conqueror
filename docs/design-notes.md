@@ -4311,3 +4311,8 @@ in the Playwright browser on the laptop. Times are the helper's clock; ages are 
    telemetry in the log also shows a gap (05.678 → 06.109). A camera / WiFi stall at the run's start is the likely
    one; to check: the stream's frame times on the next run (the helper's arrived ages around the hold).
 4. The game stays held until a person presses STOP (never from a script).
+5. **Later the same evening (18:34-18:39): held again in 5 of 5 tries, most within ~1 s of the start.** The cause
+   this time is the laptop: load average 123 (other projects' builds and lint, a 5-hour training job, a VM, Android
+   Studio - not this project's). The helper's age split shows it: picture → estimate 389 ms median (was ~156) and
+   the person message 469-618 ms old when sent (90th percentile 1.0-1.5 s), so most messages arrive older than the
+   bridge's 300 ms and are not news. The bridge held as designed. Floor tests need a quiet laptop.

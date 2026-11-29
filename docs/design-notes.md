@@ -4367,3 +4367,6 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
    `FIRST` / `ITEM` / `LIST` / `FOREACH` ..., reserved since Revision 2) is built before the FIND library.
    (B, words that never hand out a spot, and C, both in stages, were the other options.)
 4. **My call, unless the owner says otherwise:** the built-in procedures are protected; a child edits a copy.
+5. **GOTO comes back (owner 2026-11-29):** `GOTO [x y]` and `GOTO "name` (a named place) - go to the spot by a safe
+   route, done or why not. The reason for "no GOTO" (§191: FIND already drives to the thing) no longer holds once
+   FIND is a Logo program that picks its own spots.

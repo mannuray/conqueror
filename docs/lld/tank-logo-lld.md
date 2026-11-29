@@ -1832,3 +1832,126 @@ time; `CAUGHT?` false outside a game. Running cases: a caught word ends without 
   word's does.
 - Tests: `test_ws_codec` `stale` → `kRefused`; `test_logo_runner` a refused skill ends 7064; `test_game_controller`
   start while held 7065, held during a run 7066; the deadman still 7052.
+
+## 28. Revision N10 — lists, Tank Logo v1.1 (Spec 11 Part 1, design-notes §271 — draft for review)
+
+### 28.1 What changes
+- The level-3 words reserved since Revision 2 are built: `FIRST LAST BUTFIRST BUTLAST ITEM COUNT EMPTY? MEMBER?
+  LIST FPUT LPUT SENTENCE MAP FILTER REDUCE FOREACH WORD? NUMBER? LIST?`. The reader already reads them
+  (`level3.yaml`); the checker stops refusing them with 7030; the runner, the simulator and the page learn them.
+- Lists built while running live in a **list pool** in PSRAM with garbage collection. Constant lists (written in
+  the program) stay in the program's constant pool as today. Nothing else in the language changes: no `MAKE`, lists
+  never change, templates are not values (grammar §7).
+- A spot is `[x y]` in cm (Spec 11 §3) - an ordinary two-number list; no special type.
+
+### 28.2 Values
+`Value {tag, n}` keeps its 8 bytes. `kList` gains a second home: `n < kPoolBase` (0x40000000) is a constant list
+(the program's `consts[]`, as today); `n >= kPoolBase` is a pool list, `n - kPoolBase` its first cell, and
+`kEmptyRef` the empty list `[]` (one value for every empty list, constant or built). Words stay constants (a word
+from the engine, Spec 11 Part 2, is interned in a small word table there - not in this revision).
+
+### 28.3 The list pool
+- **Cons cells** (`Cell {Value head; uint32_t next}`, 12 bytes): `FPUT` and `BUTFIRST` are O(1) and share their
+  tail; `LPUT`, `BUTLAST`, `SENTENCE`, `MAP`, `FILTER` copy (lists here are short: spots, a few dozen maybes).
+  `ITEM n` and `COUNT` walk (O(n)).
+- **Size:** `list_cells` 50 000 (`words.yaml` limits) = 600 KB of PSRAM, allocated once at boot
+  (`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`); on the host a plain array. One pool for the whole runner: the main
+  program and a `LAUNCH` part share it (their stacks are both roots).
+- **A constant list used where a pool list is built** (`FPUT 1 [2 3]`) is copied into the pool on first need
+  (the new list's tail); comparisons and `ITEM` read either kind through one `ListView`.
+- **Garbage collection:** mark and sweep, when an allocation finds the free list empty. Roots: every running part's
+  value stack (inputs and temporaries, frames included) and the iterator frames (§28.4). Mark walks `next` and
+  nested heads iteratively (an explicit mark stack in the pool's own spare bits: `next`'s top bit is the mark, a
+  pointer-reversal walk - no recursion, no second buffer). Sweep rebuilds the free list. A collection that frees
+  nothing ends the program **7035 "The tank ran out of memory for lists on line {line}."**
+- **Time:** a full collection of 50 000 cells must stay under 15 ms on the tank (measured in the plan; the runner's
+  2 ms slices let one slice run long once, as a long `WAIT_UNTIL` check already may). A 300 s run that builds a
+  list per tick collects a few times a minute.
+
+### 28.4 Templates and the four template words
+- A **reporter template** `[? * :k]` compiles to a hidden procedure with inputs `?` (or `?1 ?2`) followed by the
+  surrounding word's inputs it uses (captured by value when the template word starts - they never change anyway).
+  A quoted name (`MAP "DOUBLE :xs`) calls that word.
+- `MAP`, `FILTER`, `REDUCE` and `FOREACH` run as **iterator frames** in the VM (like `REPEAT`'s loop frame), not
+  as C++ loops, so a `FOREACH` body can move the tank, wait for its effect and be stopped like any statement:
+  - `ITER_BEGIN kind` takes the list (and REDUCE's first item; `REDUCE` of `[]` → 7036) and pushes an iterator
+    frame `{kind, cursor, acc}`;
+  - `ITER_NEXT a` gives the next item to the template (a `CALL` of the hidden procedure for MAP / FILTER / REDUCE;
+    the inline block for FOREACH, where `?` reads the frame's current item) or jumps to `a` when done;
+  - the result (MAP's new list, FILTER's kept items, REDUCE's value) is built in the frame's `acc` and pushed at
+    the end. `acc` and `cursor` are GC roots.
+- Nesting: an inner template's `?` is its own (grammar §7); iterator frames share the 128-loop limit (`kMaxLoops`).
+
+```mermaid
+classDiagram
+  class Value { +VTag tag; +int32 n }
+  class ListPool {
+    +alloc(head, next) uint32
+    +collect(roots) uint32
+    +free_cells() uint32
+    -Cell cells[50000]
+    -uint32 free_head
+  }
+  class ListView { +count() +item(n) +first() +rest() +equals(other) }
+  class Vm {
+    -Value stack[]
+    -Frame frames[]
+    -Loop loops[] (REPEAT + iterator frames)
+    +run(budget, sensors)
+    +roots(visit)
+  }
+  class RunController { +tick() parts: main, launched }
+  class VmLists { +first() +fput() +sentence() +member() ... (CALLB) }
+  Vm --> ListPool : allocates through
+  Vm --> VmLists : list words
+  VmLists --> ListView
+  ListView --> ListPool : pool lists
+  ListView --> Program : constant lists
+  RunController --> Vm : main + LAUNCH part
+  RunController --> ListPool : one pool, both parts' roots
+```
+
+```mermaid
+sequenceDiagram
+  participant V as Vm (FOREACH [50 100] [FD ?])
+  participant P as ListPool
+  participant H as host (motion)
+  V->>V: ITER_BEGIN foreach - iterator frame {cursor = [50 100]}
+  V->>V: ITER_NEXT - ? = 50
+  V-->>H: EFFECT MOVE 50
+  H-->>V: resume(done)
+  V->>V: ITER_NEXT - ? = 100
+  V-->>H: EFFECT MOVE 100
+  H-->>V: resume(done)
+  V->>V: ITER_NEXT - done, pop frame
+  Note over V,P: a MAP building a list allocates cells; an empty free list runs collect(roots) first
+```
+
+### 28.5 The words' rules
+- Types as `words.yaml`; a wrong type → 7012 as today. `FIRST LAST BUTFIRST BUTLAST` of `[]` →
+  **7036 "{word} needs a list with something in it - this one is empty (line {line})."** `ITEM n` beyond the end →
+  **7037 "ITEM {n}: the list has only {count} items."**
+- `COUNT` of a word counts its letters (Logo's rule; words are constants, cheap).
+- `=` compares lists item by item (constant and pool alike), numbers to 1/1000 as today.
+- `SAY` and the page's messages print lists as `[1 [2 3] cat]`; the `logo_line` / program events carry at most
+  64 characters of a printed value (the rest `…`).
+- The checker: no 7030 for these words; known-type misuse found while reading (a number where a list is needed in a
+  literal) is a check error 7012 as for other words.
+- The simulator (preview) runs the same VM, so lists work there too; a run-time list keeps the planned path
+  "uncertain" only when a sensor or the AI was read, as today.
+
+### 28.6 Budgets
+- PSRAM 600 KB for the pool (the camera's frame buffers and the logo worker already use PSRAM; the plan measures
+  free PSRAM before and after on the tank). Flash: the list words and the GC, a few KB (the bridge is at 47.6 %).
+- `/logo` page: the editor shows level-3 words at the Expert level; no new panes.
+
+### 28.7 Tests
+- `logo/spec/tests/level3.yaml` reading cases (exist) checked by the C++ checker; `errors.yaml`'s 7030 case moves to
+  "a word still reserved" (none left - the case is retired) and the v1.1 template errors (7004, 7005) run.
+- New `running.yaml` cases (`version: v1.1`): each list word's result; `MAP` / `FILTER` / `REDUCE` / `FOREACH`
+  (a template using its word's input; a `FOREACH` that moves - the effects in order); `=` on lists; 7036 / 7037.
+- Host tests (`env:native`): the pool's GC frees what is unreachable and keeps what a part's stack holds; a loop
+  that builds 1 000 000 cells over time in a 1 000-cell pool runs to the end; a live structure larger than the
+  pool ends 7035; `LAUNCH` and the main program allocate from one pool without losing each other's lists; a GC
+  inside a FOREACH keeps the cursor and `acc`.
+- On the tank: a 50 000-cell collection's time, free PSRAM, and a list program on `/logo`.

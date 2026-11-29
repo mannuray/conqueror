@@ -4373,3 +4373,6 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
 6. **Spec 11 approved in principle (owner 2026-11-29, "seems good"):** the replay uses the tank's Logo runner built
    for the laptop, +20 % time for the first Logo FIND, the word names as drafted. A spec review comes next, then
    Part 1 (lists): the Tank Logo LLD and its plan.
+7. **Part 1 drafted:** Tank Logo LLD §28 (Revision N10, lists: cons cells in a 600 KB PSRAM pool, mark-sweep GC,
+   iterator frames for MAP / FILTER / REDUCE / FOREACH, errors 7035-7037). My calls in it: cons cells (O(1) FPUT /
+   BUTFIRST, short lists), one pool shared by the main program and LAUNCH, GC under 15 ms on the tank.

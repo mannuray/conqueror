@@ -145,6 +145,9 @@ state (AI engine LLD §28.25).
 ### Task 12: Floor check 6
 
 - [ ] Quiet laptop (uptime, the helper's AGE line); flash OTA app + source (the bridge changed in f618944); restart
-      the helper on the branch; the owner presses STOP (the game is held) and runs `escape_game` (screen kept on). Check in the log: no
+      the helper on the branch; the owner presses STOP (the game is held) and runs `escape_game` (screen kept on).
+- [ ] (c), owner §269: the keep-out's own stop at 70 % - the owner runs `follow_game` walking slowly away then
+      standing; tape the gap where the tank stops (expected ≥ ~26 cm: 36 allowed less ~10 of roll), and check it in
+      the helper log. Check in the log: no
       `no_way` "not in view" with the person in front; record in design-notes.
 

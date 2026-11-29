@@ -4337,6 +4337,9 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
   ~21 cm against 12 counted (the same ~9 cm shortfall as before this branch). §265.3 corrected. Options: (a) as
   is; (b) count the roll at game speed (a measured 12 cm) - the tank keeps ~9 cm more away; (c) measure the
   keep-out's own stop at 70 % on the floor first. Recommended: (b), and (c) at the next floor run.
+  **Owner (2026-11-29): (b) and (c).** Built: `GameController::kGameRollCm` 12 - a moving command's stopping distance
+  counts at least 12 cm of roll (the learned roll when larger): 12 + 9 = 21 cm fresh. A forward move with the person
+  ahead is now allowed only beyond ~36 cm (was ~27), so FOLLOW ends ~36 cm away. (c) joins Task 12.
 - **Not written:** the reviewer's extra engine test of a catch during the run through the Logo `onCaught` path
   (the bridge's own catch tests cover it) - in the ledger.
 - **Minors fixed:** ESCAPE's run speed no longer lowers the near-thing cost on seen floor (the unknown term is left

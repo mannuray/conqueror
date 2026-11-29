@@ -4238,3 +4238,8 @@ classDiagram
 ```
 
 Test: `test_stop_cm_counts_the_game_top_speed` (a 45 % move: 30 cm/s x 300 ms = 9 cm + roll, not 4.5).
+
+**Owner (2026-11-29, design-notes §269 b):** `stopCm` counts the roll at the game's top speed, `kGameRollCm` 12 (the
+floor's roll from ~29 cm/s, §265), or the learned roll when larger, for any moving command: fresh 12 + 30 x 0.3 =
+21 cm. Tests: `test_stop_cm_counts_the_roll_at_game_speed`; the two stopping tests and
+`test_forward_close_ahead_ends_kept_away` moved to the new numbers.

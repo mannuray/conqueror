@@ -14,8 +14,14 @@ namespace logo {
 enum class VTag : uint8_t { kNum, kBool, kWord, kList };
 struct Value {
   VTag tag = VTag::kNum;
-  int32_t n = 0;  // kNum: 1/1000; kBool: 0 / 1; kWord / kList: constant index
+  int32_t n = 0;  // kNum: 1/1000; kBool: 0 / 1; kWord: constant index; kList: constant index or a pool list (LLD §28.2)
 };
+// A kList's n (Tank Logo LLD §28.2): below kPoolBase a constant list, kPoolBase + cell a list in the pool, kEmptyN [].
+constexpr int32_t kPoolBase = 0x40000000;
+constexpr int32_t kEmptyN = kPoolBase - 1;
+constexpr Value kEmptyList{VTag::kList, kEmptyN};
+inline bool isPool(Value v) { return v.tag == VTag::kList && v.n >= kPoolBase; }
+inline bool isEmptyList(Value v) { return v.tag == VTag::kList && v.n == kEmptyN; }
 
 enum class OpCode : uint8_t {
   kHalt, kLine, kPushN, kPushB, kPushC, kArg, kOp, kSensor, kCallB, kJmp, kJz, kJnz,

@@ -1,0 +1,86 @@
+// Tank Logo v1.1 lists (LLD §28.3): cons cells in one pool, shared by the main program and a LAUNCH part, collected
+// by mark and sweep from the runner's roots when an allocation finds no free cell. ListView reads constant lists
+// (the program's) and pool lists alike.
+#pragma once
+
+#include <stdint.h>
+
+#include "logo/program.h"
+
+namespace cq {
+namespace logo {
+
+constexpr uint32_t kNoCell = 0x3FFFFFFFu;  // alloc: the pool is full; a cell's next: the end of the list
+
+struct Cell {
+  Value head;
+  uint32_t next = kNoCell;  // the next cell, kNoCell at the end; bit 31 the mark while collecting
+};
+
+inline Value poolRef(uint32_t cell) { return Value{VTag::kList, kPoolBase + static_cast<int32_t>(cell)}; }
+inline uint32_t cellOf(Value v) { return static_cast<uint32_t>(v.n - kPoolBase); }
+
+class ListPool;
+
+// The runner's roots: every value a running part still holds (its stack, inputs, iterator frames).
+class RootVisitor {
+ public:
+  virtual void visit(ListPool& pool) = 0;
+
+ protected:
+  ~RootVisitor() = default;
+};
+
+class ListPool {
+ public:
+  ListPool(Cell* cells, uint32_t n) : m_cells(cells), m_n(n) { reset(); }
+
+  // A new cell {head, next}; next is a list value (kEmptyList or a pool list). kNoCell when full.
+  uint32_t alloc(Value head, Value next);
+  // Mark from the roots, sweep the rest into the free list; returns the cells freed.
+  uint32_t collect(RootVisitor& roots);
+  void mark(Value v);  // for RootVisitor::visit
+  uint32_t freeCells() const { return m_free_n; }
+  uint32_t size() const { return m_n; }
+  void reset();  // a run starts: nothing outlives its run
+  const Cell& cell(uint32_t c) const { return m_cells[c]; }
+
+ private:
+  static constexpr uint32_t kMarkBit = 0x80000000u;
+  static constexpr uint16_t kStack = 128;  // pending nested heads; on overflow the whole pool is scanned again
+  void push(uint32_t c);
+  void drain();
+  bool marked(uint32_t c) const { return (m_cells[c].next & kMarkBit) != 0; }
+
+  Cell* m_cells;
+  uint32_t m_n;
+  uint32_t m_free = kNoCell;
+  uint32_t m_free_n = 0;
+  uint32_t m_stack[kStack];
+  uint16_t m_sp = 0;
+  bool m_overflow = false;
+};
+
+// One list, constant or in the pool, read the same way.
+class ListView {
+ public:
+  ListView(const Program& p, const ListPool& pool, Value list) : m_p(p), m_pool(pool), m_v(list) {}
+  uint32_t count() const;
+  Value item(uint32_t n) const;  // 1-based; n must be 1..count()
+  Value first() const { return item(1); }
+  Value rest(ListPool& pool) const;  // without the first item (a constant list's rest is copied into the pool;
+                                     // kEmptyList with a full pool: the caller collects and retries)
+  bool equals(const ListView& o) const;
+  bool rest_failed = false;  // set by rest() when the pool was full
+
+ private:
+  const Program& m_p;
+  const ListPool& m_pool;
+  Value m_v;
+};
+
+// = for any two values: numbers, words case-insensitive, lists item by item (constant or pool).
+bool sameAny(const Program& p, const ListPool& pool, Value a, Value b);
+
+}  // namespace logo
+}  // namespace cq

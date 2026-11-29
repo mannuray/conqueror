@@ -634,6 +634,20 @@ class _Still:
         return SkillOut(self.moves.pop(0) if self.moves else STOP, None)
 
 
+class _RanThenRecovers:
+    """A run's route skill that drives away, then goes to its stuck recovery and backs (final review C1)."""
+
+    def __init__(self, fwd_ticks: int) -> None:
+        self.state, self.fwd_ticks = "drive", fwd_ticks
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        if self.fwd_ticks > 0:
+            self.fwd_ticks -= 1
+            return SkillOut(Command(20.0, 0.0), None)
+        self.state = "recover"
+        return SkillOut(Command(-18.0, 0.0), None)
+
+
 def _roams(
     monkeypatch: pytest.MonkeyPatch, still: int, state: str = "drive", moves: list[Command] | None = None
 ) -> list[tuple[str, object]]:
@@ -777,6 +791,11 @@ def test_game_limits_are_quicker() -> None:
     )
 
 
+def test_game_limits_keep_a_careful_files_backing() -> None:  # G4 final review m3: the file only more careful
+    g = game_limits(replace(Limits(), back_cms=15.0))
+    assert g.back_cms == 15.0
+
+
 def test_escape_backs_off_at_the_cap() -> None:
     p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=40.0)
     backs = [c.v_cms for c in p.cmds[: first(p, "run")] if c.v_cms < 0]
@@ -807,3 +826,20 @@ def test_escape_runs_at_the_cap_over_unknown_floor_and_untrusted_seeing(
         GAME_V_CAP_CMS
     )
     assert made and all(k.get("slow_untrusted") is False for k in made)
+
+
+def test_escape_run_never_backs_in_its_route_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review C1: once the run has counted, its route skill's recovery would back towards the unseen
+    person (S4) - the run ends to the search instead, and never passes a backward move."""
+    tries: list[_RanThenRecovers] = []
+
+    def make(*a: object, **k: object) -> _RanThenRecovers:
+        tries.append(_RanThenRecovers(fwd_ticks=round(1.0 / LIM.dt_s)))
+        return tries[-1]
+
+    monkeypatch.setattr(game_skills, "RoamSkill", make)
+    p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=20.0)
+    run = [k for k, st in enumerate(p.states) if st == "run"]
+    assert run and any(p.cmds[k].v_cms > 0 for k in run)  # it ran
+    assert all(p.cmds[k].v_cms >= 0 for k in run)  # never backed in the run
+    assert "search" in p.states[run[-1] :]

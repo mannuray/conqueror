@@ -281,3 +281,12 @@ def test_speed_cap_ignores_unknown_floor_when_asked() -> None:  # design-notes Â
     assert Planner(lim).speed_cap(unseen, at, cmd) < 29.0
     near = map_with([(0.45, 0.0)], unseen=True)  # a known thing ahead still slows it
     assert Planner(lim, unknown_slows=False).speed_cap(near, at, cmd) < 29.0
+
+
+def test_a_near_thing_on_seen_floor_slows_the_run_as_much_as_any_move() -> None:  # G4 final review m1
+    lim = replace(LIM, v_cap_cms=30.0, v_cruise_cms=30.0)
+    at, cmd = (0.0, 0.0, 0.0), Command(30.0, 0.0)
+    near = map_with([(0.45, 0.0)])  # seen floor: only the near cost counts
+    assert Planner(lim, unknown_slows=False).speed_cap(near, at, cmd) == pytest.approx(
+        Planner(lim).speed_cap(near, at, cmd)
+    )

@@ -57,7 +57,7 @@ ESCAPE_FROM_M = (
     0.80  # ESCAPE watches the person until they are this near the front (owner, design-notes §257)
 )
 RUN_SHORTER_M = (0.50, 0.30)  # no run of `cm`: these, when shorter (owner §257)
-RUN_GAP_S = 0.25  # a tick this long after the last at most counts as forward time (the bridge's kRunGapMs)
+RUN_GAP_S = 0.30  # a tick at most this long after the last counts as forward time (= the bridge's kRunGapMs)
 RUN_COUNTS_M = 0.10  # a run try counts once the tank is this far from where it began (LLD §28.25)
 RUN_START_S = 1.0  # ... before that, no forward move this long after its start or its last turn: dropped
 RUN_TURN_MAX_S = 3.5  # ... or never a forward move this long after it began (a 180 deg spin ~2.8 s)
@@ -87,7 +87,7 @@ def game_limits(lim: Limits) -> Limits:
         v_cap_cms=cap,
         v_cruise_cms=min(cap, game(lim.v_cruise_cms, base.v_cruise_cms, GAME_V_CAP_CMS)),
         dv_cms_per_s=game(lim.dv_cms_per_s, base.dv_cms_per_s, GAME_RAMP_CMS2),
-        back_cms=cap,
+        back_cms=min(cap, game(lim.back_cms, base.back_cms, cap)),  # the file's lower backing wins (m3)
     )
 
 
@@ -331,10 +331,12 @@ class Progress:
 
 class EscapeSkill(_Base):
     """ESCAPE "baby cm (owner, design-notes §254; LLD §28.24): the person in view with a fresh picture, else
-    no_way. Back off at once, straight back up to BACK_OFF_M over any floor (a wall: no progress); then run
-    `run_m` to the first open direction away from them (straight away, then ±30, ±60, ±90 deg, left first),
-    one smooth turn, the camera ahead, at most RUN_MAX_S of driving forward; then turn to where they were and
-    FACE them: done facing them (no_way when there was no run), lost when not found or the turn is held."""
+    no_way (after up to START_WAIT_S for a sighting, §267). Back off at once, straight back up to BACK_OFF_M
+    over any floor (a wall: no progress); then run `run_m` to the first open direction away from them
+    (RUN_TURNS_DEG: straight away, then ±80 deg sideways, ±40 deg, left first), one smooth turn, the camera
+    ahead, at most RUN_MAX_S of driving forward (never its route's backing recovery, C1); then turn to where
+    they were and FACE them: done facing them (no_way when there was no run), lost when not found or the turn
+    is held."""
 
     def __init__(self, lim: Limits, run_m: float) -> None:
         super().__init__(lim)
@@ -519,7 +521,8 @@ class EscapeSkill(_Base):
         out = self._run.tick(now_s, inp)
         if out.cmd.v_cms > 0 and not self._behind(at):  # B (owner §261): never forward with them ahead
             return self._to_search(at) if self._ran else self._start_run(now_s, at, inp)
-        step = self.lim.dt_s if self._run_prev_s is None else min(now_s - self._run_prev_s, RUN_GAP_S)
+        gap = None if self._run_prev_s is None else now_s - self._run_prev_s
+        step = gap if gap is not None and gap <= RUN_GAP_S + 1e-9 else self.lim.dt_s  # a longer gap: a turn
         self._run_prev_s = now_s
         if out.cmd.v_cms > 0:
             self._try_fwd = True
@@ -532,9 +535,12 @@ class EscapeSkill(_Base):
             self._ran = True
         late = self._fwd_used_s >= RUN_MAX_S - 1e-9
         ended = out.result is not None or self._progress.stuck(now_s)
-        if late or (ended and self._ran):
+        recovering = getattr(self._run, "state", "") == "recover" or out.cmd.v_cms < 0
+        if late or (
+            self._ran and (ended or recovering)
+        ):  # never its route's recovery: it backs blind (C1, S4)
             return self._to_search(at)
-        if not self._ran and (ended or self._dropped(now_s)):
+        if not self._ran and (ended or recovering or self._dropped(now_s)):
             return self._start_run(now_s, at, inp)  # dropped before it counted: the next option
         self.cmd = out.cmd
         return SkillOut(out.cmd, cam)

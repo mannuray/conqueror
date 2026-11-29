@@ -77,9 +77,8 @@ class Planner:
         meets over its first SPEED_AHEAD_M rises (near things, unknown floor), never under v_min."""
         lim = self.lim
         top = min(lim.v_cruise_cms, lim.v_cap_cms)
-        c = self.foot.highest_cost(cost, at, roll_out(at, cmd, cmd, lim), ahead_m=SPEED_AHEAD_M)
-        if not self.unknown_slows:
-            c = max(0.0, c - cost.settings.unknown_cost)
+        poses = roll_out(at, cmd, cmd, lim)
+        c = self.foot.highest_cost(cost, at, poses, ahead_m=SPEED_AHEAD_M, unknown_counts=self.unknown_slows)
         return max(lim.v_min_cms, top - (top - lim.v_min_cms) * c)
 
     def lens_distance(self, at: XYTh, target: tuple[float, float]) -> float:

@@ -138,6 +138,12 @@ class MapRun:
         return self.room.snapshot(t_us, self.p.pose(), stale, self.angle_trusted)
 
 
+def taken_at(cam: CameraModel) -> tuple[float, float, float]:
+    """The tank's pose when the picture was taken: a sighting's bearing is from it, so its floor spot is
+    placed from it too (G4 final review I2 - the pose now swung it by turn rate x latency)."""
+    return cam.pose.x_m, cam.pose.y_m, cam.pose.th_rad
+
+
 class World:
     """One run's state for a skill: MapRun (pose, map, objects, seeing), the goal, the memory, the play area,
     the newest echo and the per-picture flags."""
@@ -240,19 +246,19 @@ class World:
                 rough = self.map_run.p.gate.camera_turning(f.cap_us)
                 if rough is not None:
                     self.person.update(
-                        [d.box for d in dets if d.cls == "person"], rough, self.sonar_m, t, self.pose_at()
+                        [d.box for d in dets if d.cls == "person"], rough, self.sonar_m, t, taken_at(rough)
                     )
                     self._person_us = t
             elif used == "camera moving":  # design-notes §249: FACE's sweep keeps the estimate fresh
                 ends = self.map_run.p.gate.camera_moving(f.cap_us)
                 if ends is not None:
                     self.person.update(
-                        [d.box for d in dets if d.cls == "person"], ends, self.sonar_m, t, self.pose_at()
+                        [d.box for d in dets if d.cls == "person"], ends, self.sonar_m, t, taken_at(ends[1])
                     )
                     self._person_us = t
             return used
         self._used = True
-        self.person.update([d.box for d in dets if d.cls == "person"], used, self.sonar_m, t, self.pose_at())
+        self.person.update([d.box for d in dets if d.cls == "person"], used, self.sonar_m, t, taken_at(used))
         self._person_us = t
         self._by_size = size_positions(dets, self.sizes, used)
         depth = self.map_run.depth

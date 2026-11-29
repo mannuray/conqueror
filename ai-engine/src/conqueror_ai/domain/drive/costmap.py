@@ -105,15 +105,15 @@ class CostMap:
         """A mark the ways out may set aside: a low one only - a high mark is real (review I1)."""
         return not bool(self.high[ix, iy])
 
-    def outline_cost(self, xy: FloatArray) -> FloatArray:
+    def outline_cost(self, xy: FloatArray, unknown_counts: bool = True) -> FloatArray:
         """The fan's reading at points of the body's outline: the near cost by the point's distance (zero at
-        near_out_m, full at keep_out_m) plus the unknown cost, capped at MAX_COST; 1 in an obstacle or
-        outside."""
+        near_out_m, full at keep_out_m) plus the unknown cost (unless unknown_counts is False - ESCAPE's
+        run speed, §263), capped at MAX_COST; 1 in an obstacle or outside."""
         s = self.settings
         i, j, inside = self._cells(xy)
         d = np.where(inside, self.dist[i, j], 0.0)
         near = s.near_cost * np.clip((s.near_out_m - d) / (s.near_out_m - s.keep_out_m), 0.0, 1.0)
-        unknown = np.where(inside & ~self.seen[i, j], s.unknown_cost, 0.0)
+        unknown = np.where(inside & ~self.seen[i, j] & unknown_counts, s.unknown_cost, 0.0)
         cost = np.minimum(near + unknown, MAX_COST)
         return np.where(inside & ~self.lethal[i, j], cost, 1.0)
 

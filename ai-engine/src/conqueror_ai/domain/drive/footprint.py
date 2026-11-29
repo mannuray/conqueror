@@ -149,13 +149,20 @@ class Footprint:
         depth = np.minimum(np.minimum(bx + r, f - bx), w - by)
         return cast("FloatArray", np.where(depth > 0.0, -depth, outside).min(axis=1))
 
-    def highest_cost(self, cost: CostMap, at: XYTh, poses: list[XYTh], ahead_m: float | None = None) -> float:
+    def highest_cost(
+        self,
+        cost: CostMap,
+        at: XYTh,
+        poses: list[XYTh],
+        ahead_m: float | None = None,
+        unknown_counts: bool = True,
+    ) -> float:
         """The dearest cell the outline meets along the move (only within ahead_m of `at` when given)."""
         best = 0.0
         for p in self.dense(at, poses):
             if ahead_m is not None and math.dist(p[:2], at[:2]) > ahead_m + 1e-9:
                 break
-            best = max(best, float(cost.outline_cost(self.world(p)).max()))
+            best = max(best, float(cost.outline_cost(self.world(p), unknown_counts).max()))
         return best
 
     def mean_cost(self, cost: CostMap, at: XYTh, poses: list[XYTh]) -> float:

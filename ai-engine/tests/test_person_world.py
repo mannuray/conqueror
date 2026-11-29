@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from pathlib import Path
 
@@ -125,3 +126,31 @@ def test_a_picture_while_the_camera_pans_still_sees_the_person(
     picture(w, g, [])  # nobody in the next one: fresh news, not in view
     later = w.person.latest(g.cap_us)
     assert later is not None and not later.seen and later.t_us > e.t_us
+
+
+def test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """G4 final review I2: the sighting's bearing is from the camera's pose at capture - placing it from the
+    pose now (the tank turned on meanwhile) swung the spot by turn rate x latency."""
+    w, frames = ready(tmp_path)
+    f = frames[-1]
+    cam = w.map_run.p.camera_at(f.cap_us)
+    assert isinstance(cam, CameraModel)
+    taken = (cam.pose.x_m, cam.pose.y_m, cam.pose.th_rad)
+
+    def turning(*_: object) -> str:
+        return "turning"
+
+    def rough(cap_us: int) -> CameraModel:
+        return cam
+
+    monkeypatch.setattr(w.map_run, "gate", turning)
+    monkeypatch.setattr(w.map_run.p.gate, "camera_turning", rough)
+    monkeypatch.setattr(w, "pose_at", lambda: (taken[0], taken[1], taken[2] + math.radians(30.0)))
+    x1, y1, x2, y2 = box_at(cam, 0.9, 0.0)
+    assert picture(w, f, [Detection("person", 0.9, (x1, y1, x2, y2))]) == "turning"
+    g = Frame(seq=f.seq + 1, cap_us=f.cap_us + 100_000, recv_s=f.recv_s + 0.1, jpeg=f.jpeg)
+    picture(w, g, [])  # gone from view: the estimate comes from the stored spot
+    e = w.person.latest(g.cap_us, taken)
+    assert e is not None and not e.seen and abs(e.bearing_deg) < 3.0

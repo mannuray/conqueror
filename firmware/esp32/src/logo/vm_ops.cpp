@@ -12,7 +12,8 @@ using OpFn = void (*)(Vm&, const Instr&);
 constexpr OpFn kOps[] = {VmOps::halt,     VmOps::line,     VmOps::pushN, VmOps::pushB, VmOps::pushC, VmOps::arg,
                          VmOps::op,       VmOps::sensor,   VmOps::callB, VmOps::jmp,   VmOps::jz,    VmOps::jnz,
                          VmOps::loopInit, VmOps::loopNext, VmOps::call,  VmOps::tcall, VmOps::ret,   VmOps::retV,
-                         VmOps::effect,   VmOps::stop,     VmOps::fail,  VmOps::untilOver, VmOps::pop, VmOps::resume};
+                         VmOps::effect,   VmOps::stop,     VmOps::fail,  VmOps::untilOver, VmOps::pop, VmOps::resume,
+                         VmOps::iterBegin, VmOps::iterNext, VmOps::iterPut, VmOps::item};
 static_assert(sizeof kOps / sizeof kOps[0] == static_cast<size_t>(OpCode::kCount), "one handler per OpCode");
 
 // The word a condition belongs to (Instr::a of kJz / kJnz), for 7012.
@@ -211,7 +212,8 @@ void VmOps::loopNext(Vm& vm, const Instr& in) {
 // CALL p (a = number of inputs, already on the stack).
 void VmOps::call(Vm& vm, const Instr& in) {
   if (vm.m_nf >= Vm::kMaxFrames) return vm.error(7011);
-  vm.m_frames[vm.m_nf++] = Vm::Frame{vm.m_pc, static_cast<uint16_t>(vm.m_sp - in.a), static_cast<int8_t>(in.n), vm.m_nl};
+  vm.m_frames[vm.m_nf++] =
+      Vm::Frame{vm.m_pc, static_cast<uint16_t>(vm.m_sp - in.a), static_cast<int8_t>(in.n), vm.m_nl, vm.m_ni};
   vm.m_pc = vm.m_p->procs[in.n].entry;
 }
 

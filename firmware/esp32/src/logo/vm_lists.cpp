@@ -24,42 +24,6 @@ Value boolean(bool b) { return Value{VTag::kBool, b ? 1 : 0}; }
 
 }  // namespace
 
-// One list word's run: the cells it builds (its result so far in hold, a root while it builds).
-struct VmOps::Build {
-  const Program& p;
-  ListPool* pool;
-  RootVisitor* roots;
-  Value& hold;
-  bool ok = true;  // false: the pool ran out (7035)
-
-  ListView view(Value v) const { return ListView(p, pool, v); }
-
-  // A new cell {head, the result so far}.
-  void cons(Value head) {
-    if (!ok) return;
-    if (pool == nullptr) {
-      ok = false;
-      return;
-    }
-    uint32_t c = pool->alloc(head, hold);
-    if (c == kNoCell && roots != nullptr) {
-      pool->collect(*roots);
-      c = pool->alloc(head, hold);
-    }
-    if (c == kNoCell) {
-      ok = false;
-      return;
-    }
-    hold = poolRef(c);
-  }
-  // Items from..to of a list, last first, into the result.
-  void consAll(Value list, uint32_t from = 1, uint32_t to = 0xFFFFFFFFu) {
-    const ListView v = view(list);
-    const uint32_t n = v.count() < to ? v.count() : to;
-    for (uint32_t i = n; i >= from && i > 0 && ok; --i) cons(v.item(i));
-  }
-};
-
 namespace {
 using Build = VmOps::Build;
 

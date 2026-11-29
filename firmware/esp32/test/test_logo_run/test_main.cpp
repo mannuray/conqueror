@@ -7,6 +7,7 @@
 
 #include "logo/checker.h"
 #include "logo/compiler.h"
+#include "logo/list_pool.h"
 #include "logo/lexer.h"
 #include "logo/parser.h"
 #include "logo/run_controller.h"
@@ -24,6 +25,8 @@ Program g_prog;
 Vm g_vm;
 Vm g_launched;
 RunController g_rc(g_vm, g_launched);
+Cell g_cells[4000];
+ListPool g_lists(g_cells, 4000);  // Plan N10: lists; a test may hand the runner a smaller pool
 RunTelem g_tel;
 uint32_t g_now;
 char g_trace[2048];
@@ -54,6 +57,7 @@ bool load(const char* src, bool step = false, bool checked = true) {
   g_odd_motion = 0;
   RunConfig cfg;
   cfg.step = step;
+  g_rc.setPool(&g_lists);
   g_rc.start(g_prog, cfg, g_tel, g_now);
   return true;
 }
@@ -490,6 +494,29 @@ void test_each_launch_has_its_own_random_numbers() {  // M7
   TEST_ASSERT_NOT_EQUAL(atoi(a + 4), atoi(b + 4));
 }
 
+// Plan N10 Review Focus 1: collections while a FOREACH is mid-way keep its list, its item and the inner MAP's
+// result (30 cells in all through a 14-cell pool).
+void test_a_collection_inside_foreach_keeps_cursor_and_acc() {
+  static Cell small[14];
+  static ListPool tiny(small, 14);
+  TEST_ASSERT_TRUE(load("FOREACH MAP [ ? * 2 ] [ 1 2 3 4 5 ] [ SAY MAP [ ? + 1 ] LIST ? ? ]"));
+  g_rc.setPool(&tiny);
+  g_rc.start(g_prog, RunConfig(), g_tel, g_now);
+  drive();
+  TEST_ASSERT_EQUAL_STRING("SAY 3 3 | SAY 5 5 | SAY 7 7 | SAY 9 9 | SAY 11 11", g_trace);
+  TEST_ASSERT_EQUAL(0, g_last.code);
+}
+
+// Plan N10: STOP while a FOREACH step moves ends the run (7040) after that move, as in any loop.
+void test_stop_during_foreach_ends_7040() {
+  TEST_ASSERT_TRUE(load("FOREACH [ 10 20 30 ] [ FD ? ]"));
+  until(RunState::kMotion);
+  const RunOut o = g_rc.onMotionEvent(MotionEvent::kStop);
+  TEST_ASSERT_TRUE(o.ended);
+  TEST_ASSERT_EQUAL(7040, o.code);
+  TEST_ASSERT_EQUAL_STRING("FORWARD 10", g_trace);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_square_finishes);
@@ -521,5 +548,7 @@ int main(int, char**) {
   RUN_TEST(test_the_same_program_twice_takes_the_same_turns);
   RUN_TEST(test_the_launched_part_ending_clears_its_line);
   RUN_TEST(test_each_launch_has_its_own_random_numbers);
+  RUN_TEST(test_a_collection_inside_foreach_keeps_cursor_and_acc);
+  RUN_TEST(test_stop_during_foreach_ends_7040);
   return UNITY_END();
 }

@@ -17,7 +17,8 @@ namespace logo {
 enum class WordRole : uint8_t {
   kNone, kEffect, kRepeat, kForever, kIf, kIfElse, kWhile, kWaitUntil, kStop, kOutput, kLaunch, kSensor, kBuiltin,
   kAsk,    // SEE? / HOWFAR: a question the laptop answers (arg = AskQ)
-  kSkill   // FIND / WANDER / EXPLORE / SETXY, the game words FACE / ESCAPE / FOLLOW (arg = SkillKind)
+  kSkill,  // FIND / WANDER / EXPLORE / SETXY, the game words FACE / ESCAPE / FOLLOW (arg = SkillKind)
+  kIter    // MAP / FILTER / REDUCE / FOREACH (arg = IterKind, LLD §28.4)
 };
 
 class Compiler {
@@ -68,6 +69,8 @@ class Compiler {
   bool stepRepeat(Work& w);
   bool stepForever(Work& w);
   bool stepLaunch(Work& w);
+  bool stepIter(Work& w, uint8_t kind);           // compiler_iter.cpp
+  bool callNamed(const Node* name, uint8_t kind);  // MAP "DOUBLE: ITEM(s), CALL
   bool stepIf(Work& w);
   bool stepIfElse(Work& w);
   bool stepWhile(Work& w);

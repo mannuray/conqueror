@@ -566,3 +566,57 @@
     SAY F 5
   does: []
   ends: {error: 7012, line: 1}
+
+- name: MAP with a ? template
+  version: v1.1
+  source: SAY MAP [ ? * 2 ] [ 1 2 3 ]
+  does: [SAY 2 4 6]
+  ends: finished
+
+- name: MAP with your word's name
+  version: v1.1
+  source: |
+    TO DOUBLE :x  OUTPUT :x * 2  END
+    SAY MAP "DOUBLE [ 1 2 3 ]
+  does: [SAY 2 4 6]
+  ends: finished
+
+- name: FILTER and REDUCE
+  version: v1.1
+  source: SAY FILTER [ ? > 10 ] [ 5 15 25 ]  SAY REDUCE [ ?1 + ?2 ] [ 1 2 3 ]
+  does: [SAY 15 25, SAY 6]
+  ends: finished
+
+- name: REDUCE of an empty list
+  version: v1.1
+  source: SAY REDUCE [ ?1 + ?2 ] [ ]
+  does: []
+  ends: {error: 7036, line: 1}
+
+- name: a template uses its word's input
+  version: v1.1
+  source: |
+    TO GROW :k  OUTPUT MAP [ ? * :k ] [ 1 2 3 ]  END
+    SAY GROW 3
+  does: [SAY 3 6 9]
+  ends: finished
+
+- name: FOREACH moves for every item
+  version: v1.1
+  source: FOREACH [ 50 100 ] [ FD ? ]
+  does: [FORWARD 50, FORWARD 100]
+  ends: finished
+
+- name: a MAP inside a FOREACH has its own ?
+  version: v1.1
+  source: FOREACH [ 1 2 ] [ SAY MAP [ ? * 10 ] LIST ? ? ]
+  does: [SAY 10 10, SAY 20 20]
+  ends: finished
+
+- name: FOREACH inside your word that stops early
+  version: v1.1
+  source: |
+    TO FIRSTBIG :xs  FOREACH :xs [ IF ? > 10 [ OUTPUT ? ] ]  OUTPUT 0  END
+    SAY FIRSTBIG [ 5 15 25 ]  SAY FIRSTBIG [ 1 2 ]
+  does: [SAY 15, SAY 0]
+  ends: finished

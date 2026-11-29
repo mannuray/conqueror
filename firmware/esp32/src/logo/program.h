@@ -27,6 +27,7 @@ enum class OpCode : uint8_t {
   kHalt, kLine, kPushN, kPushB, kPushC, kArg, kOp, kSensor, kCallB, kJmp, kJz, kJnz,
   kLoopInit, kLoopNext, kCall, kTCall, kRet, kRetV, kEffect, kStop, kFail, kUntilOver, kPop,
   kResume,  // pushes the result of the effect before it (kAsk: the laptop's answer)
+  kIterBegin, kIterNext, kIterPut, kItem,  // MAP / FILTER / REDUCE / FOREACH (Tank Logo LLD §28.4)
   kCount
 };
 enum class Sensor : uint8_t { kDistance, kObstacle, kBlocked, kHeading, kTilted, kBattery, kTimer, kCaught };
@@ -37,6 +38,8 @@ enum class Builtin : uint8_t {
   kNumberP, kListP
 };
 constexpr bool isListWord(Builtin b) { return b >= Builtin::kFirst; }
+// The template words (LLD §28.4): Instr::a of kIterBegin / kIterNext / kIterPut.
+enum class IterKind : uint8_t { kMap, kFilter, kReduce, kForeach };
 enum class EffectKind : uint8_t {
   kForward, kBack, kRight, kLeft, kSpeed, kWait, kLed, kBeep, kSound, kLook, kHome,
   kArc, kPivot, kPlay, kSay, kUntilStart, kTick, kGo, kHold,  // GO / HOLD: Spec 5 Revision 3

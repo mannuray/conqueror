@@ -24,6 +24,7 @@ bool Compiler::stepCall(Work& w) {
   if (r == WordRole::kEffect) return stepEffect(w, arg);
   if (r == WordRole::kSkill) return stepEffect(w, static_cast<uint8_t>(EffectKind::kSkill), arg);
   if (r == WordRole::kAsk) return stepAsk(w, arg);
+  if (r == WordRole::kIter) return stepIter(w, arg);
   if (r == WordRole::kSensor || r == WordRole::kBuiltin) return stepReporter(w, r, arg);
   if (r == WordRole::kNone) {
     full(w.n, "a word of a later version");  // the checker refuses these first (7030)

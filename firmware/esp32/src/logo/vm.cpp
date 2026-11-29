@@ -17,6 +17,7 @@ void Vm::load(const Program& p, uint32_t seed, uint16_t entry) {
   m_signal = m_done = VmStatus::kYield;
   m_sp = 0;
   m_nl = 0;
+  m_ni = 0;
   m_nf = 1;
   m_frames[0] = Frame{0, 0, -1, 0};
   m_error = RunError();
@@ -29,6 +30,11 @@ void Vm::markRoots(ListPool& pool) const {
   for (uint8_t i = 0; i < m_effect.n && i < 3; ++i) pool.mark(m_effect.args[i]);
   pool.mark(m_result);
   pool.mark(m_hold);
+  for (uint8_t i = 0; i < m_ni; ++i) {
+    pool.mark(m_iters[i].list);
+    pool.mark(m_iters[i].item);
+    pool.mark(m_iters[i].acc);
+  }
 }
 
 VmStatus Vm::run(uint16_t budget, const Sensors& s) {
@@ -94,6 +100,7 @@ void Vm::leaveFrame() {
   const Frame& f = m_frames[--m_nf];
   m_sp = f.args_base;
   m_nl = f.loop_base;
+  m_ni = f.iter_base;
   m_pc = f.ret_pc;
 }
 

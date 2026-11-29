@@ -85,11 +85,21 @@ class Vm {
     uint16_t args_base;
     int8_t proc;  // -1: the program itself
     uint8_t loop_base;
+    uint8_t iter_base = 0;
   };
   struct Loop {
     int32_t count;  // -1: FOREVER
     int32_t round;
   };
+  // A running MAP / FILTER / REDUCE / FOREACH (LLD §28.4): its list and where it is, the item, the result so far.
+  struct Iter {
+    IterKind kind;
+    Value list;
+    uint32_t pos;  // constant list: the next index; pool list: the next cell (kNoCell at the end)
+    Value item;
+    Value acc;     // MAP / FILTER: the kept items, last first; REDUCE: the value so far (?1)
+  };
+  static constexpr uint8_t kMaxIters = 32;
 
   bool push(Value v);
   Value pop();  // 7014 on an empty stack (never reads past it)
@@ -116,6 +126,8 @@ class Vm {
   uint8_t m_nf = 0;
   Loop m_loops[kMaxLoops];
   uint8_t m_nl = 0;
+  Iter m_iters[kMaxIters];
+  uint8_t m_ni = 0;
   Effect m_effect;
   Value m_result;
   RunError m_error;

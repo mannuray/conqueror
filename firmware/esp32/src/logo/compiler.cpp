@@ -34,6 +34,10 @@ constexpr WordUse kUses[] = {
     {"HOWFAR", WordRole::kAsk, static_cast<uint8_t>(AskQ::kHowfar)},
     {"REPEAT", WordRole::kRepeat, 0}, {"FOREVER", WordRole::kForever, 0}, {"IF", WordRole::kIf, 0},
     {"IFELSE", WordRole::kIfElse, 0}, {"WHILE", WordRole::kWhile, 0}, {"WAIT UNTIL", WordRole::kWaitUntil, 0},
+    {"MAP", WordRole::kIter, static_cast<uint8_t>(IterKind::kMap)},
+    {"FILTER", WordRole::kIter, static_cast<uint8_t>(IterKind::kFilter)},
+    {"REDUCE", WordRole::kIter, static_cast<uint8_t>(IterKind::kReduce)},
+    {"FOREACH", WordRole::kIter, static_cast<uint8_t>(IterKind::kForeach)},
     {"STOP", WordRole::kStop, 0}, {"OUTPUT", WordRole::kOutput, 0}, {"LAUNCH", WordRole::kLaunch, 0},
     sensor("DISTANCE", Sensor::kDistance), sensor("OBSTACLE?", Sensor::kObstacle),
     sensor("BLOCKED?", Sensor::kBlocked), sensor("CAUGHT?", Sensor::kCaught), sensor("HEADING", Sensor::kHeading), sensor("TILTED?", Sensor::kTilted),
@@ -79,6 +83,7 @@ bool Compiler::stepNode(Work& w) {
     case NodeKind::kProcCall: return stepProcCall(w);
     case NodeKind::kUnary:
     case NodeKind::kBinary: return stepOperator(w);
+    case NodeKind::kTemplate: return !child(w);  // its one value (LLD §28.4)
     default: return leaf(w);
   }
 }

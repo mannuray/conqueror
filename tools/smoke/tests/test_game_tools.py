@@ -74,6 +74,11 @@ def test_save_takes_a_measured_cap_without_driving_again() -> None:
     # "save?" prompt went to a closed socket; --save saves on a fresh connection, no drive
     assert parse_args(["--save", "70"]).save == 70
     assert parse_args([]).save is None
-    for bad in ("0", "101"):
+    for bad in (
+        "0",
+        "49",
+        "71",
+        "100",
+    ):  # final review m2: only the measured range (R34.18 assumes 30 cm/s)
         with pytest.raises(SystemExit):
             parse_args(["--save", bad])

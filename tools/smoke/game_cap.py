@@ -122,10 +122,11 @@ def measure_all(ws: WsClient, cpm: int, table: list[tuple[int, float]]) -> int |
 
 
 def pct_arg(text: str) -> int:
-    """A track % for --save: 1..100."""
+    """A track % for --save: only within the measured steps (the bridge's stopping distance
+    assumes the cap drives at most 30 cm/s, R34.18 - final review m2)."""
     n = int(text)
-    if not 1 <= n <= 100:
-        raise argparse.ArgumentTypeError("a track % from 1 to 100")
+    if not min(STEPS) <= n <= max(STEPS):
+        raise argparse.ArgumentTypeError(f"a measured track % from {min(STEPS)} to {max(STEPS)}")
     return n
 
 
@@ -154,6 +155,12 @@ def save_cap(host: str, cap: int) -> None:
     while time.monotonic() < deadline and not saved:
         ws.send({"t": "drive", "v": 0, "w": 0})  # keep the driver and the link alive (§142)
         m = ws.recv(0.2)
+        if (
+            m is not None and m.get("t") == "nack"
+        ):  # refused (final review m2): say why, not "no press"
+            print(f"not saved: {m.get('reason')} - {m.get('message', '')}")
+            ws.close()
+            return
         saved = m is not None and m.get("t") == "confirmed"
     print("saved" if saved else "not saved (no button press within 20 s)")
     ws.close()

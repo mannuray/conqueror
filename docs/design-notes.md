@@ -4265,3 +4265,18 @@ mean counts in the 1 s ease-off after drive_rate 0.
    for 3 s, §142). Now the save opens a fresh connection and keeps it alive, and `--save PCT` saves a cap measured
    before without driving again (`test_save_takes_a_measured_cap_without_driving_again`).
 Next in Task 10: the owner runs FOLLOW and `escape_game.logo` at the new speed.
+
+## 266. Floor run 40: FOLLOW and ESCAPE at the new speed (Plan G4 Task 10, 2026-11-29)
+Helper log `serve40` (bridge a47453b, game cap 70 %, §265); the owner ran `follow_game` twice and `escape_game`
+twice from the tank (`follow_check.logo` / `escape_game.logo` saved on the tank). Speeds are the engine's commanded
+cm/s from its FOL / ESCT decision lines; phases from the ESCT state changes (1 s resolution).
+1. **The speed is there:** FOLLOW commanded up to 30.0 cm/s (9 of 46 moving decisions at 30), ESCAPE backed at
+   -30 and ran at 30. Never caught in FOLLOW; no touches reported.
+2. **ESCAPE gave up 4 times with `no_way` "the person is not in view"** while the person was 9-48 cm away (the
+   bridge's person stream said seen a moment before and after): the camera's sighting flickers, and ESCAPE judges
+   on the one instant it starts. One of them ended in a catch (person at 9 cm, `caught` 1). The biggest problem.
+3. **A full escape round takes ~10 s:** back 1-2 s, turn to the free side 2-4 s (twice in one round), run ~3 s,
+   look round 2-3 s. The turn and the look are most of it.
+4. **FOLLOW lost the person 4 times** (`lost`), the next FACE found them again within ~2 s.
+5. **3 of 4 runs ended 7046 "The page was closed or hidden"**: the phone's screen locked or it switched away.
+6. Known small items seen again: the caught count carries into the next run (1 at arming), 4 NOT_OWNER nacks.

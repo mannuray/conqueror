@@ -1,6 +1,6 @@
 # Spec 11 - The brain in Logo: lists, a word per engine capability, FIND / WANDER / EXPLORE as built-in procedures
 
-Status: **APPROVED in principle** (owner 2026-11-29: "seems good" - §9 answered with the recommendations; a spec review follows) · Date: 2026-11-29 · Decision record: `docs/design-notes.md` §264, §271
+Status: **APPROVED** (owner 2026-11-29, after its review; §9 answered) · Date: 2026-11-29 · Decision record: `docs/design-notes.md` §264, §271
 Builds on: Spec 5 (Tank Logo, Revisions 2-3), Spec 8 §4.3-§4.5 (the AI words, the skill server), Spec 9 (explore
 without bumping), Spec 10 (people games; G5 and §6 "FIND, WANDER and EXPLORE later as prebuilt Logo programs").
 

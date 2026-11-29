@@ -1833,7 +1833,7 @@ time; `CAUGHT?` false outside a game. Running cases: a caught word ends without 
 - Tests: `test_ws_codec` `stale` → `kRefused`; `test_logo_runner` a refused skill ends 7064; `test_game_controller`
   start while held 7065, held during a run 7066; the deadman still 7052.
 
-## 28. Revision N10 — lists, Tank Logo v1.1 (Spec 11 Part 1, design-notes §271 — draft for review)
+## 28. Revision N10 — lists, Tank Logo v1.1 (Spec 11 Part 1, design-notes §271 — approved 2026-11-29)
 
 ### 28.1 What changes
 - The level-3 words reserved since Revision 2 are built: `FIRST LAST BUTFIRST BUTLAST ITEM COUNT EMPTY? MEMBER?

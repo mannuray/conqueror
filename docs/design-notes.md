@@ -4386,3 +4386,4 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
 9. **Plan N10 (lists) drafted:** `docs/superpowers/plans/2026-11-29-plan-n10-lists.md`, branch `plan-n10-lists`
    (stacked on `plan-g4-escape-runs`): the pool, the list words, the template words, the pool under load and across
    LAUNCH, the pool in PSRAM, a stand check. Waiting for the owner's approval of Spec 11, LLD §28 and the plan.
+10. **Approved (owner 2026-11-29, "yes"):** Spec 11, Tank Logo LLD §28 and Plan N10; Plan N10 starts (native, one Opus final review).

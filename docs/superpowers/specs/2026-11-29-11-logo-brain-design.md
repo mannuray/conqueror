@@ -41,47 +41,69 @@ As already designed (Spec 5 Revision 2 item 2, `logo/spec/words.yaml` level 3): 
 in a PSRAM pool (`list_cells` 50 000) with garbage collection; no `MAKE`, no globals (values flow through inputs and
 `OUTPUT`); tail calls use no stack. The words: `FIRST LAST BUTFIRST BUTLAST ITEM COUNT EMPTY? MEMBER? LIST FPUT LPUT
 SENTENCE MAP FILTER REDUCE FOREACH WORD? NUMBER? LIST?` and the list literal `[1 2 3]`.
-- A **spot** is a two-number list `[x y]` in cm on the tank's floor frame (the frame `SETXY` sets; x ahead at the
-  start, y left).
+- A **spot** is a two-number list `[x y]` in cm in the frame `SETXY` already uses: **x cm right, y cm ahead of
+  where the program started** (review C2). Turns and the camera keep their v1 signs (right +).
 - The editor, the checker (`logogen`, the conformance cases) and the simulator learn lists; the level-3 words show
   in the editor at the Expert level.
 - Builder's choice: the exact garbage collector and pool layout (the LLD).
 
 ## 4. Part 2 - the engine words
 
-Every word below runs in the engine through the skill server (Spec 8 §4.4), `needs: [ai]`, and answers in cm and
-spots. Existing: `SEE? "thing`, `HOWFAR "thing`, `SETXY x y`, `AREA m`, `FACE` / `FOLLOW` / `ESCAPE` / `CAUGHT?`.
+Every word below runs in the engine through the skill server (Spec 8 §4.4), `needs: [ai]`, and speaks in cm, degrees
+(right +) and spots. Existing: `SEE? "thing`, `HOWFAR "thing`, `SETXY x y`, `AREA m` (metres, as today),
+`FACE` / `FOLLOW` / `ESCAPE` / `CAUGHT?`, `LOOK` (v1 form, `[pan tilt]` or a preset).
 
-| Word | Gives / does | Notes |
-|---|---|---|
-| `POS` | the tank's spot `[x y]` | new; with `HEADING` (exists) |
-| `WHERE "thing` | the thing's spot `[x y]` if seen now, else `[]` | new |
-| `REMEMBER "thing` | the remembered spot (this run, or the home's memory, Plan Z8), else `[]` | new |
-| `MAYBES "thing` | the "might be here" spots, nearest first (sightings and glimpses not yet confirmed, Z9 / Z10) | new |
-| `UNSEEN` | the nearest reachable floor not looked at yet, else `[]` | new; inside `AREA` |
-| `EDGES` | the reachable edges of unseen floor (for exploring), nearest first | new |
-| `FREE? spot` | true when the tank can stand there (the body rule on the map) | new |
-| `GOTO spot` / `GOTO "name` | goes there by a safe route (the planner, the fan, the cost map, recovery); ends done, or with why not | new (owner §271.5); a named place from the ROOM tab |
-| `GOTO.NEAR spot cm` | goes until the lens is `cm` from the spot (looking at a thing from close) | new; FIND checks from ~50 cm (Z9) |
-| `LOOK pan` | turns the camera to `pan` degrees (left +), the tank still | exists for the core (Spec 5 §3.2); the AI runner keeps the camera where a word put it |
-| `CHECK "thing` | looks at the spot ahead for up to 2 s: true when 2 close pictures confirm it (Z9's rule), and it is remembered | new |
-| `RULEOUT spot` | marks a maybe spot as checked and empty (it may reopen twice, Z9) | new |
-| `APPROACH "thing cm` | drives up to a thing it can see, live steering, until the lens is `cm` from it (today's chase, Z1 / Z6); ends done, or lost (it keeps a maybe, Z9) | new; an engine move like FOLLOW (10 Hz steering) |
+**Asking (reporters, nothing moves):**
 
-Why-not results for `GOTO`: blocked, outside the area, no route, stopped (STOP / caught / page). They follow the
-existing skill results so a program can test them (the word's error number when not handled, or a reporter form -
-builder's choice, the LLD).
+| Word | Gives |
+|---|---|
+| `POS` | the tank's spot `[x y]` (`HEADING` exists) |
+| `WHERE "thing` | its spot if seen now, else `[]` |
+| `INAREA? spot` | true when the spot is inside `AREA` (a thing seen outside it is never chased, Spec 9) |
+| `REMEMBER "thing` | the remembered spot (this run, or the home's memory, Plan Z8), else `[]` |
+| `MAYBES "thing` | the reachable "might be here" spots, nearest by route first: sightings not confirmed (from 0.15), the candidate just inside the area's edge for a thing seen outside it, a lost chase's spot (Z9 / Z10) |
+| `GLIMPSES "thing` | the glimpses not looked at again yet: `[from-spot lo hi]` (a bearing range in degrees, Z10) |
+| `UNSEEN` | the nearest reachable floor not looked at yet, else `[]` |
+| `EDGES` | the reachable edges of unseen floor, nearest first |
+| `FREE? spot` | true when the tank can stand there (the body rule on the map) |
+| `WANDERSPOT` | a free spot in the area, weighted away from recently visited floor (today's WANDER choice) |
 
-### 4.1 How the words behave (my calls, from the builder check)
-- **They block like today's skill words** (`FIND` today): the main program waits; STOP, caught and a lost engine end
-  them as today (7040 / 7052); only the main program moves the tank (`LAUNCH` parts may ask, not move).
-- **The engine keeps the memory; Logo keeps the decisions.** The looked-at floor, the remembered things, the maybes
-  with their reopen count, the glimpses (sightings while the camera moves, Z10: they land in `MAYBES`) live in the
-  engine's map and memory - that is "memory" in eyes / memory / legs. Logo decides what to ask and where to go next.
-- **Ordering:** "nearest" is by route (the planner's cost), as today; all inside `AREA`; the memory is this run's
-  plus the home's (Plan Z8). `CHECK` and `RULEOUT` change what later `MAYBES` / `REMEMBER` give.
+**Doing (they move the tank or the camera; the main program only, §4.1):**
+
+| Word | Does; ends |
+|---|---|
+| `GOTO spot "thing` / `GOTO "name "thing` | goes by a safe route (planner, fan, cost map, recovery, as SETXY / today); the thing is optional: **ends early** with `seen`, `glimpse` or `nearer` when the engine gets a sighting, a glimpse, or a much nearer maybe of it (today's interrupts, review C1); else `done` or why not: `blocked`, `outside_area`, `no_route`, `time` |
+| `GOTO.NEAR spot cm "thing` | as GOTO, until the lens is `cm` from the spot, the camera on the spot (a check from ~50 cm, Z9) |
+| `GOTO.FOR spot s "thing` | as GOTO, ending `time` after s seconds (WANDER's clock) |
+| `APPROACH "thing cm` | drives up to a thing it can see, live steering, until the lens is `cm` (28-100) from it (today's chase); ends `done` or `lost` (it leaves a maybe) |
+| `SPIN deg` | turns on the spot where the map allows (`can_spin`), else ends `no_room` (core `RIGHT` / `LEFT` do not look at the map) |
+| `LOOKSTILL pan s` | turns the camera to pan, waits for still pictures (up to s seconds), true when the thing asked for last was seen - the look round's step |
+| `CHECK "thing spot` | looks at the spot from where it is (hits only within 0.55 m count; up to 2 s, 2 close pictures confirm it, Z9): true = found and remembered |
+| `RULEOUT spot` | looked at from near and empty: a remembered thing there is marked gone (home memory) |
+| `MISSED spot` | could not get near: counts a try; the third ruling-out leaves memory as it is (Z9) |
+
+`LOOK AHEAD` (a new preset): the camera ahead at the driving tilt from the calibration (15 deg today).
+
+### 4.1 How the words behave (my calls, from the builder check and the spec review)
+- **One frame, owned by the engine** (review C3): the run frame is fixed when the program starts (`logo_run` tells
+  the engine); every spot word answers and takes spots in it; the bridge passes them through. `SETXY` uses the same
+  frame (today it goes from the bridge's odometry - the plan moves it).
+- **The doing words block like `FIND` today**; STOP, caught and a lost engine end them as today (7040 / 7052); the
+  sonar's stop (7024) and a map gone stale for 2 s (7052) stay on every move.
+- **The camera while moving belongs to the engine** (review I8): along the route for `GOTO`, on the spot for
+  `GOTO.NEAR` and `CHECK`, back to `LOOK AHEAD` at the end; looked-at floor is marked from every still picture by
+  the engine.
+- **The engine keeps the memory; Logo keeps the decisions:** looked-at floor, remembered things, maybes with their
+  try counts, glimpses live in the engine; the search order, the second-look rate (one look every 3 s at most, the
+  same bearing skipped for 15 s), when to give up live in the library.
+- **Ordering:** "nearest" is by route (the planner's cost); everything inside `AREA`; the memory is this run's plus
+  the home's (Z8).
+- **People (Spec 10 S4, review I9):** `WHERE`, `MAYBES`, `GLIMPSES`, `APPROACH` and `CHECK` refuse a person word with
+  7053 (people are the game words' job); `GOTO` never ends within 30 cm of a seen person.
+- **LAUNCH (LLD §26):** every word in "Doing" is a moving word (7057 in a launched part), followed through your own
+  words and the library; the "Asking" words may be used anywhere.
 - **Round trips:** each word is one call to the engine (~0.1-0.2 s on a quiet laptop); a search makes tens of
-  calls, so the decisions add seconds, not minutes - measured in the replay (§6).
+  calls - seconds, not minutes, measured in the replay (§6).
 
 ## 5. Part 3 - the built-in procedures
 
@@ -95,18 +117,25 @@ builder's choice, the LLD).
   compiled once on the tank and kept beside the child's program; the run limit counts it as today's FIND does
   (my call; sizes measured in the LLD - flash, RAM, the `logo` partition).
 - Their behaviour is today's, written in Logo:
-  - FIND: look round (body turns and `LOOK`), then the remembered spot, then the maybes nearest first (`GOTO.NEAR`
-    50 cm, `CHECK`, `RULEOUT`), then the unseen floor and its edges, until found (drive to ~30 cm from it) or
-    nothing is left (`not_found`).
-  - WANDER n: for n seconds, go to free spots in the area, preferring floor not visited lately.
-  - EXPLORE: go to `EDGES` until none are left, then stop.
+  - FIND: the remembered spot first (Z8 skips the look round), then stand 1 s at `LOOK AHEAD`, look round
+    (`LOOKSTILL` at 0, -45, 45, -90, 90; then `SPIN` where there is room), then the maybes and glimpses nearest
+    first (`GOTO.NEAR` 50 cm, `CHECK`, `RULEOUT` / `MISSED`), then `UNSEEN` and `EDGES`, every move with the thing
+    so it ends early on a sighting; seen: `APPROACH` to ~30 cm. Ends 7050 when `UNSEEN`, `EDGES` and `MAYBES` are
+    all empty on two calls 1 s apart; 7054 when the thing was seen only outside the area; 7051 when an `APPROACH`
+    lost it and nothing is left.
+  - WANDER n: `GOTO.FOR WANDERSPOT` until n seconds are used.
+  - EXPLORE: `GOTO` the first of `EDGES` until there are none, then stop.
+  - The library ends a program with a number through `FAIL code "thing` - a word only the library may use (7008 in
+    a child's program). Its helper words start with `$` (`$LOOKROUND`), a name the reader accepts only in the
+    library, so no child's saved program loses a name (review M1).
+  - `FIND?` is a reporter that moves: LAUNCH, the simulator and `IF` treat it like `FIND`.
 - A sketch (not final wording):
 
 ```
 TO FIND :thing
-  IF LOOKROUND :thing [OUTPUT CLOSEIN :thing]
-  IF NOT EMPTY? REMEMBER :thing [IF TRYSPOT REMEMBER :thing :thing [OUTPUT "found]]
-  OUTPUT SEARCH :thing MAYBES :thing
+  IF NOT EMPTY? REMEMBER :thing [IF $TRYSPOT REMEMBER :thing :thing [STOP]]
+  IF $LOOKROUND :thing [$CLOSEIN :thing STOP]
+  $SEARCH :thing
 END
 ```
 
@@ -144,6 +173,9 @@ page. A program can only ask for spots; only `GOTO` moves, through the same plan
 ## 10. My calls (for the owner to check)
 - The built-in procedures are protected; a child edits a copy (§5).
 - `APPROACH "thing cm` as a new engine move for the close-in chase (§4).
+- The spec review's additions (§4): `GOTO` ends early on the thing, `GOTO.NEAR` / `GOTO.FOR`, `SPIN`, `LOOKSTILL`,
+  `GLIMPSES`, `INAREA?`, `MISSED`, `WANDERSPOT`, `LOOK AHEAD`, the library-only `FAIL` and `$` helpers; one run frame
+  owned by the engine (`SETXY` moves to it); the camera belongs to the engine while it moves; person words refused.
 - The words block like `FIND` today; the engine keeps the memory, Logo the decisions (§4.1).
 - FIND keeps ending 7050 when not found; a `FIND?` form for programs that carry on (§5).
 - The library is kept beside the child's program and does not use its limits (§5).

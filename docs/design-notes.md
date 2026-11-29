@@ -4376,3 +4376,10 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
 7. **Part 1 drafted:** Tank Logo LLD §28 (Revision N10, lists: cons cells in a 600 KB PSRAM pool, mark-sweep GC,
    iterator frames for MAP / FILTER / REDUCE / FOREACH, errors 7035-7037). My calls in it: cons cells (O(1) FPUT /
    BUTFIRST, short lists), one pool shared by the main program and LAUNCH, GC under 15 ms on the tank.
+8. **Spec 11 review (Opus, 2026-11-29): 3 critical, 9 important, 4 minor - all taken into the spec.** The main ones:
+   a blocking GOTO would drive past a ball the camera sees (today's FIND switches to the chase at once) - GOTO takes
+   the thing and ends early on a sighting, a glimpse or a much nearer maybe; spots use SETXY's frame (x right,
+   y ahead) and the engine owns the run frame; the remembered spot comes before the look round (Z8); the look round
+   needs `LOOKSTILL` and a map-checked `SPIN`; glimpses are bearing ranges (`GLIMPSES`); `CHECK` / `RULEOUT` /
+   `MISSED` keep Z9's rules; `FAIL` and `$` helpers are library-only; person words are refused by the find words
+   and every doing word counts as moving for LAUNCH.

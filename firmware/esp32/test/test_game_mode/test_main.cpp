@@ -419,6 +419,15 @@ void test_a_run_leaves_turns_backing_and_caught_as_they_were() {
   TEST_ASSERT_EQUAL(static_cast<int>(Gate::kHoldZero), static_cast<int>(c.gate(kForward, 20, 2000)));
 }
 
+void test_each_game_counts_its_own_catches() {  // floor runs 40-41: the count carried into the next game
+  GameMode g = playing();
+  see(g, 150, 8);  // caught
+  TEST_ASSERT_EQUAL_UINT16(1, g.caughtCount());
+  g.onStop(true);  // a person's STOP releases it
+  g.startRun(true, true, 75, 5000);
+  TEST_ASSERT_EQUAL_UINT16(0, g.caughtCount());
+}
+
 // ---- R34.16 (design-notes §255)
 
 void test_a_run_is_escapes_only() {
@@ -598,6 +607,7 @@ int main(int, char**) {
   RUN_TEST(test_a_run_lasts_3_s_from_its_first_forward_move);
   RUN_TEST(test_a_run_counts_forward_time_only);
   RUN_TEST(test_a_run_counts_slow_forward_messages);
+  RUN_TEST(test_each_game_counts_its_own_catches);
   RUN_TEST(test_a_sighting_resets_the_run);
   RUN_TEST(test_a_run_leaves_turns_backing_and_caught_as_they_were);
   RUN_TEST(test_a_run_is_escapes_only);

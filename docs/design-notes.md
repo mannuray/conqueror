@@ -4345,3 +4345,10 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
 - **Minors fixed:** ESCAPE's run speed no longer lowers the near-thing cost on seen floor (the unknown term is left
   out, not subtracted); `game_cap.py --save` takes only the measured 50-70 % and prints a refusal; `game_limits`
   keeps a careful file's backing speed; ESCAPE's docstring turn list; the ledger's stale R34.15 line.
+
+## 270. Small fixes after the G4 review (2026-11-29)
+1. **The caught count is per game:** `GameMode::startRun` sets it to 0 (it carried into the next game in runs 40-41;
+   the GAMES card shows it). Test `test_each_game_counts_its_own_catches`.
+2. **The NOT_OWNER nacks stay:** each one in runs 40-41 is a single `skill_drive` that crossed the bridge's
+   `skill_end` in flight; R26.1 answers such a late frame with one NOT_OWNER and drives nothing, on purpose (the
+   server learns its lease is gone; `test_a_late_skill_drive_after_the_skill_ended_drives_nothing`). Harmless.

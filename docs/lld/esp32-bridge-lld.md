@@ -3949,7 +3949,7 @@ the stopping distance, sideways / away allowed, turns from 35 cm.
 ### R34.10 As built (Plan G3, 2026-11-10, branch `plan-g3-game-words`)
 - `skill_start` for the game words: `{"skill":"face","thing":"baby"}`, `escape` with `"cm"`, `follow` with `"s"`
   (`gameArg`); a `SEE?` / `HOWFAR` of a person word in a game run carries `"game":true` (`LogoController::ask`).
-- **The GAMES card on `/ai` PLAY** (design-notes §224): its moments from the bridge's `ev game` (state, caught count)
+- **The GAMES card on `/ai` PLAY** (design-notes §224): its moments from the bridge's `ev game` (state, caught count - per game, from 0 at each start, design-notes §270)
   and the engine's AI feed (`people`, the person's distance and coming / going): NO AI HELPER, LOCKED (no seeing
   pass), READY, PLAYING, CAUGHT!, HOLDING STILL (STOP to go on); START fetches lesson 6 and runs it through the page's
   one-line run path with the grown-ups' numbers (clamped: back off 40-150 cm, follow 10 cm beyond up to 300, 1-14

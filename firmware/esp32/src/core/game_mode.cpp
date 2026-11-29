@@ -14,6 +14,7 @@ GameMode::Start GameMode::startRun(bool game, bool people, uint8_t cap_pct, uint
   m_arm_ms = now_ms;
   m_has_person = m_unseen = m_far = m_touch = m_running = m_escaping = false;
   m_seen_cm = -1;
+  m_caught_n = 0;  // each game counts its own catches (the GAMES card; floor runs 40-41)
   m_env_pending = m_env_on = true;
   return Start::kGo;
 }

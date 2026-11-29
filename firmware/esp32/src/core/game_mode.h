@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "core/keep_out.h"
+#include "core/motion_config.h"
 
 namespace cq {
 namespace core {
@@ -29,7 +30,8 @@ class GameMode {
   static constexpr int16_t kBlindTurnCm = 30;  // out of view: a turn on the spot only when last seen this far
   static constexpr int16_t kBehindDeg = 90;     // out of view, placed at least this far round: behind (R34.15)
   static constexpr uint32_t kRunAwayMs = 3000;  // ... forward passes this long, forward time summed (R34.17)
-  static constexpr uint32_t kRunGapMs = 250;     // ... a forward message this soon after the last adds the gap
+  static constexpr uint32_t kRunGapMs = motion::kRateDeadmanMs;  // ... a forward message this soon after the last
+  // adds the gap: the tracks drive on that long (final review I1: 250 counted nothing at 251-300 ms apart)
 
   GameState state() const { return m_state; }
   // A run starts. Held: kHeld (only a STOP leaves it - final review I2). Not a game: kGo, nothing changes. A game:

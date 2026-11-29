@@ -385,6 +385,18 @@ void test_a_run_counts_forward_time_only() {  // R34.17: the time actually drivi
   TEST_ASSERT_EQUAL(static_cast<int>(Gate::kHoldZero), static_cast<int>(drive_on(g, 9300, 9300)));
 }
 
+void test_a_run_counts_slow_forward_messages() {  // G4 final review I1: 280 ms apart still drives (deadman 300)
+  GameMode g = gone_behind(170);
+  uint32_t t = 5000;
+  Gate last = Gate::kAllow;
+  for (; t <= 9000 && last == Gate::kAllow; t += 280) {
+    see(g, t, 60, 170, false);
+    last = g.gate(kForward, 20, t);
+  }
+  TEST_ASSERT_EQUAL(static_cast<int>(Gate::kHoldZero), static_cast<int>(last));
+  TEST_ASSERT_TRUE(t - 280 <= 5000 + GameMode::kRunAwayMs + 280);  // held within one message of 3 s driving
+}
+
 void test_a_sighting_resets_the_run() {
   GameMode g = gone_behind(170);
   TEST_ASSERT_EQUAL(static_cast<int>(Gate::kAllow), static_cast<int>(drive_on(g, 2000, 4000)));  // 2 s used
@@ -585,6 +597,7 @@ int main(int, char**) {
   RUN_TEST(test_a_run_forward_out_of_view_passes_when_they_are_behind);
   RUN_TEST(test_a_run_lasts_3_s_from_its_first_forward_move);
   RUN_TEST(test_a_run_counts_forward_time_only);
+  RUN_TEST(test_a_run_counts_slow_forward_messages);
   RUN_TEST(test_a_sighting_resets_the_run);
   RUN_TEST(test_a_run_leaves_turns_backing_and_caught_as_they_were);
   RUN_TEST(test_a_run_is_escapes_only);

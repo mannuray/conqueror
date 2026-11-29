@@ -21,6 +21,14 @@ void Vm::load(const Program& p, uint32_t seed, uint16_t entry) {
   m_frames[0] = Frame{0, 0, -1, 0};
   m_error = RunError();
   m_result = Value();
+  m_hold = kEmptyList;
+}
+
+void Vm::markRoots(ListPool& pool) const {
+  for (uint16_t i = 0; i < m_sp; ++i) pool.mark(m_stack[i]);
+  for (uint8_t i = 0; i < m_effect.n && i < 3; ++i) pool.mark(m_effect.args[i]);
+  pool.mark(m_result);
+  pool.mark(m_hold);
 }
 
 VmStatus Vm::run(uint16_t budget, const Sensors& s) {

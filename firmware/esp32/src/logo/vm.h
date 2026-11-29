@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "logo/diag.h"
+#include "logo/list_pool.h"
 #include "logo/program.h"
 
 namespace cq {
@@ -53,6 +54,15 @@ class Vm {
   void inheritInputs(const Vm& from);
   void setStepping(bool on) { m_stepping = on; }
   VmStatus run(uint16_t budget, const Sensors& s);
+  // The list pool and who knows every running part's roots (Tank Logo LLD §28.3): an allocation that finds no cell
+  // asks roots to mark, collects once and tries again; none left: 7035. Without a pool a list word ends 7035.
+  void setPool(ListPool* pool, RootVisitor* roots) {
+    m_pool = pool;
+    m_roots = roots;
+  }
+  // Marks every value this part still holds: its stack (inputs and temporaries), the effect's inputs, the last
+  // answer and a list word's half-built result.
+  void markRoots(ListPool& pool) const;
   const Effect& effect() const { return m_effect; }
   const RunError& error() const { return m_error; }
   uint16_t line() const { return m_line; }
@@ -109,6 +119,9 @@ class Vm {
   Effect m_effect;
   Value m_result;
   RunError m_error;
+  ListPool* m_pool = nullptr;
+  RootVisitor* m_roots = nullptr;
+  Value m_hold = kEmptyList;  // a list word's result while it is being built (a root)
 };
 
 }  // namespace logo

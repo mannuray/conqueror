@@ -101,11 +101,6 @@
   source: MAKE "x 5
   expect: {error: 7027, line: 1, col: 1}
 
-- name: a level-3 list word in v1
-  source: FD FIRST [ 10 20 ]
-  expect: {error: 7030, line: 1, col: 4}
-  version: v1
-
 - name: a range known before running
   source: FD 600
   expect: {error: 7025, line: 1, col: 4}

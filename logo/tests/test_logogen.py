@@ -36,10 +36,10 @@ def test_c_string_escapes_quotes_newlines_and_utf8() -> None:
     assert emit.c_string("—") == '"\\342\\200\\224"'
 
 
-def test_cases_skip_v11_and_carry_expectations() -> None:
+def test_cases_include_v11_and_carry_expectations() -> None:  # Plan N10: the runner builds v1.1 (lists)
     cases = spec().cases
     names = [c.name for c in cases]
-    assert "a template with two values" not in names  # version v1.1
+    assert "a template with two values" in names  # version v1.1
     fd600 = next(c for c in cases if c.name == "a range known before running")
     assert (fd600.code, fd600.line, fd600.col) == (7025, 1, 4)
     sq = next(c for c in cases if c.name.startswith("the spec's first program"))

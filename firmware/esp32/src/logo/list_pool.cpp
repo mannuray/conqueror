@@ -84,20 +84,20 @@ uint32_t ListView::count() const {
   if (isEmptyList(m_v)) return 0;
   if (!isPool(m_v)) return m_p.consts[m_v.n].len;
   uint32_t n = 0;
-  for (uint32_t c = cellOf(m_v); c != kNoCell; c = m_pool.cell(c).next) ++n;
+  for (uint32_t c = cellOf(m_v); c != kNoCell; c = m_pool->cell(c).next) ++n;
   return n;
 }
 
 Value ListView::item(uint32_t n) const {
   if (!isPool(m_v)) return m_p.items[m_p.consts[m_v.n].start + n - 1];
   uint32_t c = cellOf(m_v);
-  for (uint32_t i = 1; i < n; ++i) c = m_pool.cell(c).next;
-  return m_pool.cell(c).head;
+  for (uint32_t i = 1; i < n; ++i) c = m_pool->cell(c).next;
+  return m_pool->cell(c).head;
 }
 
 Value ListView::rest(ListPool& pool) const {
   if (isPool(m_v)) {
-    const uint32_t next = m_pool.cell(cellOf(m_v)).next;
+    const uint32_t next = m_pool->cell(cellOf(m_v)).next;
     return next == kNoCell ? kEmptyList : poolRef(next);
   }
   const uint32_t n = count();
@@ -122,9 +122,9 @@ bool ListView::equals(const ListView& o) const {
   return true;
 }
 
-bool sameAny(const Program& p, const ListPool& pool, Value a, Value b) {
+bool sameAny(const Program& p, const ListPool* pool, Value a, Value b) {
   if (a.tag == VTag::kList && b.tag == VTag::kList) {
-    if (!isPool(a) && !isPool(b) && !isEmptyList(a) && !isEmptyList(b)) return sameValue(p, a, b);
+    if (!isPool(a) && !isPool(b) && !isEmptyList(a) && !isEmptyList(b)) return sameValue(p, a, b);  // constants
     return ListView(p, pool, a).equals(ListView(p, pool, b));
   }
   return sameValue(p, a, b);

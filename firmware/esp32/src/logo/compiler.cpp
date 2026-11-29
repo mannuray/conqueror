@@ -39,7 +39,12 @@ constexpr WordUse kUses[] = {
     sensor("BLOCKED?", Sensor::kBlocked), sensor("CAUGHT?", Sensor::kCaught), sensor("HEADING", Sensor::kHeading), sensor("TILTED?", Sensor::kTilted),
     sensor("BATTERY", Sensor::kBattery), sensor("TIMER", Sensor::kTimer), builtin("RANDOM", Builtin::kRandom),
     builtin("REMAINDER", Builtin::kRemainder), builtin("ABS", Builtin::kAbs), builtin("ROUND", Builtin::kRound),
-    builtin("REPCOUNT", Builtin::kRepcount),
+    builtin("REPCOUNT", Builtin::kRepcount), builtin("FIRST", Builtin::kFirst), builtin("LAST", Builtin::kLast),
+    builtin("BUTFIRST", Builtin::kButFirst), builtin("BUTLAST", Builtin::kButLast), builtin("ITEM", Builtin::kItem),
+    builtin("COUNT", Builtin::kCount), builtin("EMPTY?", Builtin::kEmptyP), builtin("MEMBER?", Builtin::kMemberP),
+    builtin("LIST", Builtin::kList), builtin("FPUT", Builtin::kFput), builtin("LPUT", Builtin::kLput),
+    builtin("SENTENCE", Builtin::kSentence), builtin("WORD?", Builtin::kWordP), builtin("NUMBER?", Builtin::kNumberP),
+    builtin("LIST?", Builtin::kListP),
 };
 
 }  // namespace

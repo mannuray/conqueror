@@ -30,7 +30,13 @@ enum class OpCode : uint8_t {
   kCount
 };
 enum class Sensor : uint8_t { kDistance, kObstacle, kBlocked, kHeading, kTilted, kBattery, kTimer, kCaught };
-enum class Builtin : uint8_t { kRandom, kRemainder, kAbs, kRound, kRepcount };
+enum class Builtin : uint8_t {
+  kRandom, kRemainder, kAbs, kRound, kRepcount,
+  // v1.1 lists (Tank Logo LLD §28.5), run by VmLists
+  kFirst, kLast, kButFirst, kButLast, kItem, kCount, kEmptyP, kMemberP, kList, kFput, kLput, kSentence, kWordP,
+  kNumberP, kListP
+};
+constexpr bool isListWord(Builtin b) { return b >= Builtin::kFirst; }
 enum class EffectKind : uint8_t {
   kForward, kBack, kRight, kLeft, kSpeed, kWait, kLed, kBeep, kSound, kLook, kHome,
   kArc, kPivot, kPlay, kSay, kUntilStart, kTick, kGo, kHold,  // GO / HOLD: Spec 5 Revision 3
@@ -65,6 +71,8 @@ struct ProcEntry {
   uint16_t name = 0;  // word constant with the name (messages)
 };
 
+class ListPool;
+
 struct Program {
   static constexpr uint16_t kMaxCode = 2048;
   static constexpr uint16_t kMaxConsts = 256;
@@ -84,6 +92,9 @@ struct Program {
   bool handles_obstacles = false;
   bool game = false;  // a game run (Tank Logo LLD §27.2): game mode on before its first motion (bridge LLD R34)
   bool ok = false;  // compiled completely (Plan N3: a failed compile is never run)
+  // The pool the running program's built lists live in (LLD §28.2): set by the runner that runs it; printing and =
+  // read pool lists through it. Not part of the compiled program (mutable: the runner sets it on a const program).
+  mutable const ListPool* pool = nullptr;
 
   void clear();
   int16_t addWord(const char* s, uint16_t len);  // -1 when full

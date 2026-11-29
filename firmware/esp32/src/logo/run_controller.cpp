@@ -84,6 +84,8 @@ bool RunController::start(const Program& p, const RunConfig& cfg, const RunTelem
   m_cur = 0;
   m_first = 1;  // the main part first, whatever the last run's ticks were (final review M3)
   m_launches = 0;
+  if (m_pool != nullptr) m_pool->reset();  // nothing outlives a run (LLD §28.3)
+  p.pool = m_pool;
   m_parts[0].vm->load(p, cfg.seed);
   m_parts[0].vm->setStepping(cfg.step);
   m_parts[0].state = RunState::kRunning;

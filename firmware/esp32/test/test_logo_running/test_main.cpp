@@ -162,7 +162,10 @@ void runCase(const RunCase& c) {
   World w(c);
   w.tel.distance_mm = static_cast<uint16_t>(c.distance_cm * 10);
   w.tel.caught = c.caught;
+  static Cell cells[4000];
+  static ListPool lists(cells, 4000);
   RunController rc(g_vm, g_launched);
+  rc.setPool(&lists);
   rc.start(g_prog, RunConfig(), w.tel, w.now);
   const RunOut end = runToEnd(w, rc);
   TEST_ASSERT_TRUE_MESSAGE(end.ended, c.name);

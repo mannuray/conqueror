@@ -122,6 +122,11 @@ void test_computed_thing_not_checked() {
   TEST_ASSERT_TRUE(C("TO FETCH :what FIND :what END FETCH \"dragon", c).ok);  // a procedure's input: the engine checks
 }
 
+void test_list_words_check_clean_by_default() {  // Plan N10: v1.1 is the default - no 7030
+  TEST_ASSERT_TRUE(C("SAY FIRST [1 2]").ok);
+  TEST_ASSERT_TRUE(C("SAY MAP [? * 2] [1 2]").ok);
+}
+
 void test_check_scope() {
   C("TO SQUARE :size REPEAT 4 [ FD :sise RT 90 ] END");
   TEST_ASSERT_EQUAL(7009, first());
@@ -134,7 +139,9 @@ void test_check_scope() {
 void test_check_needs_before_level() {
   C("IF SEE? \"ball [ BEEP ]");
   TEST_ASSERT_EQUAL(7020, first());
-  C("FD FIRST [ 10 20 ]");
+  Caps v1;
+  v1.version = 1;  // the v1 rule is kept for a v1 checker (Plan N10 made v1.1 the default)
+  C("FD FIRST [ 10 20 ]", v1);
   TEST_ASSERT_EQUAL(7030, first());
   Caps no_enc;
   no_enc.encoders = false;
@@ -259,6 +266,7 @@ void test_check_game_flag_from_caught_anywhere() {
 
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_list_words_check_clean_by_default);
   RUN_TEST(test_check_scope);
   RUN_TEST(test_check_needs_before_level);
   RUN_TEST(test_check_ranges_and_arc);

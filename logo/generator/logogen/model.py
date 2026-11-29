@@ -203,12 +203,15 @@ def _things(d: Any) -> str:
     return out
 
 
+RUNNER_VERSIONS = ("v1", "v1.1")  # the versions the tank's runner builds (Tank Logo LLD §28, Plan N10)
+
+
 def _load_cases(path: Path) -> list[Case]:
     from logogen.emit import normalize_reads  # local import: emit imports model
 
     out: list[Case] = []
     for c in yaml.safe_load(path.read_text()):
-        if str(c.get("version", "v1")) != "v1":
+        if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
             continue
         exp = c["expect"]
         tank = c.get("tank", {})
@@ -286,7 +289,7 @@ def _skill_ends(raw: list[Any]) -> str:
 def _load_run_cases(path: Path) -> list[RunCase]:
     out: list[RunCase] = []
     for c in yaml.safe_load(path.read_text()):
-        if str(c.get("version", "v1")) != "v1":
+        if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
             continue
         world: dict[str, Any] = c.get("world", {})
         ends = c["ends"]

@@ -64,7 +64,9 @@ class ListPool {
 // One list, constant or in the pool, read the same way.
 class ListView {
  public:
-  ListView(const Program& p, const ListPool& pool, Value list) : m_p(p), m_pool(pool), m_v(list) {}
+  ListView(const Program& p, const ListPool& pool, Value list) : m_p(p), m_pool(&pool), m_v(list) {}
+  ListView(const Program& p, const ListPool* pool, Value list) : m_p(p), m_pool(pool), m_v(list) {}  // pool: null
+                                                                         // when no pool list can be met
   uint32_t count() const;
   Value item(uint32_t n) const;  // 1-based; n must be 1..count()
   Value first() const { return item(1); }
@@ -75,12 +77,12 @@ class ListView {
 
  private:
   const Program& m_p;
-  const ListPool& m_pool;
+  const ListPool* m_pool;
   Value m_v;
 };
 
 // = for any two values: numbers, words case-insensitive, lists item by item (constant or pool).
-bool sameAny(const Program& p, const ListPool& pool, Value a, Value b);
+bool sameAny(const Program& p, const ListPool* pool, Value a, Value b);
 
 }  // namespace logo
 }  // namespace cq

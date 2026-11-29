@@ -85,7 +85,7 @@ void VmOps::binary(Vm& vm, Op o) {
 // = and <> take any two values (words without regard to case, lists by their items).
 void VmOps::equality(Vm& vm, Op o) {
   const Value b = vm.pop(), a = vm.pop();
-  const bool same = sameValue(*vm.m_p, a, b);
+  const bool same = sameAny(*vm.m_p, vm.m_pool, a, b);
   vm.push(boolean(o == Op::kEq ? same : !same));
 }
 
@@ -153,6 +153,7 @@ void VmOps::builtin1(Vm& vm, Builtin b) {
 
 void VmOps::callB(Vm& vm, const Instr& in) {
   const Builtin b = static_cast<Builtin>(in.a);
+  if (isListWord(b)) return listWord(vm, b);
   switch (b) {  // VARIANT POINT: built-in reporters
     case Builtin::kRandom: return random(vm);
     case Builtin::kRepcount: vm.push(num(vm.round() * 1000)); return;

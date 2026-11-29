@@ -203,6 +203,9 @@ inline constexpr ErrorText kErrors[] = {
     {7032, "{word} has two inputs called :{name} \342\200\224 give each its own name."},
     {7033, "A number got too big on line {line} (more than 1000000)."},
     {7034, "The tank's body stopped answering."},
+    {7035, "The tank ran out of memory for lists on line {line}."},
+    {7036, "{word} needs a list with something in it - this one is empty (line {line})."},
+    {7037, "ITEM {n}: the list has only {count} items."},
     {7040, "Stopped by you."},
     {7041, "The time limit (5 minutes) is up."},
     {7042, "The battery is low."},
@@ -228,7 +231,7 @@ inline constexpr ErrorText kErrors[] = {
     {7065, "The game is holding still - press STOP first."},
     {7066, "The game stopped: no news of where the person is. Press STOP to go on."},
 };
-inline constexpr uint8_t kErrorCount = 58;
+inline constexpr uint8_t kErrorCount = 61;
 
 inline constexpr uint16_t kSourceBytes = 8192;
 inline constexpr uint8_t kMaxProcs = 64;

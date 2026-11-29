@@ -53,12 +53,18 @@ struct RunOut {
   char msg[192] = "";
 };
 
-class RunController {
+class RunController : private RootVisitor {
  public:
   // Two Vms over one Program: the main program and the LAUNCH part (Tank Logo LLD §26.4).
   RunController(Vm& main, Vm& launched) {
     m_parts[0].vm = &main;
     m_parts[1].vm = &launched;
+  }
+  // The list pool both parts allocate from (Tank Logo LLD §28.3); emptied at every start (nothing outlives a run).
+  void setPool(ListPool* pool) {
+    m_pool = pool;
+    m_parts[0].vm->setPool(pool, this);
+    m_parts[1].vm->setPool(pool, this);
   }
   bool start(const Program& p, const RunConfig& cfg, const RunTelem& t, uint32_t now_ms);  // false: not compiled OK
   RunOut tick(const RunTelem& t, uint32_t now_ms);
@@ -80,6 +86,12 @@ class RunController {
   bool ready() const;  // a part can run now (not waiting for a clock, the laptop or the motion service)
 
  private:
+  // RootVisitor: both parts' values while the pool collects (a launched part's lists too, LLD §28.3).
+  void visit(ListPool& pool) override {
+    for (const Part& pt : m_parts) {
+      if (pt.state != RunState::kIdle && pt.state != RunState::kEnded) pt.vm->markRoots(pool);
+    }
+  }
   bool gameWordGoesOn(SkillEnd e) const;
   // One part's own state (Tank Logo LLD §26.4); moving, skills, GO, SPEED and AREA belong to the main part alone.
   struct Part {
@@ -115,6 +127,7 @@ class RunController {
   bool active() const { return m_parts[0].state != RunState::kIdle && m_parts[0].state != RunState::kEnded; }
 
   Part m_parts[2];
+  ListPool* m_pool = nullptr;
   uint8_t m_cur = 0;  // the part whose turn it is (0 outside a slice: events are the main program's)
   uint8_t m_first = 1;  // the part that went first last tick
   uint8_t m_launches = 0;  // LAUNCHes this run: each has its own RANDOM numbers

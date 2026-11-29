@@ -1,5 +1,7 @@
 #include "logo/program.h"
 
+#include "logo/list_pool.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -121,32 +123,53 @@ void formatMilli(int32_t milli, char* out, size_t cap) {
   snprintf(out, cap, "%s%lld.%s", neg ? "-" : "", static_cast<long long>(v / 1000), frac);
 }
 
+// One list being printed: a constant list's next index, or a pool list's next cell (Tank Logo LLD §28.2).
+struct ListCursor {
+  Value list;
+  uint32_t pos;  // constant: index; pool: cell (kNoCell at the end)
+};
+
+ListCursor openList(Value v) {
+  if (isPool(v)) return {v, cellOf(v)};
+  return {v, 0};
+}
+
+// The next item, false at the end.
+bool nextItem(const Program& p, ListCursor& c, Value& item) {
+  if (isEmptyList(c.list)) return false;
+  if (isPool(c.list)) {
+    if (c.pos == kNoCell || p.pool == nullptr) return false;
+    const Cell& cell = p.pool->cell(c.pos);
+    item = cell.head;
+    c.pos = cell.next;
+    return true;
+  }
+  const Const& k = p.consts[c.list.n];
+  if (c.pos >= k.len) return false;
+  item = p.items[k.start + c.pos++];
+  return true;
+}
+
 void valueText(const Program& p, Value v, bool brackets, char* out, size_t cap) {
   Text t(out, cap);
   if (v.tag != VTag::kList) return putItem(p, v, t);
-  struct Pos {
-    uint16_t list;
-    uint16_t i;
-  };
-  Pos st[kMaxDepth];
+  ListCursor st[kMaxDepth];
   uint8_t ns = 0;
-  st[ns++] = {static_cast<uint16_t>(v.n), 0};
+  st[ns++] = openList(v);
   if (brackets) t.put("[");
   while (ns > 0) {
-    Pos& top = st[ns - 1];
-    const Const& c = p.consts[top.list];
-    if (top.i >= c.len) {
+    Value item;
+    if (!nextItem(p, st[ns - 1], item)) {
       if (ns > 1 || brackets) t.put("]");
       --ns;
       continue;
     }
-    const Value item = p.items[c.start + top.i++];
     t.space();
     if (item.tag != VTag::kList) {
       putItem(p, item, t);
     } else if (ns < kMaxDepth) {
       t.put("[");
-      st[ns++] = {static_cast<uint16_t>(item.n), 0};
+      st[ns++] = openList(item);
     } else {
       t.put("[...]");
     }

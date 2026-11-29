@@ -8,6 +8,13 @@ namespace logo {
 
 struct VmOps {
   static void run(Vm& vm, const Instr& in);
+  static void listWord(Vm& vm, Builtin b);  // vm_lists.cpp (Tank Logo LLD §28.5)
+  struct In;  // vm_lists.cpp
+  struct Build;
+  static bool listRun(Vm& vm, Builtin b, const In& in, Build& bd, Value& out);
+  static bool listInputsOk(Vm& vm, Builtin b, const In& in);
+  static bool listItem(Vm& vm, const In& in, Value& out);
+  static bool listCount(Vm& vm, const In& in, Value& out);
 
   static void halt(Vm& vm, const Instr& in);
   static void line(Vm& vm, const Instr& in);

@@ -313,6 +313,32 @@ void test_vm_empty_stack_is_7014_not_a_crash() {
   TEST_ASSERT_EQUAL(7014, g_vm.error().code);
 }
 
+// Plan N10: a list built on the stack is a root - a collection keeps it (Tank Logo LLD §28.3).
+void test_a_built_list_survives_a_collection_on_the_stack() {
+  static Cell cells[8];
+  static ListPool pool(cells, 8);
+  struct Mine : RootVisitor {
+    void visit(ListPool& p) override { g_vm.markRoots(p); }
+  } roots;
+  const Value items[] = {Value{VTag::kNum, 2000}, Value{VTag::kNum, 3000}};
+  const int16_t c = g_p.addList(items, 2);
+  emit(OpCode::kPushN, 0, 1000);
+  emit(OpCode::kPushC, 0, c);
+  emit(OpCode::kCallB, static_cast<uint8_t>(Builtin::kFput));
+  fx(EffectKind::kSay, 1);
+  emit(OpCode::kHalt);
+  g_p.pool = &pool;
+  g_vm.setPool(&pool, &roots);
+  TEST_ASSERT_EQUAL(VmStatus::kEffect, start());
+  pool.collect(roots);  // the host is busy with SAY: the list is the effect's input
+  char text[32];
+  valueText(g_p, g_vm.effect().args[0], false, text, sizeof text);
+  TEST_ASSERT_EQUAL_STRING("1 2 3", text);
+  TEST_ASSERT_EQUAL_UINT32(5, pool.freeCells());
+  g_vm.setPool(nullptr, nullptr);
+  g_p.pool = nullptr;
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_vm_arithmetic_and_effect);
@@ -333,5 +359,6 @@ int main(int, char**) {
   RUN_TEST(test_vm_host_fail_ends_the_run);
   RUN_TEST(test_value_text_nested_lists);
   RUN_TEST(test_vm_empty_stack_is_7014_not_a_crash);
+  RUN_TEST(test_a_built_list_survives_a_collection_on_the_stack);
   return UNITY_END();
 }

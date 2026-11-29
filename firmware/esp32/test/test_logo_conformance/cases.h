@@ -69,7 +69,6 @@ static const LogoCase kCases[] = {
     {"REPEAT without a block", "REPEAT 4 FD 50", false, "", 7023, 1, 10, "", true, true, -1, "", "-", false, "", false},
     {"OUTPUT outside TO", "OUTPUT 5", false, "", 7026, 1, 1, "", true, true, -1, "", "-", false, "", false},
     {"MAKE is not in Tank Logo", "MAKE \"x 5", false, "", 7027, 1, 1, "", true, true, -1, "", "-", false, "", false},
-    {"a level-3 list word in v1", "FD FIRST [ 10 20 ]", false, "", 7030, 1, 4, "", true, true, -1, "", "-", false, "", false},
     {"a range known before running", "FD 600", false, "", 7025, 1, 4, "1 to 500 cm", true, true, -1, "", "-", false, "", false},
     {"an arc that is too tight (radius known before running)", "ARC RIGHT 90 20", false, "", 7022, 1, 14, "Try PIVOT", true, true, -1, "", "-", false, "", false},
     {"a bad character", "FD 50 @", false, "", 7016, 1, 7, "", true, true, -1, "", "-", false, "", false},
@@ -81,6 +80,8 @@ static const LogoCase kCases[] = {
     {"minus before a block keeps the hint", "REPEAT 10 -5 [ BEEP ]", false, "", 7023, 1, 11, "10 - 5", true, true, -1, "", "-", false, "", false},
     {"an unknown colour", "LED PINK", false, "", 7029, 1, 5, "PINK isn't one of them", true, true, -1, "", "-", false, "", false},
     {"an unknown look preset", "LOOK BEHIND", false, "", 7029, 1, 6, "", true, true, -1, "", "-", false, "", false},
+    {"a template that does not give a value", "SAY MAP [ FD 50 ] [ 1 2 ]", false, "", 7005, 1, 11, "", true, true, -1, "", "-", false, "", false},
+    {"a template with two values", "SAY MAP [ ? ? ] [ 1 2 ]", false, "", 7004, 1, 13, "", true, true, -1, "", "-", false, "", false},
     {"the same input name twice", "TO STEP :x :x FD :x END", false, "", 7032, 1, 12, "two inputs called :x", true, true, -1, "", "-", false, "", false},
     {"a PLAY item that is not a note", "PLAY [ C4 X9 ]", false, "", 7029, 1, 11, "X9", true, true, -1, "", "-", false, "", false},
     {"a PLAY length out of range", "PLAY [ C4 32 ]", false, "", 7025, 1, 11, "0.25 to 16 beats", true, true, -1, "", "-", false, "", false},
@@ -113,4 +114,4 @@ static const LogoCase kCases[] = {
     {"the game words need the AI helper", "FACE \"baby", false, "", 7020, 1, 1, "", true, true, -1, "", "-", false, "", false},
 };
 
-#define LOGO_CASES(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38) X(39) X(40) X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) X(50) X(51) X(52) X(53) X(54) X(55) X(56) X(57) X(58) X(59) X(60) X(61) X(62) X(63) X(64) X(65) X(66) X(67) X(68) X(69) X(70) X(71) X(72) X(73) X(74) X(75) X(76) X(77) X(78) X(79) X(80) X(81) X(82) X(83) X(84) X(85) X(86) X(87) X(88) X(89) X(90) X(91) X(92) X(93) X(94) X(95) X(96) X(97) X(98) X(99) X(100) X(101) X(102) X(103) X(104) X(105) X(106)
+#define LOGO_CASES(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38) X(39) X(40) X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) X(50) X(51) X(52) X(53) X(54) X(55) X(56) X(57) X(58) X(59) X(60) X(61) X(62) X(63) X(64) X(65) X(66) X(67) X(68) X(69) X(70) X(71) X(72) X(73) X(74) X(75) X(76) X(77) X(78) X(79) X(80) X(81) X(82) X(83) X(84) X(85) X(86) X(87) X(88) X(89) X(90) X(91) X(92) X(93) X(94) X(95) X(96) X(97) X(98) X(99) X(100) X(101) X(102) X(103) X(104) X(105) X(106) X(107)

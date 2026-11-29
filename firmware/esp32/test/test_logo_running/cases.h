@@ -81,6 +81,14 @@ static const RunCase kRunCases[] = {
     {"SEE? the baby in a game", "IF SEE? \"baby [ BEEP ]", "SEE? baby | BEEP", 0, 0, "", 0, 0ULL, 0ULL, "1", "", false},
     {"a game word that lost the person or found no way just ends", "FACE \"baby  ESCAPE \"baby 40  BEEP", "FACE baby | ESCAPE baby 40 | BEEP", 0, 0, "", 0, 0ULL, 0ULL, "", "lost no_way", false},
     {"FIND that lost the thing still ends the program", "FIND \"ball  BEEP", "FIND ball", 7051, 1, "", 0, 0ULL, 0ULL, "", "lost", false},
+    {"the list words take lists apart", "SAY FIRST [ 1 2 3 ]  SAY LAST [ 1 2 3 ]  SAY BUTFIRST [ 1 2 3 ]  SAY BUTLAST [ 1 2 3 ]  SAY ITEM 2 [ 5 6 7 ]", "SAY 1 | SAY 3 | SAY 2 3 | SAY 1 2 | SAY 6", 0, 0, "", 0, 0ULL, 0ULL, "", "", false},
+    {"the list words build lists", "SAY FPUT 1 [ 2 3 ]  SAY LPUT 4 [ 2 3 ]  SAY LIST 5 6  SAY SENTENCE [ 1 2 ] 3  SAY LIST [ 1 ] 2", "SAY 1 2 3 | SAY 2 3 4 | SAY 5 6 | SAY 1 2 3 | SAY [1] 2", 0, 0, "", 0, 0ULL, 0ULL, "", "", false},
+    {"the list words answer questions", "SAY COUNT [ a b c ]  SAY EMPTY? [ ]  SAY MEMBER? 2 [ 1 2 ]  SAY WORD? \"cat  SAY NUMBER? 5  SAY LIST? [ 1 ]  SAY COUNT \"cat", "SAY 3 | SAY TRUE | SAY TRUE | SAY TRUE | SAY TRUE | SAY TRUE | SAY 3", 0, 0, "", 0, 0ULL, 0ULL, "", "", false},
+    {"a built list equals a written one", "SAY ( [ 1 2 ] = LIST 1 2 )  SAY ( ( FPUT 1 [ 2 ] ) = [ 1 3 ] )", "SAY TRUE | SAY FALSE", 0, 0, "", 0, 0ULL, 0ULL, "", "", false},
+    {"lists from your own words", "TO SPOT :x :y  OUTPUT LIST :x :y  END\nSAY ITEM 2 SPOT 30 40", "SAY 40", 0, 0, "", 0, 0ULL, 0ULL, "", "", false},
+    {"FIRST of an empty list", "SAY FIRST [ ]", "", 7036, 1, "", 0, 0ULL, 0ULL, "", "", false},
+    {"ITEM beyond the end", "SAY ITEM 4 [ 1 2 3 ]", "", 7037, 1, "", 0, 0ULL, 0ULL, "", "", false},
+    {"FIRST of a number", "TO F :x  OUTPUT FIRST :x  END\nSAY F 5", "", 7012, 1, "", 0, 0ULL, 0ULL, "", "", false},
 };
 
-#define LOGO_RUN_CASES(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38) X(39) X(40) X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) X(50) X(51) X(52) X(53) X(54) X(55) X(56) X(57) X(58) X(59) X(60) X(61) X(62) X(63) X(64) X(65) X(66) X(67) X(68) X(69) X(70) X(71) X(72) X(73) X(74) X(75) X(76)
+#define LOGO_RUN_CASES(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38) X(39) X(40) X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) X(50) X(51) X(52) X(53) X(54) X(55) X(56) X(57) X(58) X(59) X(60) X(61) X(62) X(63) X(64) X(65) X(66) X(67) X(68) X(69) X(70) X(71) X(72) X(73) X(74) X(75) X(76) X(77) X(78) X(79) X(80) X(81) X(82) X(83) X(84)

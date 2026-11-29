@@ -513,3 +513,56 @@
   does: [FIND ball]
   ends: {error: 7051, line: 1}
 
+
+# ---- v1.1: lists (Tank Logo LLD §28, Plan N10)
+- name: the list words take lists apart
+  version: v1.1
+  source: SAY FIRST [ 1 2 3 ]  SAY LAST [ 1 2 3 ]  SAY BUTFIRST [ 1 2 3 ]  SAY BUTLAST [ 1 2 3 ]  SAY ITEM 2 [ 5 6 7 ]
+  does: [SAY 1, SAY 3, SAY 2 3, SAY 1 2, SAY 6]
+  ends: finished
+
+- name: the list words build lists
+  version: v1.1
+  source: SAY FPUT 1 [ 2 3 ]  SAY LPUT 4 [ 2 3 ]  SAY LIST 5 6  SAY SENTENCE [ 1 2 ] 3  SAY LIST [ 1 ] 2
+  does: [SAY 1 2 3, SAY 2 3 4, SAY 5 6, SAY 1 2 3, "SAY [1] 2"]
+  ends: finished
+
+- name: the list words answer questions
+  version: v1.1
+  source: SAY COUNT [ a b c ]  SAY EMPTY? [ ]  SAY MEMBER? 2 [ 1 2 ]  SAY WORD? "cat  SAY NUMBER? 5  SAY LIST? [ 1 ]  SAY COUNT "cat
+  does: [SAY 3, SAY TRUE, SAY TRUE, SAY TRUE, SAY TRUE, SAY TRUE, SAY 3]
+  ends: finished
+
+- name: a built list equals a written one
+  version: v1.1
+  source: SAY ( [ 1 2 ] = LIST 1 2 )  SAY ( ( FPUT 1 [ 2 ] ) = [ 1 3 ] )
+  does: [SAY TRUE, SAY FALSE]
+  ends: finished
+
+- name: lists from your own words
+  version: v1.1
+  source: |
+    TO SPOT :x :y  OUTPUT LIST :x :y  END
+    SAY ITEM 2 SPOT 30 40
+  does: [SAY 40]
+  ends: finished
+
+- name: FIRST of an empty list
+  version: v1.1
+  source: SAY FIRST [ ]
+  does: []
+  ends: {error: 7036, line: 1}
+
+- name: ITEM beyond the end
+  version: v1.1
+  source: SAY ITEM 4 [ 1 2 3 ]
+  does: []
+  ends: {error: 7037, line: 1}
+
+- name: FIRST of a number
+  version: v1.1
+  source: |
+    TO F :x  OUTPUT FIRST :x  END
+    SAY F 5
+  does: []
+  ends: {error: 7012, line: 1}

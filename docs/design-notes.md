@@ -4383,3 +4383,6 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
    needs `LOOKSTILL` and a map-checked `SPIN`; glimpses are bearing ranges (`GLIMPSES`); `CHECK` / `RULEOUT` /
    `MISSED` keep Z9's rules; `FAIL` and `$` helpers are library-only; person words are refused by the find words
    and every doing word counts as moving for LAUNCH.
+9. **Plan N10 (lists) drafted:** `docs/superpowers/plans/2026-11-29-plan-n10-lists.md`, branch `plan-n10-lists`
+   (stacked on `plan-g4-escape-runs`): the pool, the list words, the template words, the pool under load and across
+   LAUNCH, the pool in PSRAM, a stand check. Waiting for the owner's approval of Spec 11, LLD §28 and the plan.

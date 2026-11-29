@@ -4352,3 +4352,18 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
 2. **The NOT_OWNER nacks stay:** each one in runs 40-41 is a single `skill_drive` that crossed the bridge's
    `skill_end` in flight; R26.1 answers such a late frame with one NOT_OWNER and drives nothing, on purpose (the
    server learns its lease is gone; `test_a_late_skill_drive_after_the_skill_ended_drives_nothing`). Harmless.
+
+## 271. FIND / WANDER / EXPLORE as Logo: the decisions so far (owner 2026-11-29, design in progress)
+1. **One way of building:** the thinking lives in Logo; FIND, WANDER and EXPLORE (engine skills from Z5 / Z6 / Z2a,
+   before Spec 10's rule) become **built-in Logo procedures** (`TO FIND :thing ... END`), called like words today,
+   readable, copyable. The old engine skills stay only until the Logo ones match on the floor and in `--replay`,
+   then they are deleted, not kept alongside.
+2. **Every engine capability gets its own Logo word.** What stays in the engine (or bridge) - only what needs
+   pictures or big data, a faster loop than a program, or is a safety promise: seeing (`SEE?`, `HOWFAR`, `WHERE`),
+   the room map's questions (free spot, nearest unseen floor, remembered things, maybes), going to a spot safely,
+   the camera's turn; FACE / FOLLOW stay engine moves (10 Hz steering). Look round, the search order, maybes,
+   checking from near, giving up: Logo. The safety layer under every program is unchanged.
+3. **Lists first (option A):** spots `[x y]` and lists of spots are Logo values, so Tank Logo v1.1 (the list pool,
+   `FIRST` / `ITEM` / `LIST` / `FOREACH` ..., reserved since Revision 2) is built before the FIND library.
+   (B, words that never hand out a spot, and C, both in stages, were the other options.)
+4. **My call, unless the owner says otherwise:** the built-in procedures are protected; a child edits a copy.

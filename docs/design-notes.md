@@ -4404,3 +4404,5 @@ Bridge 4a305a3 + the sweep tweak, OTA app + source; programs sent with `tools/sm
    recording missed it; the owner asked to rerun the FOREACH instead.)
 4. The source archive outgrew its partition (Plan N10 Task 5): generated test data and docs/reviews left it; ~11 KB
    headroom - a lasting fix is the owner's to choose (a bigger partition by USB, or more docs out).
+5. **The source archive's space (owner 2026-11-30): left for the end of development** - "unnecessary drag" now; until
+   then, when it no longer fits, more regenerable or historical files leave it (export-ignore).

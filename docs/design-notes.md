@@ -4406,3 +4406,5 @@ Bridge 4a305a3 + the sweep tweak, OTA app + source; programs sent with `tools/sm
    headroom - a lasting fix is the owner's to choose (a bigger partition by USB, or more docs out).
 5. **The source archive's space (owner 2026-11-30): left for the end of development** - "unnecessary drag" now; until
    then, when it no longer fits, more regenerable or historical files leave it (export-ignore).
+6. **The final review's fixes on the tank (2026-11-30):** `LOOK LIST 30 -10`, `LED SENTENCE 255 [128 0]`, `LOOK HOME` -
+   the program ran to the end (before the fix a built list given to LOOK / LED read out of bounds: a reboot).

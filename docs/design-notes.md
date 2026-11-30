@@ -4396,6 +4396,8 @@ Bridge 4a305a3 + the sweep tweak, OTA app + source; programs sent with `tools/sm
    a freed cell's head (so the time is walking the 50 000 cells in PSRAM, not that write). Over the LLD's 15 ms;
    **owner (2026-11-30): "that's fine"** - option (a), the target is 20 ms (under one 20 ms motor frame); the pool
    stays 50 000 cells. (Options were (b) 25 000 cells ~9 ms, (c) collecting in small steps.)
-3. `FOREACH [10 10] [FD ?]` on the floor (owner): two forward moves, then `SAY done`, finished.
+3. `FOREACH [10 10] [FD ?]` on the floor (owner): the run finished and the bridge's log shows control taken and
+   released twice (two moves started within ~1 s), **but the owner saw only one move** - open: being checked
+   against a plain `FD 10 FD 10` with the encoders recorded.
 4. The source archive outgrew its partition (Plan N10 Task 5): generated test data and docs/reviews left it; ~11 KB
    headroom - a lasting fix is the owner's to choose (a bigger partition by USB, or more docs out).

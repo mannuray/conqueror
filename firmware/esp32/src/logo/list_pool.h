@@ -48,6 +48,8 @@ class ListPool {
   uint32_t collections() const { return m_collections; }
   uint32_t longestUs() const { return m_longest_us; }
   const Cell& cell(uint32_t c) const { return m_cells[c]; }
+  // A cell this run just allocated and still builds (a list is only ever changed while it is being made).
+  void setNext(uint32_t c, Value next) { m_cells[c].next = isPool(next) ? cellOf(next) : kNoCell; }
 
  private:
   static constexpr uint32_t kMarkBit = 0x80000000u;
@@ -78,10 +80,7 @@ class ListView {
   uint32_t count() const;
   Value item(uint32_t n) const;  // 1-based; n must be 1..count()
   Value first() const { return item(1); }
-  Value rest(ListPool& pool) const;  // without the first item (a constant list's rest is copied into the pool;
-                                     // kEmptyList with a full pool: the caller collects and retries)
-  bool equals(const ListView& o) const;
-  bool rest_failed = false;  // set by rest() when the pool was full
+  bool equals(const ListView& o) const;  // item by item, nested lists too (deeper than kMaxCompareDepth: unequal)
 
  private:
   const Program& m_p;
@@ -89,7 +88,19 @@ class ListView {
   Value m_v;
 };
 
-// = for any two values: numbers, words case-insensitive, lists item by item (constant or pool).
+// One pass along a list, constant or in the pool: step() gives each item in order (O(1) each). 12 bytes, so an
+// iterator frame or a compare stack can hold many (Tank Logo LLD §28.4; N10 final review I1-I2).
+struct ListCursor {
+  Value list;
+  uint32_t pos = 0;  // constant: the next index; pool: the next cell (kNoCell at the end)
+
+  static ListCursor at(Value v) { return ListCursor{v, isPool(v) ? cellOf(v) : 0u}; }
+  bool step(const Program& p, const ListPool* pool, Value& out);
+};
+
+constexpr uint8_t kMaxCompareDepth = 32;  // = on lists nested deeper than this: unequal (no overflow, review I1)
+
+// = for any two values: numbers, words case-insensitive, lists item by item (constant or pool), without recursion.
 bool sameAny(const Program& p, const ListPool* pool, Value a, Value b);
 
 }  // namespace logo

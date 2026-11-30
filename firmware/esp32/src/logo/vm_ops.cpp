@@ -224,6 +224,7 @@ void VmOps::tcall(Vm& vm, const Instr& in) {
   for (uint8_t i = 0; i < in.a; ++i) vm.m_stack[f.args_base + i] = vm.m_stack[from + i];
   vm.m_sp = static_cast<uint16_t>(f.args_base + in.a);
   vm.m_nl = f.loop_base;
+  vm.m_ni = f.iter_base;  // one rule for both stacks (N10 review M1)
   f.proc = static_cast<int8_t>(in.n);
   vm.m_pc = vm.m_p->procs[in.n].entry;
 }
@@ -247,6 +248,7 @@ void VmOps::resume(Vm& vm, const Instr&) { vm.push(vm.m_result); }
 
 void VmOps::effect(Vm& vm, const Instr& in) {
   Effect& e = vm.m_effect;
+  vm.m_effect_live = true;  // its inputs are roots until the host takes them
   e.kind = static_cast<EffectKind>(in.a);
   e.n = static_cast<uint8_t>(in.n & 0xFF);
   e.sub = static_cast<uint8_t>((in.n >> 8) & 0xFF);  // kAsk / kSkill: which question / skill

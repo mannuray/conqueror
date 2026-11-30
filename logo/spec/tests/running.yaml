@@ -638,3 +638,12 @@
   source: LOOK BUTFIRST [ 5 ]
   does: []
   ends: {error: 7012, line: 1}
+
+- name: comparing very deep lists never overflows (deeper than 32 compares unequal)
+  version: v1.1
+  source: |
+    TO DEEP :n :x  IF :n = 0 [ OUTPUT :x ]  OUTPUT DEEP :n - 1 LIST :x 1  END
+    SAY ( ( DEEP 10 [ ] ) = ( DEEP 10 [ ] ) )  SAY ( ( DEEP 300 [ ] ) = ( DEEP 300 [ ] ) )
+    SAY MEMBER? DEEP 300 [ ] LIST DEEP 300 [ ] 1
+  does: [SAY TRUE, SAY FALSE, SAY FALSE]
+  ends: finished

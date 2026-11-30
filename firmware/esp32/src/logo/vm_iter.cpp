@@ -10,38 +10,26 @@ namespace {
 
 const char* const kIterWords[] = {"MAP", "FILTER", "REDUCE", "FOREACH"};
 
-// The next item of the frame's list, false at the end.
-bool advance(Value list, const Program& p, const ListPool* pool, uint32_t& pos, Value& out) {
-  if (isEmptyList(list)) return false;
-  if (isPool(list)) {
-    if (pos == kNoCell || pool == nullptr) return false;
-    out = pool->cell(pos).head;
-    pos = pool->cell(pos).next;
-    return true;
-  }
-  const Const& k = p.consts[list.n];
-  if (pos >= k.len) return false;
-  out = p.items[k.start + pos++];
-  return true;
-}
-
 void lineText(const Vm& vm, char* out, size_t cap) { snprintf(out, cap, "%u", static_cast<unsigned>(vm.line())); }
 
 }  // namespace
 
-// A new cell {head, acc} (acc is a root in its frame); collects once when the pool is full; false: 7035.
-bool VmOps::consOnto(Vm& vm, Value head, Value& acc) {
-  vm.m_hold = acc;
-  Build bd{*vm.m_p, vm.m_pool, vm.m_roots, vm.m_hold};
-  bd.cons(head);
-  acc = vm.m_hold;
-  vm.m_hold = kEmptyList;
-  if (bd.ok) return true;
-  char line[8];
-  lineText(vm, line, sizeof line);
-  const DiagArg a[] = {{"line", line}};
-  vm.error(7035, a, 1);
-  return false;
+// A new last item of the frame's result (built in order: acc and its tail; review M4); false: 7035.
+bool VmOps::appendTo(Vm& vm, Value v) {
+  Vm::Iter& it = vm.m_iters[vm.m_ni - 1];
+  Build bd{*vm.m_p, vm.m_pool, vm.m_roots, vm.m_hold, vm.m_part};
+  const uint32_t c = bd.fresh(v, kEmptyList);  // v is on the stack or the frame's item: a root while it collects
+  if (c == kNoCell) {
+    char line[8];
+    lineText(vm, line, sizeof line);
+    const DiagArg a[] = {{"line", line}};
+    vm.error(7035, a, 1);
+    return false;
+  }
+  if (it.tail == kNoCell) it.acc = poolRef(c);
+  else vm.m_pool->setNext(it.tail, poolRef(c));
+  it.tail = c;
+  return true;
 }
 
 void VmOps::iterBegin(Vm& vm, const Instr& in) {
@@ -50,8 +38,8 @@ void VmOps::iterBegin(Vm& vm, const Instr& in) {
   const Value list = vm.pop();
   if (list.tag != VTag::kList) return vm.typeError(word, "a list", list);
   if (vm.m_ni >= Vm::kMaxIters) return vm.error(7014);
-  Vm::Iter it{kind, list, isPool(list) ? cellOf(list) : 0u, Value(), kEmptyList};
-  if (kind == IterKind::kReduce && !advance(it.list, *vm.m_p, vm.m_pool, it.pos, it.acc)) {  // ?1 starts as the first
+  Vm::Iter it{kind, ListCursor::at(list), Value(), kEmptyList, kNoCell};
+  if (kind == IterKind::kReduce && !it.cur.step(*vm.m_p, vm.m_pool, it.acc)) {  // ?1 starts as the first item
     char line[8];
     lineText(vm, line, sizeof line);
     const DiagArg a[] = {{"word", word}, {"line", line}};
@@ -60,21 +48,11 @@ void VmOps::iterBegin(Vm& vm, const Instr& in) {
   vm.m_iters[vm.m_ni++] = it;
 }
 
-// The next item, or the end: MAP / FILTER give their kept items in order, REDUCE its value; then past the loop.
+// The next item, or the end: MAP / FILTER give their kept items, REDUCE its value; then past the loop.
 void VmOps::iterNext(Vm& vm, const Instr& in) {
   Vm::Iter& it = vm.m_iters[vm.m_ni - 1];
-  if (advance(it.list, *vm.m_p, vm.m_pool, it.pos, it.item)) return;
-  if (it.kind == IterKind::kReduce) {
-    if (!vm.push(it.acc)) return;
-  } else if (it.kind != IterKind::kForeach) {
-    Value out = kEmptyList;  // acc holds the items last first: turn it round
-    for (uint32_t c = isPool(it.acc) ? cellOf(it.acc) : kNoCell; c != kNoCell; c = vm.m_pool->cell(c).next) {
-      if (!consOnto(vm, vm.m_pool->cell(c).head, out)) return;
-      vm.m_hold = out;  // the turned list so far stays a root (consOnto clears hold)
-    }
-    vm.m_hold = kEmptyList;
-    if (!vm.push(out)) return;
-  }
+  if (it.cur.step(*vm.m_p, vm.m_pool, it.item)) return;
+  if (it.kind != IterKind::kForeach && !vm.push(it.acc)) return;
   --vm.m_ni;
   vm.m_pc = static_cast<uint16_t>(in.n);
 }
@@ -88,11 +66,11 @@ void VmOps::iterPut(Vm& vm, const Instr& in) {
   if (kind == IterKind::kReduce) {
     it.acc = v;
   } else if (kind == IterKind::kMap) {
-    if (!consOnto(vm, v, it.acc)) return;
+    if (!appendTo(vm, v)) return;
   } else if (v.tag != VTag::kBool) {
     --vm.m_sp;
     return vm.typeError("FILTER", "TRUE or FALSE", v);
-  } else if (v.n != 0 && !consOnto(vm, it.item, it.acc)) {
+  } else if (v.n != 0 && !appendTo(vm, it.item)) {
     return;
   }
   --vm.m_sp;

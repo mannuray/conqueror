@@ -94,10 +94,10 @@ class Vm {
   // A running MAP / FILTER / REDUCE / FOREACH (LLD §28.4): its list and where it is, the item, the result so far.
   struct Iter {
     IterKind kind;
-    Value list;
-    uint32_t pos;  // constant list: the next index; pool list: the next cell (kNoCell at the end)
+    ListCursor cur;  // the list and where it is
     Value item;
-    Value acc;     // MAP / FILTER: the kept items, last first; REDUCE: the value so far (?1)
+    Value acc;      // MAP / FILTER: the kept items in order; REDUCE: the value so far (?1)
+    uint32_t tail;  // MAP / FILTER: acc's last cell (kNoCell while empty) - built forward (review M4)
   };
   static constexpr uint8_t kMaxIters = 32;
 
@@ -134,6 +134,8 @@ class Vm {
   ListPool* m_pool = nullptr;
   RootVisitor* m_roots = nullptr;
   Value m_hold = kEmptyList;  // a list word's result while it is being built (a root)
+  Value m_part = kEmptyList;  // ... and a copy it is making (a root)
+  bool m_effect_live = false;  // m_effect's inputs are roots only until the host has taken them (review M3)
 };
 
 }  // namespace logo

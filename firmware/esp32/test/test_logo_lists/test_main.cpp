@@ -49,7 +49,7 @@ void test_alloc_then_view_counts_and_items() {
   TEST_ASSERT_EQUAL_UINT32(3, v.count());
   TEST_ASSERT_EQUAL_INT32(2000, v.item(2).n);
   TEST_ASSERT_EQUAL_INT32(1000, v.first().n);
-  TEST_ASSERT_EQUAL_UINT32(2, ListView(g_p, g_pool, v.rest(g_pool)).count());
+  TEST_ASSERT_EQUAL_UINT32(2, ListView(g_p, g_pool, poolRef(g_pool.cell(cellOf(l)).next)).count());  // the rest shares cells
 }
 
 void test_collect_frees_what_no_root_holds() {

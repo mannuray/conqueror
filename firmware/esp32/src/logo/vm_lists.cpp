@@ -94,10 +94,11 @@ Value ask(const Build& bd, Builtin b, const In& in) {
     case Builtin::kWordP: return boolean(in.x.tag == VTag::kWord);
     case Builtin::kNumberP: return boolean(in.x.tag == VTag::kNum);
     case Builtin::kListP: return boolean(isList(in.x));
-    default: {  // MEMBER?
-      const ListView v = bd.view(in.list);
-      for (uint32_t i = 1; i <= in.count; ++i) {
-        if (sameAny(bd.p, bd.pool, in.x, v.item(i))) return boolean(true);
+    default: {  // MEMBER?: one pass along the list (review I2)
+      ListCursor cur = ListCursor::at(in.list);
+      Value x;
+      while (cur.step(bd.p, bd.pool, x)) {
+        if (sameAny(bd.p, bd.pool, in.x, x)) return boolean(true);
       }
       return boolean(false);
     }
@@ -167,7 +168,7 @@ void VmOps::listWord(Vm& vm, Builtin b) {
   in.list = n == 2 && !joins ? in.y : in.x;                             // the others' list is the last input
   in.count = isList(in.list) ? ListView(*vm.m_p, vm.m_pool, in.list).count() : 0;
   vm.m_hold = kEmptyList;
-  Build bd{*vm.m_p, vm.m_pool, vm.m_roots, vm.m_hold};
+  Build bd{*vm.m_p, vm.m_pool, vm.m_roots, vm.m_hold, vm.m_part};
   Value out;
   const bool ok = listRun(vm, b, in, bd, out);
   vm.m_hold = kEmptyList;

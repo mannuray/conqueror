@@ -13,7 +13,7 @@ struct VmOps {
   static void iterNext(Vm& vm, const Instr& in);
   static void iterPut(Vm& vm, const Instr& in);
   static void item(Vm& vm, const Instr& in);
-  static bool consOnto(Vm& vm, Value head, Value& acc);  // false: 7035
+  static bool appendTo(Vm& vm, Value v);  // MAP / FILTER: a new last item of the result; false: 7035
   struct In;  // vm_lists.cpp
   struct Build;
   static bool listRun(Vm& vm, Builtin b, const In& in, Build& bd, Value& out);
@@ -63,34 +63,47 @@ struct VmOps::Build {
   const Program& p;
   ListPool* pool;
   RootVisitor* roots;
-  Value& hold;
+  Value& hold;  // the result so far (a root)
+  Value& part;  // a copy being made, before it joins the result (a root)
   bool ok = true;  // false: the pool ran out (7035)
 
   ListView view(Value v) const { return ListView(p, pool, v); }
 
-  // A new cell {head, the result so far}.
-  void cons(Value head) {
-    if (!ok) return;
-    if (pool == nullptr) {
-      ok = false;
-      return;
-    }
-    uint32_t c = pool->alloc(head, hold);
+  // A free cell {head, next}, collecting once when the pool is full; kNoCell: out of lists.
+  uint32_t fresh(Value head, Value next) {
+    if (!ok || pool == nullptr) return ok = false, kNoCell;
+    uint32_t c = pool->alloc(head, next);
     if (c == kNoCell && roots != nullptr) {
       pool->collect(*roots);
-      c = pool->alloc(head, hold);
+      c = pool->alloc(head, next);
     }
-    if (c == kNoCell) {
-      ok = false;
-      return;
-    }
-    hold = poolRef(c);
+    if (c == kNoCell) ok = false;
+    return c;
   }
-  // Items from..to of a list, last first, into the result.
+  // A new cell {head, the result so far} in front of the result.
+  void cons(Value head) {
+    const uint32_t c = fresh(head, hold);
+    if (c != kNoCell) hold = poolRef(c);
+  }
+  // Items from..to of a list, in order, in front of the result: one pass, a forward copy (N10 final review I2).
   void consAll(Value list, uint32_t from = 1, uint32_t to = 0xFFFFFFFFu) {
-    const ListView v = view(list);
-    const uint32_t n = v.count() < to ? v.count() : to;
-    for (uint32_t i = n; i >= from && i > 0 && ok; --i) cons(v.item(i));
+    part = kEmptyList;
+    uint32_t tail = kNoCell;
+    ListCursor cur = ListCursor::at(list);
+    Value x;
+    for (uint32_t i = 1; i <= to && ok && cur.step(p, pool, x); ++i) {
+      if (i < from) continue;
+      const uint32_t c = fresh(x, kEmptyList);
+      if (c == kNoCell) break;
+      if (tail == kNoCell) part = poolRef(c);
+      else pool->setNext(tail, poolRef(c));
+      tail = c;
+    }
+    if (ok && tail != kNoCell) {
+      pool->setNext(tail, hold);
+      hold = part;
+    }
+    part = kEmptyList;
   }
 };
 

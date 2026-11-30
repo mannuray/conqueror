@@ -1864,7 +1864,8 @@ from the engine, Spec 11 Part 2, is interned in a small word table there - not i
   nested heads iteratively (an explicit mark stack in the pool's own spare bits: `next`'s top bit is the mark, a
   pointer-reversal walk - no recursion, no second buffer). Sweep rebuilds the free list. A collection that frees
   nothing ends the program **7035 "The tank ran out of memory for lists on line {line}."**
-- **Time:** a full collection of 50 000 cells must stay under 15 ms on the tank (measured in the plan; the runner's
+- **Time:** a full collection of 50 000 cells must stay under **20 ms** on the tank (owner 2026-11-30, design-notes
+  §272: measured 18.2-18.3 ms; was 15 ms) (measured in the plan; the runner's
   2 ms slices let one slice run long once, as a long `WAIT_UNTIL` check already may). A 300 s run that builds a
   list per tick collects a few times a minute.
 
@@ -1955,3 +1956,13 @@ sequenceDiagram
   pool ends 7035; `LAUNCH` and the main program allocate from one pool without losing each other's lists; a GC
   inside a FOREACH keeps the cursor and `acc`.
 - On the tank: a 50 000-cell collection's time, free PSRAM, and a list program on `/logo`.
+
+### 28.8 As built (Plan N10, 2026-11-30; tank check design-notes §272)
+- Templates compile inline between `ITER_NEXT` and `ITER_PUT` (not hidden procedures): `?` reads the innermost
+  iterator frame, a template's word inputs are read directly; a quoted name must be one of your words (resolved
+  when compiling). Iterator frames have their own stack (32), they leave with their word's frame.
+- Marking uses a 128-entry stack and rescans the pool when it overflows (not a pointer-reversal walk).
+- The pool reaches the runner by `RunController::setPool` / `Simulator::setPool`; `Program::pool` lets printing and
+  `=` read pool lists. The editor's preview has its own 4 000-cell pool.
+- After a run that collected, the Log tab shows "LOGO LISTS: n clean-ups, longest x ms" (`LogKind::kLists`).
+- On the tank: 50 000 cells (600 KB PSRAM, `gen::kListCells` from `words.yaml`); the longest collection 18.2 ms.

@@ -4387,3 +4387,15 @@ Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 
    (stacked on `plan-g4-escape-runs`): the pool, the list words, the template words, the pool under load and across
    LAUNCH, the pool in PSRAM, a stand check. Waiting for the owner's approval of Spec 11, LLD §28 and the plan.
 10. **Approved (owner 2026-11-29, "yes"):** Spec 11, Tank Logo LLD §28 and Plan N10; Plan N10 starts (native, one Opus final review).
+
+## 272. Plan N10 tank check: lists on the tank (2026-11-30)
+Bridge 4a305a3 + the sweep tweak, OTA app + source; programs sent with `tools/smoke/logo.py run`.
+1. `SAY MAP [? * 2] [1 2 3]` said `2 4 6`; `SAY REDUCE [?1 + ?2] FILTER [? > 1] [1 2 3]` said `5`.
+2. **The collection time:** a program building a 20-item MAP 3000 times (no moves, 30 s) collected twice; the Log
+   tab's "lists" line read the longest collection: **18.3 ms**, then **18.2 ms** after the sweep stopped clearing
+   a freed cell's head (so the time is walking the 50 000 cells in PSRAM, not that write). Over the LLD's 15 ms;
+   **owner (2026-11-30): "that's fine"** - option (a), the target is 20 ms (under one 20 ms motor frame); the pool
+   stays 50 000 cells. (Options were (b) 25 000 cells ~9 ms, (c) collecting in small steps.)
+3. `FOREACH [10 10] [FD ?]` on the floor (owner): two forward moves, then `SAY done`, finished.
+4. The source archive outgrew its partition (Plan N10 Task 5): generated test data and docs/reviews left it; ~11 KB
+   headroom - a lasting fix is the owner's to choose (a bigger partition by USB, or more docs out).

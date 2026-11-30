@@ -1,4 +1,6 @@
 #include "logo/effects.h"
+
+#include "logo/list_pool.h"
 #include "logo/effects_mapper.h"
 
 #include <stdio.h>
@@ -84,10 +86,11 @@ bool Mapper::preset(uint8_t i, gen::InType place, const char* const* names, uint
 // A list of `want` numbers ([r g b], [pan tilt]); 7012 otherwise.
 bool Mapper::numbers(uint8_t i, uint8_t want, const char* type, int32_t* out) {
   const Value v = m_e.args[i];
-  if (v.tag != VTag::kList || m_p.consts[v.n].len != want) return typeError(i, type);
-  const Const& c = m_p.consts[v.n];
+  if (v.tag != VTag::kList) return typeError(i, type);
+  const ListView list(m_p, m_p.pool, v);  // written or built (LLD §28.2; final review C1)
+  if (list.count() != want) return typeError(i, type);
   for (uint8_t k = 0; k < want; ++k) {
-    const Value item = m_p.items[c.start + k];
+    const Value item = list.item(k + 1u);
     if (item.tag != VTag::kNum) return typeError(i, type);
     out[k] = item.n;
   }
@@ -240,7 +243,7 @@ bool Mapper::pivot() {
 // PLAY [ C4 E4 2 G4 ]: the notes and their lengths (the checker already read the list: errors here are rare).
 bool Mapper::play() {
   const Value v = m_e.args[0];
-  if (v.tag != VTag::kList) return typeError(0, "notes in [ ]");
+  if (v.tag != VTag::kList || isPool(v) || isEmptyList(v)) return typeError(0, "notes in [ ]");  // written only
   NoteReader rd;
   const Const& c = m_p.consts[v.n];
   for (uint16_t k = 0; k < c.len; ++k) {

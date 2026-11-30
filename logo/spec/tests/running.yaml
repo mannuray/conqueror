@@ -626,3 +626,15 @@
   source: SAY ITEM 2 SENTENCE [ 1 ] LIST 2 3  SAY ( ( FPUT 1 [ 2 3 ] ) = [ 1 2 3 ] )  SAY BUTFIRST FPUT 0 [ 4 5 ]
   does: [SAY 2, SAY TRUE, SAY 4 5]
   ends: finished
+
+- name: LOOK and LED take a built list
+  version: v1.1
+  source: LOOK LIST 30 -10  LED SENTENCE 255 [ 128 0 ]  LED FPUT 255 [ 0 0 ]
+  does: [LOOK 30 -10, LED 255 128 0, LED 255 0 0]
+  ends: finished
+
+- name: LOOK with an empty built list
+  version: v1.1
+  source: LOOK BUTFIRST [ 5 ]
+  does: []
+  ends: {error: 7012, line: 1}

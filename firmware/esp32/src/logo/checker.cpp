@@ -97,11 +97,46 @@ void Checker::visitCall(Node* n, int16_t def, const Caps& caps, CheckResult& r) 
   if (is(w.name, "BLOCKED?")) r.handles_obstacles = true;
   if (isGameWord(w.name)) r.game = true;  // Tank Logo LLD §27.2: anywhere in the program
   if (is(w.name, "PLAY") && n->first != nullptr && n->first->kind == NodeKind::kList) checkNotes(n->first);
+  checkTemplateWord(w, n);
   uint8_t i = 0;
   for (const Node* c = n->first; c != nullptr && i < w.n_inputs; c = c->next, ++i) {
     checkRange(n, w, i, c);
     checkThing(w, i, c, caps, r);
     checkPerson(w, i, c);
+  }
+}
+
+// MAP / FILTER / REDUCE "NAME: one of your words, with 1 input (REDUCE: 2), giving a value back - else the run
+// would read inputs that are not there or take its caller's (N10 final review I3). FOREACH takes [ ] steps only.
+void Checker::checkTemplateWord(const gen::WordSpec& w, const Node* call) {
+  const bool reduce = is(w.name, "REDUCE");
+  if (!(reduce || is(w.name, "MAP") || is(w.name, "FILTER"))) return;
+  const Node* t = call->first;
+  if (t == nullptr || t->kind != NodeKind::kQuoted) return;
+  const Token& q = m_toks.t[t->tok];
+  Token name = q;
+  name.kind = Tok::kName;
+  name.start = static_cast<uint16_t>(q.start + 1);  // without its "
+  name.len = static_cast<uint16_t>(q.len - 1);
+  char nm[40];
+  snprintf(nm, sizeof nm, "%.*s", static_cast<int>(name.len), m_src + name.start);
+  const int16_t proc = m_p.findProc(name);
+  if (proc < 0) {
+    const DiagArg a[] = {{"name", nm}, {"word", w.name}};
+    return error(7038, t->tok, a, 2);
+  }
+  const ProcInfo& pi = m_p.proc(static_cast<uint8_t>(proc));
+  const uint8_t want = reduce ? 2 : 1;
+  if (pi.n_inputs != want) {
+    char n[4], has[4];
+    snprintf(n, sizeof n, "%u", static_cast<unsigned>(want));
+    snprintf(has, sizeof has, "%u", static_cast<unsigned>(pi.n_inputs));
+    const DiagArg a[] = {{"word", w.name}, {"n", n}, {"name", nm}, {"has", has}};
+    return error(7039, t->tok, a, 4);
+  }
+  if (!pi.gives_value) {
+    const DiagArg a[] = {{"word", nm}};
+    error(7005, t->tok, a, 1);
   }
 }
 

@@ -661,6 +661,8 @@ errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. E
   7035: "The tank ran out of memory for lists on line {line}."
   7036: "{word} needs a list with something in it - this one is empty (line {line})."
   7037: "ITEM {n}: the list has only {count} items."
+  7038: "{name} isn't one of your words - {word} needs the name of one, or a [ ] template."
+  7039: "{word} needs one of your words with {n} input(s) here - {name} has {has}."
   7040: "Stopped by you."
   7041: "The time limit (5 minutes) is up."
   7042: "The battery is low."

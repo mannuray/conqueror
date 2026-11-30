@@ -321,3 +321,37 @@
   source: FACE "baby
   expect: {error: 7020, line: 1, col: 1}
 
+
+# v1.1: a word's name as a template (Tank Logo LLD §28.4; N10 final review I3)
+- name: a template word that is not yours
+  source: SAY MAP "DOUBLE [ 1 2 ]
+  expect: {error: 7038, line: 1, col: 9}
+  version: v1.1
+
+- name: a template word with two inputs
+  source: |
+    TO ADD :a :b  OUTPUT :a + :b  END
+    SAY MAP "ADD [ 1 2 ]
+  expect: {error: 7039, line: 2, col: 9}
+  version: v1.1
+
+- name: REDUCE needs a word with two inputs
+  source: |
+    TO DOUBLE :x  OUTPUT :x * 2  END
+    SAY REDUCE "DOUBLE [ 1 2 3 ]
+  expect: {error: 7039, line: 2, col: 12}
+  version: v1.1
+
+- name: a MAP word that gives nothing back
+  source: |
+    TO HI :x  BEEP  END
+    SAY MAP "HI [ 1 2 ]
+  expect: {error: 7005, line: 2, col: 9}
+  version: v1.1
+
+- name: FOREACH takes its steps in [ ], not a word's name
+  source: |
+    TO DOUBLE :x  OUTPUT :x * 2  END
+    FOREACH [ 1 2 ] "DOUBLE
+  expect: {error: 7023, line: 2, col: 17}
+  version: v1.1

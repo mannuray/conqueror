@@ -55,6 +55,7 @@ class Checker {
   void checkRange(const Node* call, const gen::WordSpec& w, uint8_t i, const Node* c);
   void checkThing(const gen::WordSpec& w, uint8_t i, const Node* c, const Caps& caps, CheckResult& r);
   void checkPerson(const gen::WordSpec& w, uint8_t i, const Node* c);
+  void checkTemplateWord(const gen::WordSpec& w, const Node* call);  // MAP "NAME (LLD §28.4; N10 review I3)
   static bool isGameWord(const char* name);
   bool quotedName(const Token& t, char* name, size_t cap) const;
   static bool personAsked(const gen::WordSpec& w, bool person, CheckResult& r);

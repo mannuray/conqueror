@@ -110,7 +110,7 @@ Pass-1 errors: the same name defined twice → `PROGRAM_7007`; a name that is a 
 | `person` | a value giving one of `person_words` (`"baby`, `"person`, `"kid`, any case); anything else is 7062 - written when checked, computed when run. A person word makes the program a game run (Tank Logo LLD §27.2) | `FACE "baby` |
 | `block` | a `block` | `REPEAT 4 [ … ]` |
 | `template` | a `template` (`[? * 2]`) or a value giving a word that names a one-input word that OUTPUTs (`"DOUBLE`) | `MAP [? * 2] :xs` |
-| `template-block` | a `template-block` (`[ FD ? ]`) or a quoted name of a one-input command | `FOREACH :xs [ FD ? ]` |
+| `template-block` | a `template-block` (`[ FD ? ]`) only (v1.1, Plan N10: a word's name is refused, 7023) | `FOREACH :xs [ FD ? ]` |
 
 **Preset rule.** At a `side`, `colour`, `look` or `sound` place, a bare NAME that is in that preset set is the preset (`LEFT` after `ARC` is the side, not the `LEFT` command). Any other token starts a value. Preset words cannot be used as names of your own words (§4, `PROGRAM_7008`).
 

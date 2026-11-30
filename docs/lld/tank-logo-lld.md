@@ -1966,3 +1966,13 @@ sequenceDiagram
   `=` read pool lists. The editor's preview has its own 4 000-cell pool.
 - After a run that collected, the Log tab shows "LOGO LISTS: n clean-ups, longest x ms" (`LogKind::kLists`).
 - On the tank: 50 000 cells (600 KB PSRAM, `gen::kListCells` from `words.yaml`); the longest collection 18.2 ms.
+
+### 28.9 The final review's fixes (Plan N10, 2026-11-30)
+- `LED` / `LOOK` read their list through `ListView` (a built list is fine; a built list given to `PLAY` is 7012 -
+  `PLAY` takes written notes only).
+- One 12-byte `ListCursor` walks every list (count, item, `MEMBER?`, printing, iterator frames); `consAll` copies
+  forward in one pass, the copy rooted in `Vm::m_part`; `MAP` / `FILTER` build in order (no reversed copy).
+- `=` / `MEMBER?` compare without recursion; lists nested deeper than 32 compare unequal (`kMaxCompareDepth`).
+- `MAP` / `FILTER` / `REDUCE` "NAME: one of your words (7038), 1 input - 2 for `REDUCE` - (7039), giving a value
+  (7005); `FOREACH` takes `[ ]` steps only (7023).
+- A tail call resets the iterator stack; an effect's inputs are roots only until the host takes them.

@@ -85,8 +85,7 @@ uint32_t ListPool::sweepAfter(RootVisitor& roots) {
       cell.next &= ~kMarkBit;
       continue;
     }
-    cell.head = Value{};
-    cell.next = m_free;
+    cell.next = m_free;  // its head is never read again until alloc writes it (one PSRAM write less per cell)
     m_free = i - 1;
     ++m_free_n;
   }

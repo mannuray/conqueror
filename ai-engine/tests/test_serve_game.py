@@ -412,3 +412,14 @@ def test_follow_by_default_stops_at_30_cm() -> None:  # design-notes §244, §24
     assert isinstance(s, FollowSkill) and s.stop_m == pytest.approx(0.30)
     near = game_skill("follow", Limits(), None, 5.0, 0.20)  # asked nearer: S4 still holds
     assert isinstance(near, FollowSkill) and near.stop_m == pytest.approx(0.30)
+
+
+def test_a_close_sighting_is_traced_with_its_reason_and_pics() -> None:  # design-notes §273
+    from conqueror_ai.app.game_serve import close_note
+    from conqueror_ai.domain.person import PersonEst
+
+    near = PersonEst(True, 0.15, -20.0, 0, 0.6, 0, 0, 1, "cut")
+    assert close_note(near) == "close sighting: d=15 bearing=-20 reason=cut pics=1"
+    assert close_note(PersonEst(True, 0.45, 0.0, 0, 0.9, 0)) is None  # not close
+    assert close_note(PersonEst(False, 0.15, 0.0, 0, 0.5, 0)) is None  # out of view: no sighting
+    assert close_note(None) is None

@@ -308,3 +308,42 @@ def test_a_picture_with_nobody_answers_from_the_pose_too() -> None:  # final rev
     w.update([box_at(cam, 1.0, 0.0)], cam, None, 0, at=(0.0, 0.0, 0.0))
     e = w.update([], cam, None, S, at=(0.0, 0.0, math.pi))
     assert e is not None and not e.seen and abs(e.bearing_deg) > 170
+
+
+# ---- a lone close sighting (design-notes §273, LLD §28.29)
+def test_a_sighting_counts_the_pictures_with_the_person_in_the_last_second() -> None:
+    cam = cam_down()
+    w = PersonWatch()
+    e1 = w.update([box_at(cam, 1.0, 0.0)], cam, None, 0)
+    assert e1 is not None and e1.pics == 1
+    w.update([], cam, None, S // 10)  # a picture without them: not "in a row", still counted
+    e2 = w.update([box_at(cam, 1.0, 0.0)], cam, None, S // 5)
+    assert e2 is not None and e2.pics == 2
+    e3 = w.update([box_at(cam, 1.0, 0.0)], cam, None, 2 * S)  # the others over 1 s old
+    assert e3 is not None and e3.pics == 1
+
+
+def test_an_out_of_view_estimate_keeps_the_last_sightings_pics() -> None:
+    cam = cam_down()
+    w = PersonWatch()
+    w.update([box_at(cam, 1.0, 0.0)], cam, None, 0)
+    w.update([box_at(cam, 1.0, 0.0)], cam, None, S // 10)
+    _unseen_after(w, S)
+    e = w.latest(S)
+    assert e is not None and not e.seen and e.pics == 2
+
+
+def test_the_wire_carries_pics_capped_at_nine() -> None:
+    cam = cam_down()
+    w = PersonWatch()
+    e = None
+    for i in range(12):
+        e = w.update([box_at(cam, 1.0, 0.0)], cam, None, i * S // 20)
+    assert e is not None and e.pics == 12
+    assert e.wire(e.t_us)["pics"] == 9
+
+
+def test_a_cut_box_says_why() -> None:
+    w = PersonWatch()
+    e = w.update([(200.0, 150.0, 300.0, 239.0)], cam_down(), None, 0)
+    assert e is not None and e.reason == "cut" and e.pics == 1

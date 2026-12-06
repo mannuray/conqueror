@@ -14,12 +14,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from conqueror_ai.app.world import World
-from conqueror_ai.domain.drive.game_skills import EscapeSkill, FaceSkill, FollowSkill
+from conqueror_ai.domain.drive.game_skills import BLIND_TURN_M, EscapeSkill, FaceSkill, FollowSkill
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.skill import Skill
 from conqueror_ai.domain.drive.trusted import TrustedFloor
 from conqueror_ai.domain.names import squeeze
-from conqueror_ai.domain.person import PersonWatch
+from conqueror_ai.domain.person import PersonEst, PersonWatch
 
 PERSON_WORDS = frozenset({"baby", "person", "kid"})  # the game's person (Tank Logo LLD §27)
 GAME_SKILLS = ("face", "escape", "follow")
@@ -67,6 +67,15 @@ def person_message(
     return {"t": "person", "seen": False, "d_cm": -1, "bearing": 0, "coming": 0, "sure": 0.0, "age_ms": age}
 
 
+def close_note(e: PersonEst | None) -> str | None:
+    """A sighting nearer than BLIND_TURN_M, traced with why (design-notes §273: a false box cut by the
+    picture's bottom reads 15 cm); None otherwise."""
+    if e is None or not e.seen or e.d_m is None or e.d_m >= BLIND_TURN_M - 1e-9:
+        return None
+    why = e.reason or "measured"
+    return f"close sighting: d={round(e.d_m * 100)} bearing={round(e.bearing_deg)} reason={why} pics={e.pics}"
+
+
 def back_ok(world: World, cm: int | None, now_us: int) -> bool:
     """May a game's backward move of `cm` run: every cell behind trusted (LLD §28.4)."""
     pose = world.map_run.p.pose()
@@ -110,6 +119,9 @@ class PersonStream:
             if not fresh and time.monotonic() - last_s < PERSON_EVERY_S - 1e-3:
                 continue
             last_us, last_s = self.world.person.last_us, time.monotonic()
+            note = close_note(self.world.person.latest(round(now * 1e6))) if fresh else None
+            if note is not None:
+                print(note)
             try:
                 msg = person_message(self.world.person, round(now * 1e6), self.world.pose_at())
             except Exception as e:  # said, and the stream goes on; the bridge's deadman holds meanwhile (M3)

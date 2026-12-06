@@ -17,7 +17,7 @@ from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.objects import GATE_DPS
-from conqueror_ai.domain.person import PersonEst
+from conqueror_ai.domain.person import CONFIRM_PICS, PersonEst
 
 FACE_PAN_DEG = 35.0  # the camera's comfortable pan; beyond it FACE turns the tank (LLD §28.3)
 FACE_DONE_DEG = 10.0  # turned this near the person's direction: facing them
@@ -25,7 +25,8 @@ FACE_LOOKS = 3  # FACE turns at most this many times on side-edge sightings, the
 FACE_LOOK_FROM_DEG = 30.0  # nobody in view, last seen beyond this: the camera looks that way first (§28.13)
 FACE_LOOK_PAN_DEG = 60.0  # ... this far at most (the camera then covers ~100 deg to that side)
 SWEEP_DWELL_S = 0.6  # nobody in view: the camera looks three ways, each this long (in the bridge's 3 s, §248)
-BLIND_TURN_M = 0.30  # ... not found: the tank turns to look only when last seen this far (bridge R34.14)
+BLIND_TURN_M = 0.30  # ... not found: the tank turns to look only when last seen this far (bridge R34.14) - or
+# seen in fewer than CONFIRM_PICS pictures (a lone close sighting, design-notes §273, bridge R34.19)
 FACE_STEP_LOOK_S = 1.0  # ... in TURN_STEP_DEG steps, looking this long after each, a full circle at most
 TURN_FROM_M = 0.15  # a turn on the spot only with the person this far or farther (bridge LLD R34.14)
 LOST_S = 1.0  # not seen this long (while not spinning): lost
@@ -251,8 +252,8 @@ class FaceSkill(_Base):
             self._sweep_i, self._look_s = self._sweep_i + 1, now_s
             if self._sweep_i < len(self._sweep):
                 return self._look(self._sweep[self._sweep_i])
-            if p is None or p.d_m is None or p.d_m < BLIND_TURN_M - 1e-9:
-                return self._end(Result.LOST, "the person is not in view")
+            if p is None or p.d_m is None or (p.d_m < BLIND_TURN_M - 1e-9 and p.pics >= CONFIRM_PICS):
+                return self._end(Result.LOST, "the person is not in view")  # a lone close sighting: §273
             self._side = -1.0 if p.bearing_deg < 0 else 1.0
             return self._look(0.0)
         return self._step(now_s, at)

@@ -26,6 +26,9 @@ SIGMA_NEAR_M = 0.10  # ±10 cm up to 1 m, ±10 % beyond: one rule, no jump at 1 
 SIGMA_FAR = 0.10
 SKY_HOLD_US = 1_000_000  # a sky box takes the last measured distance this long (design-notes §239)
 RESTART_US = 1_000_000  # a picture this much older than the last: the tank restarted, its clock began again
+PICS_US = 1_000_000  # a sighting's pics: the pictures with the person this far back (design-notes §273)
+PICS_WIRE_MAX = 9  # ... sent capped at this
+CONFIRM_PICS = 2  # a close sighting in fewer pictures: no block on a blind turn (bridge kConfirmPics, R34.19)
 
 
 @dataclass(frozen=True)
@@ -127,6 +130,8 @@ class PersonEst:
     sure: float
     t_us: int
     edge: int = 0  # the sighting's box at the picture's side edge (+1 left, -1 right): not on the wire
+    pics: int = CONFIRM_PICS  # pictures with the person in the last PICS_US (§273); not counted: confirmed
+    reason: str = ""  # the sighting's range: "" measured, "cut", "sky" - not on the wire (the close trace)
 
     def wire(self, now_us: int) -> dict[str, Any]:
         """The `person` message (bridge LLD R34.3)."""
@@ -138,6 +143,7 @@ class PersonEst:
             "coming": self.coming,
             "sure": round(max(0.0, min(1.0, self.sure)), 2),
             "age_ms": max(0, (now_us - self.t_us) // 1000),
+            "pics": max(0, min(PICS_WIRE_MAX, self.pics)),
         }
 
 
@@ -154,6 +160,7 @@ class PersonWatch:
         self._seen: PersonEst | None = None  # the last estimate with the person in sight
         self._last_us: int | None = None  # the newest picture's time
         self._ranged: tuple[int, float] | None = None  # (t_us, distance) of the last measured person (§239)
+        self._pics: deque[int] = deque()  # the times of the pictures with a person, over PICS_US (§273)
 
     def update(
         self,
@@ -171,6 +178,7 @@ class PersonWatch:
             self._seen = None
             self._ranged = None
             self._spot = None
+            self._pics.clear()
         self._last_us = t_us
         if cam is None:
             ranges: list[PersonRange] = []
@@ -196,9 +204,17 @@ class PersonWatch:
         med = self._window(t_us, d)
         rep = max(0.0, med - 2.0 * sigma_m(med))
         sure = 0.9 if r.reason == "" else 0.6  # cut or sky: unsure
-        self._seen = PersonEst(True, rep, bearing, self._coming(t_us, med), sure, t_us, r.edge)
+        coming = self._coming(t_us, med)
+        self._seen = PersonEst(True, rep, bearing, coming, sure, t_us, r.edge, self._count(t_us), r.reason)
         self._spot = None if at is None else self._point(at, rep, bearing)
         return self._seen
+
+    def _count(self, t_us: int) -> int:
+        """This sighting and the others within PICS_US (not "in a row": a flickering child still counts)."""
+        self._pics.append(t_us)
+        while t_us - self._pics[0] > PICS_US:
+            self._pics.popleft()
+        return len(self._pics)
 
     def _point(self, at: tuple[float, float, float], d: float, bearing_deg: float) -> tuple[float, float]:
         fx, fy = at[0] + self.front_m * math.cos(at[2]), at[1] + self.front_m * math.sin(at[2])
@@ -239,7 +255,7 @@ class PersonWatch:
             d = math.dist((fx, fy), self._spot)
             a = math.degrees(math.atan2(self._spot[1] - fy, self._spot[0] - fx) - at[2])
             bearing = (a + 180.0) % 360.0 - 180.0
-        return PersonEst(False, d, bearing, s.coming, max(0.0, s.sure - gone_s), last)
+        return PersonEst(False, d, bearing, s.coming, max(0.0, s.sure - gone_s), last, pics=s.pics)
 
     def _window(self, t_us: int, d: float) -> float:
         """The nearest over the 0.3 s window (final review I1: a median let a far parent hide a flickering

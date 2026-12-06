@@ -102,6 +102,7 @@ def play(
     always_edge: bool = False,
     known_bearing: float | None = None,
     known_d: float = 1.0,
+    known_pics: int = 2,
     blind_spin: bool = False,
     blind_driving: bool = False,
     delay_s: float = 0.0,
@@ -119,9 +120,12 @@ def play(
     sim = SimRoom(boxes or [], walls_m=2.5)
     tank = SimTank(*start)
     out = Play()
-    last: PersonEst | None = (
-        None if known_bearing is None else PersonEst(False, known_d, known_bearing, 0, 0.5, 0)
+    known = (
+        None
+        if known_bearing is None
+        else PersonEst(False, known_d, known_bearing, 0, 0.5, 0, pics=known_pics)
     )
+    last: PersonEst | None = known
     cmd = Command(0.0, 0.0)
     t = T0_S
     seen_t = T0_S
@@ -308,6 +312,19 @@ def test_face_last_seen_far_steps_round_and_finds_them_behind(side: float) -> No
     assert all(c.v_cms == 0 for c in p.cmds)  # on the spot only
     spins = [c.w_dps for c in p.cmds if c.w_dps != 0]
     assert all(math.copysign(1.0, w) == side for w in spins)  # toward the side last seen
+
+
+def test_face_last_seen_near_in_one_picture_steps_round() -> None:  # design-notes §273: a lone false box
+    p = play(FaceSkill(LIM), None, known_bearing=0.0, known_d=0.15, known_pics=1, limit_s=40.0)
+    assert p.result == Result.LOST and p.moved
+    assert all(c.v_cms == 0 for c in p.cmds)  # on the spot only
+    turned = sum(abs(c.w_dps) * LIM.dt_s for c in p.cmds)
+    assert 330.0 <= turned <= 420.0  # a full circle, then lost
+
+
+def test_face_last_seen_near_in_two_pictures_never_turns() -> None:  # §273: confirmed close still blocks
+    p = play(FaceSkill(LIM), None, known_bearing=0.0, known_d=0.15, known_pics=2, limit_s=6.0)
+    assert p.result == Result.LOST and not p.moved
 
 
 def test_face_last_seen_far_and_nobody_turns_a_full_circle_then_is_lost() -> None:

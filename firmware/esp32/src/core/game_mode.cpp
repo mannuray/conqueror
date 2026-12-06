@@ -14,6 +14,7 @@ GameMode::Start GameMode::startRun(bool game, bool people, uint8_t cap_pct, uint
   m_arm_ms = now_ms;
   m_has_person = m_unseen = m_far = m_touch = m_running = m_escaping = false;
   m_seen_cm = -1;
+  m_seen_pics = kConfirmPics;
   m_caught_n = 0;  // each game counts its own catches (the GAMES card; floor runs 40-41)
   m_env_pending = m_env_on = true;
   return Start::kGo;
@@ -31,13 +32,14 @@ void GameMode::onPerson(const PersonEst& e, uint32_t now_ms) {
   m_has_person = true;
   m_person_rx = e.at_ms;
   noteSeen(e.seen, now_ms);
-  if (e.seen && e.d_cm >= 0) sighting(e.d_cm);
+  if (e.seen && e.d_cm >= 0) sighting(e.d_cm, e.pics);
   if (m_state == GameState::kCaught) noteFar(e.seen && e.d_cm >= kReleaseCm, now_ms);
 }
 
 // Only a sighting catches (§248): an out-of-view estimate would catch again after a not-found release.
-void GameMode::sighting(int16_t d_cm) {
+void GameMode::sighting(int16_t d_cm, uint8_t pics) {
   m_seen_cm = d_cm;
+  m_seen_pics = pics;
   if (m_state == GameState::kPlaying && d_cm <= KeepOut::kCaughtCm) catchNow();
 }
 
@@ -111,9 +113,11 @@ Gate GameMode::playGate(const Move& m, uint16_t stop_cm, uint32_t now_ms) {
   return KeepOut::check(m_p, m, stop_cm, unseen_ms);
 }
 
-// Out of view, a turn on the spot: last seen from kBlindTurnCm, and nothing ahead - or an echo ahead while they are
-// placed behind (R34.16: then it is a wall, not them).
-bool GameMode::blindTurnOk() const { return m_seen_cm >= kBlindTurnCm && (aheadClear() || behind()); }
+// Out of view, a turn on the spot: last seen from kBlindTurnCm or in one picture only (R34.19: a lone close box is
+// most likely not a person), and nothing ahead - or an echo ahead while they are placed behind (R34.16: a wall).
+bool GameMode::blindTurnOk() const {
+  return (m_seen_cm >= kBlindTurnCm || m_seen_pics < kConfirmPics) && (aheadClear() || behind());
+}
 
 bool GameMode::behind() const {
   const int16_t b = m_p.bearing_deg < 0 ? static_cast<int16_t>(-m_p.bearing_deg) : m_p.bearing_deg;

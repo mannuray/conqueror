@@ -1,5 +1,5 @@
 // The game's keys (bridge LLD R34.3): the engine's person estimate {"t":"person","seen","d_cm","bearing","coming",
-// "sure","age_ms"} and its hello's "people" (the seeing test passed). Kept apart from ws_codec_keys.cpp (its size).
+// "sure","age_ms","pics"} and its hello's "people" (the seeing test passed). Kept apart from ws_codec_keys.cpp (its size).
 #include <math.h>
 #include <string.h>
 
@@ -57,6 +57,12 @@ bool readAge(Reader& r, WsCommand& c, Seen&) {
   c.person_age_ms = static_cast<uint16_t>(n);
   return true;
 }
+bool readPics(Reader& r, WsCommand& c, Seen&) {  // R34.19: pictures in the last 1 s
+  double n = 0;
+  if (!whole(r, 0, 255, n)) return false;
+  c.person.pics = static_cast<uint8_t>(n);
+  return true;
+}
 bool readPeople(Reader& r, WsCommand& c, Seen&) { return word(r, c.people); }
 bool readPress(Reader& r, WsCommand& c, Seen&) { return word(r, c.press); }
 bool readGameCap(Reader& r, WsCommand& c, Seen&) {  // calib: the game's speed cap, a track % (1..100)
@@ -73,7 +79,7 @@ struct Row {
 const Row kRows[] = {
     {"seen", readSeen}, {"d_cm", readDcm}, {"bearing", readBearing}, {"coming", readComing},
     {"sure", readSure}, {"age_ms", readAge}, {"people", readPeople}, {"game_cap_pct", readGameCap},
-    {"press", readPress},
+    {"press", readPress}, {"pics", readPics},
 };
 
 }  // namespace

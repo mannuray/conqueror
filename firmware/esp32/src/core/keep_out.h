@@ -11,6 +11,9 @@ namespace core {
 
 // The engine's estimate of where the person is (the `person` message, AI engine LLD §28.2): d_cm is the pessimistic
 // distance from the tank's front edge (unsure = nearer), −1 when it has none; bearing in degrees, + left.
+// A close sighting in fewer pictures (the last 1 s) does not block a blind turn (R34.19, design-notes §273).
+constexpr uint8_t kConfirmPics = 2;
+
 struct PersonEst {
   bool seen = false;
   int16_t d_cm = -1;
@@ -18,6 +21,7 @@ struct PersonEst {
   int8_t coming = 0;  // +1 coming closer, −1 going away
   uint8_t sure = 0;   // 0..255
   uint32_t at_ms = 0;
+  uint8_t pics = kConfirmPics;  // pictures with the person in the last 1 s; not said: confirmed (R34.19)
 };
 
 // What to do with a DRIVE: send it, send zeros instead (hold), or end the primitive normally ("kept away").

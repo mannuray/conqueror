@@ -334,6 +334,44 @@ void test_a_blind_turn_only_last_seen_from_30_with_the_sonar_clear() {
   TEST_ASSERT_EQUAL(static_cast<int>(Gate::kHoldZero), static_cast<int>(n.gate(kTurn, 20, 1300)));
 }
 
+// ---- R34.19 (design-notes §273): a lone close sighting does not block a blind turn
+GameMode last_seen_close(uint8_t pics) {
+  GameMode g = playing();
+  g.onSonar(65535);
+  PersonEst e = at(15);
+  e.pics = pics;
+  e.at_ms = 150;
+  g.onPerson(e, 150);
+  see(g, 200, 15, 0, false);
+  see(g, 1300, 15, 0, false);
+  return g;
+}
+
+void test_a_lone_close_sighting_lets_a_blind_turn_pass() {
+  GameMode g = last_seen_close(1);
+  TEST_ASSERT_EQUAL(static_cast<int>(GameState::kPlaying), static_cast<int>(g.state()));  // 15 cm: not caught
+  TEST_ASSERT_EQUAL(static_cast<int>(Gate::kAllow), static_cast<int>(g.gate(kTurn, 20, 1300)));
+  TEST_ASSERT_EQUAL(static_cast<int>(Gate::kHoldZero), static_cast<int>(g.gate(kForward, 20, 1300)));
+  g.onSonar(290);  // something ahead: still no turn
+  TEST_ASSERT_EQUAL(static_cast<int>(Gate::kHoldZero), static_cast<int>(g.gate(kTurn, 20, 1300)));
+}
+
+void test_a_close_sighting_in_two_pictures_still_blocks_a_blind_turn() {
+  GameMode g = last_seen_close(2);
+  TEST_ASSERT_EQUAL(static_cast<int>(Gate::kHoldZero), static_cast<int>(g.gate(kTurn, 20, 1300)));
+  PersonEst unsaid;  // no "pics" on the message: confirmed (the safe side)
+  TEST_ASSERT_EQUAL_UINT8(cq::core::kConfirmPics, unsaid.pics);
+}
+
+void test_a_lone_sighting_at_ten_still_catches() {
+  GameMode g = playing();
+  PersonEst e = at(10);
+  e.pics = 1;
+  e.at_ms = 150;
+  g.onPerson(e, 150);
+  TEST_ASSERT_EQUAL(static_cast<int>(GameState::kCaught), static_cast<int>(g.state()));
+}
+
 // ---- R34.15 (design-notes §254): ESCAPE's run away out of view
 
 // Out of view from 200; the person last placed behind (the engine's bearing from the pose now).
@@ -603,6 +641,9 @@ int main(int, char**) {
   RUN_TEST(test_not_found_for_the_sweep_releases);
   RUN_TEST(test_not_found_never_releases_last_seen_inside_10_an_echo_or_a_touch);
   RUN_TEST(test_a_blind_turn_only_last_seen_from_30_with_the_sonar_clear);
+  RUN_TEST(test_a_lone_close_sighting_lets_a_blind_turn_pass);
+  RUN_TEST(test_a_close_sighting_in_two_pictures_still_blocks_a_blind_turn);
+  RUN_TEST(test_a_lone_sighting_at_ten_still_catches);
   RUN_TEST(test_a_run_forward_out_of_view_passes_when_they_are_behind);
   RUN_TEST(test_a_run_lasts_3_s_from_its_first_forward_move);
   RUN_TEST(test_a_run_counts_forward_time_only);

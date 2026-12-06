@@ -75,7 +75,7 @@ class GameMode {
   bool behind() const;
   bool blindTurnOk() const;
   void noteSeen(bool seen, uint32_t now_ms);
-  void sighting(int16_t d_cm);
+  void sighting(int16_t d_cm, uint8_t pics);
   void noteFar(bool far, uint32_t now_ms);
   uint32_t lastHeard() const { return m_has_person ? m_person_rx : m_ack_ms; }
   // How long ago `then` was; a time after `now` (an answer handled later in the same loop with its own millis())
@@ -102,6 +102,7 @@ class GameMode {
   bool m_far = false;
   uint16_t m_caught_n = 0;
   int16_t m_seen_cm = -1;  // the last seen distance (a sighting, not an out-of-view estimate)
+  uint8_t m_seen_pics = kConfirmPics;  // ... and its pictures in the last 1 s (R34.19)
   bool m_touch = false;    // this catch was a touch: only a sighting releases it
   uint16_t m_sonar_mm = 0;  // no reading yet: not clear
   bool m_env_pending = false, m_env_on = false;

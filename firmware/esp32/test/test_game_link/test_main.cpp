@@ -44,6 +44,21 @@ void test_person_message_parsed() {
   TEST_ASSERT_EQUAL_INT16(-1, none.person.d_cm);
 }
 
+void test_person_message_pics() {  // R34.19
+  TEST_ASSERT_EQUAL_UINT8(1, parse("{\"t\":\"person\",\"seen\":true,\"d_cm\":15,\"bearing\":0,\"pics\":1}").person.pics);
+  TEST_ASSERT_EQUAL_UINT8(9, parse("{\"t\":\"person\",\"seen\":true,\"d_cm\":15,\"bearing\":0,\"pics\":9}").person.pics);
+  const WsCommand none = parse("{\"t\":\"person\",\"seen\":true,\"d_cm\":15,\"bearing\":0}");
+  TEST_ASSERT_EQUAL_UINT8(kConfirmPics, none.person.pics);  // not said: confirmed
+  const char* bad[] = {
+      "{\"t\":\"person\",\"seen\":true,\"d_cm\":15,\"bearing\":0,\"pics\":-1}",
+      "{\"t\":\"person\",\"seen\":true,\"d_cm\":15,\"bearing\":0,\"pics\":256}",
+      "{\"t\":\"person\",\"seen\":true,\"d_cm\":15,\"bearing\":0,\"pics\":1.5}",
+  };
+  for (const char* s : bad) {
+    TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(WsCmdKind::kBadField), static_cast<int>(parse(s).kind), s);
+  }
+}
+
 void test_person_message_bounded() {
   const char* bad[] = {
       "{\"t\":\"person\",\"seen\":true,\"d_cm\":1001,\"bearing\":0}",   // over 10 m
@@ -108,6 +123,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_hello_people_flag);
   RUN_TEST(test_person_message_parsed);
+  RUN_TEST(test_person_message_pics);
   RUN_TEST(test_person_message_bounded);
   RUN_TEST(test_person_only_from_the_server);
   RUN_TEST(test_game_on_off_json);

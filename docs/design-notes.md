@@ -4408,3 +4408,41 @@ Bridge 4a305a3 + the sweep tweak, OTA app + source; programs sent with `tools/sm
    then, when it no longer fits, more regenerable or historical files leave it (export-ignore).
 6. **The final review's fixes on the tank (2026-11-30):** `LOOK LIST 30 -10`, `LED SENTENCE 255 [128 0]`, `LOOK HOME` -
    the program ran to the end (before the fix a built list given to LOOK / LED read out of bounds: a reboot).
+
+## 273. Floor run 43: one false close sighting blocked FACE's look round; a lone sighting no longer blocks (owner 2026-12-05)
+
+Helper log `serve43` (laptop load 1.5-5, sent p90 0.21-0.3 s at the start). The owner ran `escape_game` 4 times and
+`follow_game` twice.
+1. **ESCAPE works when the pictures keep coming:** one full round - watched at ~90 cm, backed when the owner stepped
+   to 71 cm, turned, ran, turned back and found them at ~2 m (~11 s), then STOP. Two runs held 7066 after ~10 s: the
+   newest sighting's age climbed 0.4 → 1.0 s while the owner stood still in view (no new picture result for ~1 s) -
+   a stall in the pictures or the laptop (§268), not the game. One run ended 7046: the page was hidden.
+2. **FOLLOW follows:** 97 → 49 cm toward the owner at up to 30 cm/s, then after them to ~1.5 m; no touches. The stop
+   distance (the tape, §269 (c)) is still to measure: the owner kept moving.
+3. **The first FOLLOW never moved:** it started facing away from the owner. While the camera moved, one picture had a
+   person box cut by the picture's bottom - by design a cut box reads `CUT_M` 35 cm minus 2 sigma = **15 cm** - with
+   the sonar ahead at 77 cm and the owner behind: something in the room taken for a person. FACE ended `done` on it,
+   and from then on every FACE's look round stopped after the camera sweep: the tank turns blind only when last seen
+   from 30 cm (`BLIND_TURN_M`, bridge `kBlindTurnCm`, §248), and the last sighting was 15 cm. FOLLOW / FACE ended
+   `lost` four times; the program finished.
+
+**Owner (2026-12-05): "it should also turn and search for the person; only if it has exhausted all 360 should it be
+done"** - FACE already looks a full circle in 30° steps (§248); what stopped it was the one false close sighting.
+Options given: A - a close sighting seen in only one picture no longer blocks the turn (recommended); B - drop the 30 cm
+rule for FACE's look round (not recommended); C - change only the program (does not help). Owner: **A**, after being
+told plainly what it leaves open: the camera does not see the first ~25 cm at its driving tilt and the sonar only
+looks ahead, so a child seen in exactly **one** picture who then stays right beside the tank, out of both, would let
+the tank turn on the spot next to them (out of view for 1 s first, the sonar ahead clear, a turn on the spot at the
+game's speed). A real child close by is normally in many pictures; two or more still block. Owner: "yes".
+
+**The rule (one place each side, the engine mirroring the bridge as for `BLIND_TURN_M`):**
+- The engine counts the pictures with the person in the last 1 s up to each sighting (`PICS_US` 1 s, not "in a
+  row": a flickering child still counts) and sends it as `pics` on the `person` message (capped at 9).
+- A blind turn (out of view, a turn on the spot) needs the last sighting from 30 cm **or** a lone one (`pics` < 2,
+  `CONFIRM_PICS` / `kConfirmPics`), and, as before, the sonar ahead clear (or the person placed behind, R34.16).
+- No `pics` on the message (an older engine): confirmed - the old rule, the safe side.
+- Unchanged: catching (a sighting at 10 cm catches, however many pictures), the keep-out, the held rules, the
+  caught release (§248 still reads the last seen distance).
+- The engine prints each close sighting (under 30 cm) with its reason (cut / sky / measured) and its `pics`, so a
+  false box can be traced.
+Design: AI engine LLD §28.29, bridge LLD R34.19.

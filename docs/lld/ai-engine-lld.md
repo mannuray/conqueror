@@ -4198,3 +4198,47 @@ once `START_WAIT_S` has passed, not on the first tick).
 Tests: `test_escape_run_never_backs_in_its_route_recovery`, `test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at`,
 `test_a_near_thing_on_seen_floor_slows_the_run_as_much_as_any_move`, `test_game_limits_keep_a_careful_files_backing`;
 bridge `test_a_run_counts_slow_forward_messages`.
+
+### 28.29 A lone close sighting does not block FACE's look round (design-notes §273, owner 2026-12-05)
+
+**Why:** one false person box cut by the picture's bottom reads 15 cm (`CUT_M` 35 cm − 2σ); `FaceSkill._unseen` then
+never turned to look (`BLIND_TURN_M`), and the bridge would have refused the turn anyway (R34.14 `blindTurnOk`).
+
+**`PersonWatch`** keeps the times of the pictures with a person (`_pics`, a deque) over `PICS_US` 1 s; each sighting's
+`PersonEst.pics` is their count including it (at least 1). An out-of-view estimate (`latest`) carries the last
+sighting's `pics`. **`PersonEst.wire`** adds `"pics": min(9, pics)` (`PICS_WIRE_MAX`).
+
+**`FaceSkill._unseen`:** after the sweep, the blind steps start when last seen from `BLIND_TURN_M` **or**
+`p.pics < CONFIRM_PICS` (2) - the bridge's R34.19 rule, mirrored. Not found after a full circle: `lost`, as before.
+
+**The trace:** `PersonStream` prints `close sighting: d=… reason=… pics=…` for each seen estimate under
+`BLIND_TURN_M` (`PersonEst.reason`, not on the wire: `""` measured, `cut`, `sky`).
+
+```mermaid
+classDiagram
+  class PersonEst {
+    +seen bool
+    +d_m float
+    +bearing_deg float
+    +coming int
+    +sure float
+    +t_us int
+    +edge int
+    +pics int
+    +reason str
+    +wire(now_us) dict
+  }
+  class PersonWatch {
+    -_pics deque~int~
+    +update(boxes, cam, sonar_m, t_us, at) PersonEst
+    +latest(now_us, at) PersonEst
+  }
+  class FaceSkill {
+    -_unseen(now_s, inp) SkillOut
+  }
+  PersonWatch --> PersonEst : makes (pics over PICS_US)
+  FaceSkill ..> PersonEst : blind steps when d >= BLIND_TURN_M or pics < CONFIRM_PICS
+```
+
+**Tests:** a sighting's `pics` counts the last 1 s (and drops older ones); the wire carries it capped at 9; an
+out-of-view estimate keeps it; FACE turns after the sweep on a lone 15 cm sighting and does not on a 2-picture one.

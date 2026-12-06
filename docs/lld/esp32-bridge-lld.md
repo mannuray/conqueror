@@ -4243,3 +4243,37 @@ Test: `test_stop_cm_counts_the_game_top_speed` (a 45 % move: 30 cm/s x 300 ms = 
 floor's roll from ~29 cm/s, §265), or the learned roll when larger, for any moving command: fresh 12 + 30 x 0.3 =
 21 cm. Tests: `test_stop_cm_counts_the_roll_at_game_speed`; the two stopping tests and
 `test_forward_close_ahead_ends_kept_away` moved to the new numbers.
+
+### R34.19 A lone close sighting does not block a blind turn (design-notes §273, owner 2026-12-05)
+
+**The message:** `person` gains an optional `"pics"` (0..255, whole): how many pictures had the person in the last
+1 s up to this sighting (AI engine LLD §28.29). `PersonEst::pics` defaults to `kConfirmPics` (2): no key, confirmed -
+the old rule.
+
+**The rule:** `kConfirmPics` = 2 in `keep_out.h`. `GameMode::sighting` keeps `m_seen_pics` beside `m_seen_cm`;
+`blindTurnOk()` = (`m_seen_cm >= kBlindTurnCm` **or** `m_seen_pics < kConfirmPics`) and (the sonar ahead clear or the
+person placed behind). Unchanged: catching at `kCaughtCm` on any sighting, the keep-out, held, the caught release
+(`m_seen_cm`), the 1 s out of view before a blind turn.
+
+```mermaid
+classDiagram
+  class PersonEst {
+    +seen bool
+    +d_cm int16
+    +bearing_deg int16
+    +coming int8
+    +sure uint8
+    +pics uint8 = kConfirmPics
+    +at_ms uint32
+  }
+  class GameMode {
+    -m_seen_cm int16
+    -m_seen_pics uint8
+    -sighting(d_cm, pics)
+    -blindTurnOk() bool
+  }
+  GameMode ..> PersonEst : last sighting's d_cm and pics
+```
+
+**Tests:** a lone 15 cm sighting lets a blind turn pass (sonar clear); a 2-picture one holds; a message without
+`pics` holds (confirmed); the codec reads `pics` and refuses out-of-range values.

@@ -1,6 +1,6 @@
 # Spec 11 - The brain in Logo: lists, a word per engine capability, FIND / WANDER / EXPLORE as built-in procedures
 
-Status: **APPROVED** (owner 2026-11-29, after its review; §9 answered) · Date: 2026-11-29 · Decision record: `docs/design-notes.md` §264, §271
+Status: **APPROVED** (owner 2026-11-29, after its review; §9 answered; §4 amended 2026-12-07, design-notes §274) · Date: 2026-11-29 · Decision record: `docs/design-notes.md` §264, §271
 Builds on: Spec 5 (Tank Logo, Revisions 2-3), Spec 8 §4.3-§4.5 (the AI words, the skill server), Spec 9 (explore
 without bumping), Spec 10 (people games; G5 and §6 "FIND, WANDER and EXPLORE later as prebuilt Logo programs").
 
@@ -72,15 +72,22 @@ Every word below runs in the engine through the skill server (Spec 8 §4.4), `ne
 
 | Word | Does; ends |
 |---|---|
-| `GOTO spot "thing` / `GOTO "name "thing` | goes by a safe route (planner, fan, cost map, recovery, as SETXY / today); the thing is optional: **ends early** with `seen`, `glimpse` or `nearer` when the engine gets a sighting, a glimpse, or a much nearer maybe of it (today's interrupts, review C1); else `done` or why not: `blocked`, `outside_area`, `no_route`, `time` |
-| `GOTO.NEAR spot cm "thing` | as GOTO, until the lens is `cm` from the spot, the camera on the spot (a check from ~50 cm, Z9) |
-| `GOTO.FOR spot s "thing` | as GOTO, ending `time` after s seconds (WANDER's clock) |
+| `GOTO spot` / `GOTO "name` | goes by a safe route (planner, fan, cost map, recovery, as SETXY / today); with a `LOOKFOR` thing it **ends early** with `seen`, `glimpse` or `nearer` when the engine gets a sighting, a glimpse, or a much nearer maybe of it (today's interrupts, review C1); else `done` or why not: `blocked`, `outside_area`, `no_route`, `time` (in `ENDED`, §274) |
+| `GOTO.NEAR spot cm` | as GOTO, until the lens is `cm` from the spot, the camera on the spot (a check from ~50 cm, Z9) |
+| `GOTO.FOR spot s` | as GOTO, ending `time` after s seconds (WANDER's clock) |
 | `APPROACH "thing cm` | drives up to a thing it can see, live steering, until the lens is `cm` (28-100) from it (today's chase); ends `done` or `lost` (it leaves a maybe) |
 | `SPIN deg` | turns on the spot where the map allows (`can_spin`), else ends `no_room` (core `RIGHT` / `LEFT` do not look at the map) |
 | `LOOKSTILL pan s` | turns the camera to pan, waits for still pictures (up to s seconds), true when the thing asked for last was seen - the look round's step |
 | `CHECK "thing spot` | looks at the spot from where it is (hits only within 0.55 m count; up to 2 s, 2 close pictures confirm it, Z9): true = found and remembered |
 | `RULEOUT spot` | looked at from near and empty: a remembered thing there is marked gone (home memory) |
 | `MISSED spot` | could not get near: counts a try; the third ruling-out leaves memory as it is (Z9) |
+
+**Settings and the end of a move (owner 2026-12-07, design-notes §274):**
+- `LOOKFOR "thing` - a setting like `AREA`: every following move ends early on the thing (`seen` / `glimpse` /
+  `nearer`); `LOOKSTILL` reports on it; `LOOKFOR "` clears it. A person word is refused (7053).
+- `ENDED` - a reporter: how the last move ended, a word: `done`, `seen`, `glimpse`, `nearer`, `blocked`,
+  `outside_area`, `no_route`, `time`, `no_room`, `lost` (`"` before the first). Not getting there never ends the
+  program; the safety ends (STOP, caught, the helper lost, the Uno's faults) still do.
 
 `LOOK AHEAD` (a new preset): the camera ahead at the driving tilt from the calibration (15 deg today).
 
@@ -119,7 +126,7 @@ Every word below runs in the engine through the skill server (Spec 8 §4.4), `ne
 - Their behaviour is today's, written in Logo:
   - FIND: the remembered spot first (Z8 skips the look round), then stand 1 s at `LOOK AHEAD`, look round
     (`LOOKSTILL` at 0, -45, 45, -90, 90; then `SPIN` where there is room), then the maybes and glimpses nearest
-    first (`GOTO.NEAR` 50 cm, `CHECK`, `RULEOUT` / `MISSED`), then `UNSEEN` and `EDGES`, every move with the thing
+    first (`GOTO.NEAR` 50 cm, `CHECK`, `RULEOUT` / `MISSED`), then `UNSEEN` and `EDGES`, with `LOOKFOR :thing` set
     so it ends early on a sighting; seen: `APPROACH` to ~30 cm. Ends 7050 when `UNSEEN`, `EDGES` and `MAYBES` are
     all empty on two calls 1 s apart; 7054 when the thing was seen only outside the area; 7051 when an `APPROACH`
     lost it and nothing is left.

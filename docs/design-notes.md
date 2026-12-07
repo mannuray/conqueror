@@ -4446,3 +4446,21 @@ game's speed). A real child close by is normally in many pictures; two or more s
 - The engine prints each close sighting (under 30 cm) with its reason (cut / sky / measured) and its `pics`, so a
   false box can be traced.
 Design: AI engine LLD §28.29, bridge LLD R34.19.
+
+## 274. Spec 11 Part 2, the engine words: how a move tells how it ended, and what it watches for (owner 2026-12-07)
+Two questions the LLD could not settle alone (Tank Logo has no optional inputs, and an unused answer is 7004):
+1. **How a moving word says how it ended - option A (owner: "1 A"):** `GOTO`, `GOTO.NEAR`, `GOTO.FOR`, `APPROACH` and
+   `SPIN` are plain commands (`GOTO [100 0]` on its own line). A new reporter **`ENDED`** gives how the last moving word
+   ended: `"done`, `"seen`, `"glimpse`, `"nearer`, `"blocked`, `"outside_area`, `"no_route`, `"time`, `"no_room`,
+   `"lost`. "Could not get there" never ends the program, so the library can try the next spot. The safety ends stay
+   program ends, as today: STOP 7040, caught, the helper lost 7052, the Uno's faults (stall, battery, link loss).
+   (B was: the moving words answer, so every use needs `IF` / `SAY` around it.)
+2. **What a move watches for - option A (owner: "2A"):** a setting word **`LOOKFOR "ball`**, like `AREA`: every
+   following move ends early when the ball is seen (or glimpsed, or a much nearer maybe of it turns up), until
+   `LOOKFOR "` clears it; `LOOKSTILL` reports on the same thing. `GOTO`, `GOTO.NEAR`, `GOTO.FOR` lose their thing
+   input. (B was: the thing always required, `"` for none.)
+3. **My calls (the owner may object):** the engine keeps the run's start (the frame); `SETXY` and `AREA` go through it,
+   the bridge passes run-frame spots through unchanged; list answers stay within the 200-byte message (at most 8 spots
+   from `MAYBES` / `EDGES`, 5 glimpses); a map question gets 1 s, and no answer ends the program 7052 (a made-up empty
+   answer could make FIND give up wrongly).
+Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD R35 (drafts next).

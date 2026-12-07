@@ -12,9 +12,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.app.objects import DepthFn, depth_due, see
+from conqueror_ai.app.run_book import Area, RunBook
 from conqueror_ai.domain.camera import Calibration, CameraModel, FloatArray, from_servo
 from conqueror_ai.domain.depth import MapConfig, Seeing, Seen
-from conqueror_ai.domain.drive.goal import Goal, size_positions
+from conqueror_ai.domain.drive.goal import Goal, kind_of, size_positions
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.skill import SkillInput, make_input
 from conqueror_ai.domain.memory import ThingMemory
@@ -146,7 +147,8 @@ def taken_at(cam: CameraModel) -> tuple[float, float, float]:
 
 class World:
     """One run's state for a skill: MapRun (pose, map, objects, seeing), the goal, the memory, the play area,
-    the newest echo and the per-picture flags."""
+    the newest echo and the per-picture flags. The goal and the play area are views of the RunBook's
+    `look_for` and `area` (LLD §29.3: one source), so they hold between words too."""
 
     def __init__(
         self,
@@ -167,10 +169,11 @@ class World:
         (Plan Z8 loads them). area_m: the play area round the first pose."""
         self.map_run = MapRun(cal, cfg, depth, p=ObjectPipeline(cal, floor), lim=lim, room=room)
         self.memory = memory if memory is not None else ThingMemory()
-        self.goal = None if kind is None else Goal(kind)
+        self.book = RunBook()  # the run's memory (LLD §29.3); `skill_run` starts a new one
+        self._goal = None if kind is None else Goal(kind)  # cq-drive's thing, before any LOOKFOR
+        self._goal_word: str | None = None  # the look_for the goal was made for
         self.cfg, self.lim, self.sizes = cfg, lim, sizes
         self.area_m, self.run_id = area_m, run_id
-        self.area: tuple[float, float, float] | None = None
         self.sonar_m: float | None = None
         # the person boxes come here and only here (LLD §28.1): the tracker, memory and map refuse them
         self.person = PersonWatch(lim.body_front_m)
@@ -183,6 +186,24 @@ class World:
         # the goal's glimpses since the last input (§25 A2); every sighting of the last 0.5 s (§25.9)
         self._glimpses: list[Glimpse] = []
         self._sightings: deque[tuple[int, list[Located]]] = deque()
+
+    @property
+    def goal(self) -> Goal | None:
+        """The thing sought: the RunBook's `look_for` (one Goal while it stays: its fix keeps its state)."""
+        word = self.book.look_for
+        if word != self._goal_word:
+            self._goal_word = word
+            self._goal = None if word is None else Goal(kind_of(word))
+        return self._goal
+
+    @property
+    def area(self) -> Area | None:
+        """The play area every cost map carries: the RunBook's."""
+        return self.book.area
+
+    @area.setter
+    def area(self, a: Area | None) -> None:
+        self.book.area = a
 
     @classmethod
     def around(cls, run: MapRun) -> World:
@@ -202,6 +223,9 @@ class World:
     def on_telem(self, s: TelemSample) -> None:
         self.map_run.on_telem(s)
         self.sonar_m = None if s.dist_mm is None or s.dist_mm <= 0 else s.dist_mm / 1000.0
+        pose = self.map_run.p.pose()
+        if pose is not None:
+            self.book.on_pose(pose)  # a run's first pose is its origin (LLD §29.2)
 
     def on_text(self, text: str) -> None:
         """One recorded message (a replay): the calibration or a telemetry sample."""

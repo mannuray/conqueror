@@ -13,10 +13,14 @@ from websockets.exceptions import ConnectionClosedOK
 
 from conqueror_ai.adapters.skill_link import (
     FRAME_MAX,
+    Area,
     Ask,
     End,
+    Look,
     Lost,
+    Run,
     SkillBusy,
+    SkillEvent,
     SkillLink,
     Start,
     ThingsRefused,
@@ -119,28 +123,22 @@ async def test_events_parsed(bridge: FakeBridge) -> None:
         await bridge.to_skill_server({"t": "skill_start", "id": 8, "skill": "wander", "s": 30})
         await bridge.to_skill_server({"t": "skill_start", "id": 9, "skill": "explore"})
         await bridge.to_skill_server(
-            {
-                "t": "skill_start",
-                "id": 11,
-                "skill": "setxy",
-                "to": {"fwd_cm": -50, "left_cm": 20},
-                "area": {"r_m": 2, "fwd_cm": 0, "left_cm": 5},
-            }
+            {"t": "skill_start", "id": 11, "run": 3, "skill": "setxy", "to": [-50, 20]}
         )
         await bridge.to_skill_server({"t": "skill_end", "id": 7, "why": "deadman"})
-        await bridge.to_skill_server({"t": "skill_start", "id": 12, "skill": "bad", "to": {"fwd_cm": 1}})
+        await bridge.to_skill_server({"t": "skill_start", "id": 12, "skill": "bad", "to": [1]})
         it = link.events()
         async with asyncio.timeout(2):
             got = [await anext(it) for _ in range(8)]
         assert got == [
             Ask(5, "see?", "toy"),
             Ask(6, "howfar", 'red "ball"'),
-            Start(7, "find", "toy", None, None, None),
-            Start(8, "wander", None, 30.0, None, None),
-            Start(9, "explore", None, None, None, None),
-            Start(11, "setxy", None, None, (-50.0, 20.0), (2.0, 0.0, 5.0)),
+            Start(7, "find", "toy", None, None),
+            Start(8, "wander", None, 30.0, None),
+            Start(9, "explore", None, None, None),
+            Start(11, "setxy", None, None, (-50.0, 20.0), run=3),
             End(7, "deadman"),
-            Start(12, "bad", None, None, None, None),  # the bridge checks the skills: not our business
+            Start(12, "bad", None, None, None),  # the bridge checks the skills: not our business
         ]
     finally:
         await link.close()
@@ -369,5 +367,104 @@ async def test_learning_sent(bridge: FakeBridge) -> None:
         await link.learning(False)
         await until(lambda: len(skill_msgs(bridge, "skill_learning")) == 2)
         assert [m["on"] for m in skill_msgs(bridge, "skill_learning")] == [True, False]
+    finally:
+        await link.close()
+
+
+async def _events_of(bridge: FakeBridge, sent: list[dict[str, Any]]) -> list[SkillEvent]:
+    link = SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", THINGS)
+    await link.connect()
+    try:
+        for m in sent:
+            await bridge.to_skill_server(m)
+        await bridge.to_skill_server({"t": "skill_end", "id": 99, "why": "stop"})  # the last one
+        it, got = link.events(), list[SkillEvent]()
+        async with asyncio.timeout(2):
+            while not got or got[-1] != End(99, "stop"):
+                got.append(await anext(it))
+        return got[:-1]
+    finally:
+        await link.close()
+
+
+async def test_link_parses_run_look_area(bridge: FakeBridge) -> None:
+    """Bridge LLD R35.2: the settings, exactly as jsonSkillRun / Look / Area write them."""
+    got = await _events_of(
+        bridge,
+        [
+            {"t": "skill_run", "run": 7},
+            {"t": "skill_look", "run": 7, "thing": "ball"},
+            {"t": "skill_look", "run": 7, "thing": ""},
+            {"t": "skill_area", "run": 7, "r_m": 2},
+            {"t": "skill_area", "run": 7, "r_m": 0},
+            {"t": "skill_run"},  # malformed: dropped
+            {"t": "skill_area", "run": 7},
+        ],
+    )
+    assert got == [Run(7), Look(7, "ball"), Look(7, ""), Area(7, 2.0), Area(7, 0.0)]
+
+
+async def test_link_start_new_fields(bridge: FakeBridge) -> None:
+    """Every move's fields as moveArg writes them (bridge LLD R35.2); asks with a run and a spot."""
+    got = await _events_of(
+        bridge,
+        [
+            {"t": "skill_start", "id": 1, "run": 2, "skill": "goto", "to": [120, -40], "look_for": "ball"},
+            {"t": "skill_start", "id": 2, "run": 2, "skill": "goto", "place": "door"},
+            {"t": "skill_start", "id": 3, "run": 2, "skill": "goto_near", "to": [0, 50], "cm": 30},
+            {"t": "skill_start", "id": 4, "run": 2, "skill": "goto_for", "to": [0, 50], "s": 5},
+            {"t": "skill_start", "id": 5, "run": 2, "skill": "approach", "thing": "ball", "cm": 40},
+            {"t": "skill_start", "id": 6, "run": 2, "skill": "spin", "deg": -90},
+            {"t": "skill_start", "id": 7, "run": 2, "skill": "lookstill", "pan": 30, "ms": 800},
+            {"t": "skill_start", "id": 8, "run": 2, "skill": "check", "thing": "ball", "at": [10, 90]},
+            {"t": "skill_ask", "id": 9, "run": 2, "q": "maybes", "thing": "ball"},
+            {"t": "skill_ask", "id": 10, "run": 2, "q": "free?", "at": [0, 50]},
+            {"t": "skill_ask", "id": 11, "run": 2, "q": "pos"},
+            {"t": "skill_ask", "id": 12, "q": "pos"},  # a map question with no run and no thing: dropped
+        ],
+    )
+    assert got == [
+        Start(1, "goto", None, None, (120.0, -40.0), run=2, look_for="ball"),
+        Start(2, "goto", None, None, None, run=2, place="door"),
+        Start(3, "goto_near", None, None, (0.0, 50.0), run=2, cm=30.0),
+        Start(4, "goto_for", None, 5.0, (0.0, 50.0), run=2),
+        Start(5, "approach", "ball", None, None, run=2, cm=40.0),
+        Start(6, "spin", None, None, None, run=2, deg=-90.0),
+        Start(7, "lookstill", None, None, None, run=2, pan=30.0, ms=800.0),
+        Start(8, "check", "ball", None, None, run=2, at=(10.0, 90.0)),
+        Ask(9, "maybes", "ball", run=2),
+        Ask(10, "free?", "", run=2, at=(0.0, 50.0)),
+        Ask(11, "pos", "", run=2),
+    ]
+
+
+async def test_link_answer_list(bridge: FakeBridge) -> None:
+    link = SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", THINGS)
+    await link.connect()
+    try:
+        await link.answer(3, [[120, -40], [0, 50]])
+        await link.answer(4, [])
+        await until(lambda: len(skill_msgs(bridge, "skill_answer")) == 2)
+        assert skill_msgs(bridge, "skill_answer") == [
+            {"t": "skill_answer", "id": 3, "value": [[120, -40], [0, 50]]},
+            {"t": "skill_answer", "id": 4, "value": []},
+        ]
+    finally:
+        await link.close()
+
+
+async def test_link_done_ended_value(bridge: FakeBridge) -> None:
+    link = SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", THINGS)
+    await link.connect()
+    try:
+        await link.done(1)
+        await link.done(2, ended="seen")
+        await link.done(3, value=False)
+        await until(lambda: len(skill_msgs(bridge, "skill_done")) == 3)
+        assert skill_msgs(bridge, "skill_done") == [
+            {"t": "skill_done", "id": 1},
+            {"t": "skill_done", "id": 2, "ended": "seen"},
+            {"t": "skill_done", "id": 3, "value": False},
+        ]
     finally:
         await link.close()

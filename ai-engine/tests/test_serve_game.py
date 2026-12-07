@@ -16,6 +16,7 @@ import pytest
 
 from conqueror_ai.adapters.skill_link import SkillLink
 from conqueror_ai.app import serve
+from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.seeing_pass import SeeingPass, write_pass
 from conqueror_ai.app.serve import ServeApp, SkillCall, skill_call
 from conqueror_ai.app.world import World
@@ -37,6 +38,8 @@ from tests.test_serve import (
     until,
 )
 from tests.test_world import world
+
+BOOK = RunBook()  # no run: the game words need no frame
 
 DET, CAL = "yoloworld-s-640.mlpackage", "2026-10-23"
 S = 1_000_000
@@ -179,18 +182,18 @@ async def test_back_ok_answers_from_the_map(
 
 # ---- the game words
 def test_the_game_words_take_only_a_person_word() -> None:
-    c = skill_call(start("face", thing="Baby"), FACING_X, NAMES)
+    c = skill_call(start("face", thing="Baby"), BOOK, NAMES)
     assert isinstance(c, SkillCall) and c.skill == "face"
-    assert skill_call(start("face", thing="teddy"), FACING_X, NAMES) == "unknown_thing"
-    assert skill_call(start("find", thing="baby"), FACING_X, NAMES) == "unknown_thing"  # never a find
-    assert skill_call(start("escape", thing="kid"), FACING_X, NAMES) == "stale"  # no cm
+    assert skill_call(start("face", thing="teddy"), BOOK, NAMES) == "unknown_thing"
+    assert skill_call(start("find", thing="baby"), BOOK, NAMES) == "unknown_thing"  # never a find
+    assert skill_call(start("escape", thing="kid"), BOOK, NAMES) == "stale"  # no cm
 
 
 def test_the_game_words_build_the_game_skills() -> None:
     w = world()
-    face = skill_call(start("face", thing="baby"), FACING_X, NAMES)
-    esc = skill_call(serve.Start(1, "escape", "baby", None, None, None, cm=40.0), FACING_X, NAMES)
-    fol = skill_call(serve.Start(1, "follow", "person", 5.0, None, None, stop_cm=20.0), FACING_X, NAMES)
+    face = skill_call(start("face", thing="baby"), BOOK, NAMES)
+    esc = skill_call(serve.Start(1, "escape", "baby", None, None, cm=40.0), BOOK, NAMES)
+    fol = skill_call(serve.Start(1, "follow", "person", 5.0, None, stop_cm=20.0), BOOK, NAMES)
     assert isinstance(face, SkillCall) and isinstance(esc, SkillCall) and isinstance(fol, SkillCall)
     assert isinstance(serve.make_word_skill(face, w, 0), FaceSkill)
     e = serve.make_word_skill(esc, w, 0)

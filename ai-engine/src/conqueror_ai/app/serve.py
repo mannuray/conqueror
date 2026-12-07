@@ -28,7 +28,19 @@ from conqueror_ai.adapters.decisions import DecisionLog
 from conqueror_ai.adapters.feed_server import FeedServer
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.adapters.lease_driver import LeaseDriver, wire_reason
-from conqueror_ai.adapters.skill_link import Ask, End, Game, SkillBusy, SkillLink, Start, ThingsRefused
+from conqueror_ai.adapters.skill_link import (
+    AnswerValue,
+    Area,
+    Ask,
+    End,
+    Game,
+    Look,
+    Run,
+    SkillBusy,
+    SkillLink,
+    Start,
+    ThingsRefused,
+)
 from conqueror_ai.adapters.taught_words import TaughtWords
 from conqueror_ai.app.feed import FeedPublisher, TickFan, make_feed
 from conqueror_ai.app.game_serve import (
@@ -43,14 +55,14 @@ from conqueror_ai.app.game_serve import (
 )
 from conqueror_ai.app.questions import Questions
 from conqueror_ai.app.room_feed import RoomFeed, RoomWorld
+from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.runner import TICK_S, SkillRunner, TickView
 from conqueror_ai.app.seeing_pass import SeeingPass
 from conqueror_ai.app.teach import Reply, Teacher, run_export
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.costmap import CostSettings
-from conqueror_ai.domain.drive.goal import Goal, kind_of
+from conqueror_ai.domain.drive.goal import kind_of
 from conqueror_ai.domain.drive.limits import Limits
-from conqueror_ai.domain.drive.places import to_map
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.skill import Result, Skill
@@ -75,7 +87,7 @@ NEEDS_DEPTH = ("find", "explore")  # without depth find would end at once, explo
 
 @dataclass(frozen=True)
 class SkillCall:
-    """One action word, its places in the map frame (from the pose when `skill_start` arrived)."""
+    """One action word, its places in the map frame (`to` from the run's frame, the run's area; LLD §29.2)."""
 
     skill: str  # find, wander, explore, setxy; the game words face, escape, follow (LLD §28.3)
     word: str | None  # find: the resolved word (never a person; the game words' person is not a word)
@@ -87,9 +99,10 @@ class SkillCall:
     stop_m: float | None = None  # follow: the follow distance (None: the default)
 
 
-def skill_call(ev: Start, pose: Pose | None, names: Names) -> SkillCall | str:
+def skill_call(ev: Start, book: RunBook, names: Names) -> SkillCall | str:
     """The call for a `skill_start`, or the `skill_failed` reason it gets at once (no frame sent): a thing
-    the engine doesn't know (a person never resolves) is `unknown_thing`; a word it can't start `stale`."""
+    the engine doesn't know (a person never resolves) is `unknown_thing`; a word it can't start `stale`; a
+    spot in a run whose origin the engine doesn't have `no_frame` (LLD §29.2)."""
     if ev.skill not in SKILLS:
         return "stale"
     if ev.skill in GAME_SKILLS and (no := game_refusal(ev.skill, ev.thing, ev.cm, ev.seconds)) is not None:
@@ -99,18 +112,14 @@ def skill_call(ev: Start, pose: Pose | None, names: Names) -> SkillCall | str:
         word = names.resolve(ev.thing or "")
         if word is None:
             return "unknown_thing"
-
-    def place(fwd_cm: float, left_cm: float) -> tuple[float, float] | None:
-        return None if pose is None else to_map(pose.x_m, pose.y_m, pose.th_rad, fwd_cm, left_cm)
-
     point = None
-    if ev.skill == "setxy" and (ev.to is None or (point := place(*ev.to)) is None):
-        return "stale"  # no place given, or no pose to place it from
-    area_m, centre = None, None
-    if ev.area is not None and ev.area[0] > 0:  # AREA 0 is anywhere
-        area_m, centre = ev.area[0], place(ev.area[1], ev.area[2])
-        if centre is None:
-            return "stale"  # no pose to place the area's centre from (as setxy)
+    if ev.skill == "setxy":
+        if ev.to is None:
+            return "stale"  # no place given
+        if book.frame is None or not book.ready(ev.run):
+            return "no_frame"
+        point = book.frame.to_map(ev.to)
+    area_m, centre = (None, None) if book.area is None else (book.area[2], book.area[:2])
     back_m = None if ev.cm is None else ev.cm / 100
     stop_m = None if ev.stop_cm is None else ev.stop_cm / 100
     return SkillCall(ev.skill, word, ev.seconds, point, area_m, centre, back_m, stop_m)
@@ -423,9 +432,16 @@ class ServeApp:
             # the link is gone, or the session ends: stop sending, never resume the old lease
             await self._drop_word("stop" if self._closing else "lost")
 
+    @property
+    def book(self) -> RunBook:
+        """The run's memory (LLD §29.3), the World's."""
+        return self.world.book
+
     async def _events(self) -> None:
         async for ev in self.link.events():
-            if isinstance(ev, Ask):
+            if isinstance(ev, Run | Look | Area):
+                self._on_setting(ev)
+            elif isinstance(ev, Ask):
                 await self._on_ask(ev)
             elif isinstance(ev, Start):
                 await self._on_start(ev)
@@ -436,7 +452,35 @@ class ServeApp:
             else:  # Lost: the events end
                 return
 
+    def _on_setting(self, ev: Run | Look | Area) -> None:
+        """`skill_run` / `skill_look` / `skill_area` (LLD §29.2-§29.3): no answer. A setting of another run
+        than the book's is left (an engine that missed the run's start: its frame words end no_frame)."""
+        pose = self.world.map_run.p.pose()
+        if isinstance(ev, Run):
+            if self.book.run is not None:
+                self._save_home()  # a run's end: what it learned is kept (not after every move, §29.3)
+            self.book.start(ev.run)
+            if pose is not None:  # the pose at the run's start is its origin; else the next one
+                self.book.on_pose(pose)
+            return
+        if ev.run != self.book.run:
+            return
+        if isinstance(ev, Look):
+            self.book.look_for = self.names.resolve(ev.thing) if ev.thing else None
+        elif ev.r_m <= 0:
+            self.book.area = None
+        elif pose is None:
+            print(f"AREA {ev.r_m:g} left out: no pose yet to centre it on")
+        else:
+            self.book.set_area(ev.r_m, pose)
+
     async def _on_ask(self, ev: Ask) -> None:
+        if ev.run is not None:  # a map question (LLD §29.4): in the run's frame
+            if not self.book.ready(ev.run):
+                await self._send(self.link.failed(ev.id, "no_frame", ev.thing))
+                return
+            await self._send(self.link.answer(ev.id, self._map_answer(ev)))
+            return
         word, now = self.names.resolve(ev.thing), self.perception.bridge_now_s()
         value: bool | int
         if ev.q == "back_ok":  # a game's backward move (bridge LLD R34.2)
@@ -453,6 +497,10 @@ class ServeApp:
             value = word is not None and now is not None and self.questions.see(self.world, word, now)
         await self._send(self.link.answer(ev.id, value))
 
+    def _map_answer(self, ev: Ask) -> AnswerValue:
+        """A map question's answer (LLD §29.4); the questions come with WordQuestions."""
+        return []
+
     async def _on_start(self, ev: Start) -> None:
         if self.teacher is not None and self.teacher.learning is not None:  # checked before the teach (7056)
             await self._send(self.link.failed(ev.id, "learning", ev.thing or ""))
@@ -460,7 +508,7 @@ class ServeApp:
         if self._word is not None:  # one word at a time
             await self._send(self.link.failed(ev.id, "stale", ev.thing or ""))
             return
-        call = skill_call(ev, self.world.map_run.p.pose(), self.names)
+        call = skill_call(ev, self.book, self.names)
         if not isinstance(call, str) and call.skill in GAME_SKILLS and not self.stream.on:
             call = "stale"  # a game word only inside the bridge's game mode (G3 final review M6)
         if isinstance(call, str):  # before any frame: the lease's first v 0 would be one
@@ -538,10 +586,10 @@ class ServeApp:
     async def _drive_word(self, w: _Word, call: SkillCall) -> Result:
         seed = random.randrange(1 << 31)
         log = self._log(w.id, call, seed)
+        looking = self.book.look_for  # an old find seeks its own thing, then the run's again (LLD §29.3)
         try:
-            self.world.goal = Goal(kind_of(call.word)) if call.word is not None else None  # find's fix
-            if call.area_m is not None and call.centre is not None:  # the World's cost maps carry the area
-                self.world.area = (call.centre[0], call.centre[1], call.area_m)
+            if call.word is not None:
+                self.book.look_for = call.word
             skill = self.skills(call, self.world, seed)
             await w.driver.cam(self._first_pan(call), self.world.lim.drive_tilt_deg)
             views = [v for v in (self.view, self.publisher) if v is not None]
@@ -557,7 +605,8 @@ class ServeApp:
                 print(f"word {w.id} {call.skill}: {result} - {detail}")
             return result
         finally:
-            self.world.goal, self.world.area = None, None
+            if call.word is not None:
+                self.book.look_for = looking
             w.keep.set()
             with contextlib.suppress(asyncio.CancelledError):
                 await w.keep_task

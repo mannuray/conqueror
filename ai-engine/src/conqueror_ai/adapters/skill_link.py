@@ -2,7 +2,9 @@
 
 `hello ai-skills` (no things), then the things in `skill_things` parts; the bridge sends `skill_ask`,
 `skill_start` and `skill_end`, the engine answers with `skill_answer`, `skill_drive`, `skill_done` and
-`skill_failed`. Pings keep the link alive (the bridge drops a client silent for 3 s, design-notes §142).
+`skill_failed`; with the engine words (LLD §29, bridge LLD R35.2) also `skill_run`, `skill_look` and
+`skill_area`, list answers and `skill_done {ended, value}`. Pings keep the link alive (the bridge drops a
+client silent for 3 s, design-notes §142).
 The link never decides to drive: `LeaseDriver` does, and only while a `skill_start` lease is held."""
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import json
 import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
@@ -37,26 +39,61 @@ class ThingsRefused(Exception):
     """The bridge refused the things list (`nack TOO_BIG` / `BAD_FIELD`); it keeps the list it had."""
 
 
+Spot = tuple[float, float]  # a run-frame spot [x, y] in cm (x right, y ahead of the run's origin, LLD §29.2)
+AnswerValue = bool | int | list[Any]
+
+
 @dataclass(frozen=True)
 class Ask:
     id: int
-    q: str  # "see?", "howfar" or "back_ok" (a game's backward move, bridge LLD R34.2)
-    thing: str  # "" for back_ok
+    q: str  # "see?", "howfar", "back_ok" (a game's backward move, bridge R34.2), or a map question (R35.2)
+    thing: str  # "" when the question has none
     cm: int | None = None  # back_ok: how far back
     game: bool = False  # asked inside a game run: the person words answer (LLD §28.1)
     arc: bool = False  # back_ok for an ARC: not checked yet - always no (final review I3)
+    run: int | None = None  # a map question's run (its frame); None for see? / howfar / back_ok
+    at: Spot | None = None  # inarea? / free? / ruleout / missed: the spot
 
 
 @dataclass(frozen=True)
 class Start:
     id: int
-    skill: str  # find, wander, explore, setxy
+    skill: str  # find, wander, explore, setxy, the moves (LLD §29.5), the game words
     thing: str | None
-    seconds: float | None
-    to: tuple[float, float] | None  # setxy: (fwd_cm, left_cm), relative to the tank now
-    area: tuple[float, float, float] | None  # (r_m, fwd_cm, left_cm): the centre relative to the tank now
-    cm: float | None = None  # escape: how far (LLD §28.3)
+    seconds: float | None  # wander, follow, goto_for: "s"
+    to: Spot | None  # setxy / goto / goto_near / goto_for: a run-frame spot
+    run: int | None = None  # setxy and the moves: the run whose frame `to` / `at` are in
+    place: str | None = None  # goto: a name on the map instead of `to`
+    cm: float | None = None  # escape: how far (LLD §28.3); goto_near / approach: how near
     stop_cm: float | None = None  # follow: the follow distance (default 50, never under 50)
+    deg: float | None = None  # spin
+    pan: float | None = None  # lookstill: the camera's pan
+    ms: float | None = None  # lookstill: how long
+    at: Spot | None = None  # check: where
+    look_for: str | None = None  # a move's LOOKFOR thing
+
+
+@dataclass(frozen=True)
+class Run:
+    """`skill_run`: a run of the tank's program starts (its frame is the engine's next pose)."""
+
+    run: int
+
+
+@dataclass(frozen=True)
+class Look:
+    """`skill_look`: `LOOKFOR thing` ("" clears it)."""
+
+    run: int
+    thing: str
+
+
+@dataclass(frozen=True)
+class Area:
+    """`skill_area`: `AREA r_m` round the tank now (0 clears it)."""
+
+    run: int
+    r_m: float
 
 
 @dataclass(frozen=True)
@@ -77,7 +114,7 @@ class Lost:
     """The link closed: the bridge ends the program with 7052 by its own rule."""
 
 
-SkillEvent = Ask | Start | End | Game | Lost
+SkillEvent = Ask | Start | End | Game | Run | Look | Area | Lost
 
 
 def _frame(part: int, of: int, entries: list[dict[str, object]], id: int | None = None) -> str:
@@ -124,17 +161,41 @@ def things_parts(things: Sequence[dict[str, object]], first_id: int | None = Non
     ]
 
 
-def _num(m: dict[str, Any], key: str) -> float | None:
-    v = m.get(key)
+def _number(v: object) -> float | None:
     return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
+
+
+def _num(m: dict[str, Any], key: str) -> float | None:
+    return _number(m.get(key))
+
+
+def _int(m: dict[str, Any], key: str) -> int | None:
+    v = m.get(key)
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _str(m: dict[str, Any], key: str) -> str | None:
+    v = m.get(key)
+    return v if isinstance(v, str) else None
+
+
+def _spot(m: dict[str, Any], key: str) -> Spot | None:
+    """`[x, y]`, two numbers, or None."""
+    v = m.get(key)
+    if not isinstance(v, list) or len(v) != 2:  # pyright: ignore[reportUnknownArgumentType]
+        return None
+    xy = [_number(n) for n in cast("list[Any]", v)]
+    return (xy[0], xy[1]) if xy[0] is not None and xy[1] is not None else None
 
 
 def parse_event(m: dict[str, Any]) -> SkillEvent | None:
     """One bridge message as an event, or None for any other (and for a malformed one)."""
-    kind, mid = m.get("t"), m.get("id")
+    kind, mid, run = m.get("t"), m.get("id"), _int(m, "run")
     if kind == "game":
         on = m.get("on")
         return Game(on) if isinstance(on, bool) else None
+    if kind in ("skill_run", "skill_look", "skill_area"):
+        return _setting(kind, run, m)
     if not isinstance(mid, int) or isinstance(mid, bool):
         return None
     if kind == "skill_ask":
@@ -146,19 +207,36 @@ def parse_event(m: dict[str, Any]) -> SkillEvent | None:
         skill = m.get("skill")
         if not isinstance(skill, str):
             return None
-        thing = m.get("thing")
-        to: tuple[float, float] | None = None
-        raw_to, raw_area = m.get("to"), m.get("area")
-        if isinstance(raw_to, dict):
-            f, lf = _num(raw_to, "fwd_cm"), _num(raw_to, "left_cm")  # pyright: ignore[reportUnknownArgumentType]
-            to = (f, lf) if f is not None and lf is not None else None
-        area: tuple[float, float, float] | None = None
-        if isinstance(raw_area, dict):
-            r, f, lf = (_num(raw_area, k) for k in ("r_m", "fwd_cm", "left_cm"))  # pyright: ignore[reportUnknownArgumentType]
-            area = (r, f, lf) if r is not None and f is not None and lf is not None else None
-        thing_s = thing if isinstance(thing, str) else None
-        return Start(mid, skill, thing_s, _num(m, "s"), to, area, _num(m, "cm"), _num(m, "stop_cm"))
+        return Start(
+            mid,
+            skill,
+            _str(m, "thing"),
+            _num(m, "s"),
+            _spot(m, "to"),
+            run=run,
+            place=_str(m, "place"),
+            cm=_num(m, "cm"),
+            stop_cm=_num(m, "stop_cm"),
+            deg=_num(m, "deg"),
+            pan=_num(m, "pan"),
+            ms=_num(m, "ms"),
+            at=_spot(m, "at"),
+            look_for=_str(m, "look_for"),
+        )
     return None
+
+
+def _setting(kind: str, run: int | None, m: dict[str, Any]) -> Run | Look | Area | None:
+    """`skill_run` / `skill_look` / `skill_area` (bridge LLD R35.2): sent at once, no id, no answer."""
+    if run is None:
+        return None
+    if kind == "skill_run":
+        return Run(run)
+    if kind == "skill_look":
+        thing = _str(m, "thing")
+        return None if thing is None else Look(run, thing)
+    r_m = _num(m, "r_m")
+    return None if r_m is None else Area(run, r_m)
 
 
 def _ask(mid: int, m: dict[str, Any]) -> Ask | None:
@@ -167,7 +245,12 @@ def _ask(mid: int, m: dict[str, Any]) -> Ask | None:
         cm = m.get("cm")
         ok = isinstance(cm, int) and not isinstance(cm, bool)
         return Ask(mid, q, "", cm if ok else None, game, "arc" in m)
-    return Ask(mid, q, thing, None, game) if isinstance(q, str) and isinstance(thing, str) else None
+    if not isinstance(q, str):
+        return None
+    run = _int(m, "run")
+    if run is None and not isinstance(thing, str):  # see? / howfar always name a thing
+        return None
+    return Ask(mid, q, thing if isinstance(thing, str) else "", None, game, run=run, at=_spot(m, "at"))
 
 
 class SkillLink:
@@ -282,15 +365,23 @@ class SkillLink:
         if ws is not None:
             await ws.close()
 
-    async def answer(self, id: int, value: bool | int) -> None:
+    async def answer(self, id: int, value: AnswerValue) -> None:
+        """A question's answer: true / false, a whole number, or a list (bridge LLD R35.3)."""
         await self._send({"t": "skill_answer", "id": id, "value": value})
 
     async def learning(self, on: bool) -> None:
         """Around a teach (§22.4): the bridge's checker gives 7056 for AI words while it is on."""
         await self._send({"t": "skill_learning", "on": on})
 
-    async def done(self, id: int) -> None:
-        await self._send({"t": "skill_done", "id": id})
+    async def done(self, id: int, ended: str | None = None, value: bool | None = None) -> None:
+        """A word ended well; a new move says how (`ended`, Tank Logo LLD §29.3), LOOKSTILL / CHECK its
+        `value`."""
+        m: dict[str, Any] = {"t": "skill_done", "id": id}
+        if ended is not None:
+            m["ended"] = ended
+        if value is not None:
+            m["value"] = value
+        await self._send(m)
 
     async def failed(self, id: int, reason: str, thing: str) -> None:
         thing = thing.encode()[:THING_MAX_BYTES].decode("utf-8", "ignore")

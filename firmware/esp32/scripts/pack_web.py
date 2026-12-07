@@ -24,6 +24,7 @@ Also runnable alone: python3 scripts/pack_web.py [project_dir]
 from __future__ import annotations
 
 import gzip
+import json
 import pathlib
 import re
 import struct
@@ -103,7 +104,9 @@ def assemble_logo(project: pathlib.Path) -> bytes:
         if marker not in text:
             raise SystemExit(f"pack_web: {marker} missing in web/logo.html")
     code = (web / "logo.js").read_text(encoding="utf-8").replace("</", "<\\/")  # never closes its <script>
-    words = (web / "generated" / "words.json").read_text(encoding="utf-8").strip()
+    # Plan N11: the words without the file's indents (the engine words' help kept /logo in its 32 KB)
+    words = json.dumps(json.loads((web / "generated" / "words.json").read_text(encoding="utf-8")),
+                       separators=(",", ":"), ensure_ascii=False)
     words = words.replace("</", "<\\/")  # never closes the <script> it sits in
     return text.replace("<!--CQ:LOGO_JS-->", code).replace("<!--CQ:WORDS-->", words).encode()
 

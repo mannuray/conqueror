@@ -13,8 +13,11 @@ constexpr const char* kEffectWords[] = {"FORWARD", "BACK",  "RIGHT", "LEFT", "SP
                                         "SOUND",   "LOOK",  "HOME",  "ARC",  "PIVOT", "PLAY",       "SAY",
                                         "WAIT UNTIL", "WAIT UNTIL", "GO", "HOLD", "SEE?", "FIND", "AREA",
                                         "LAUNCH"};
-constexpr const char* kAskWords[] = {"SEE?", "HOWFAR"};
-constexpr const char* kSkillWords[] = {"FIND", "WANDER", "EXPLORE", "SETXY", "FACE", "ESCAPE", "FOLLOW"};
+constexpr const char* kAskWords[] = {"SEE?",    "HOWFAR",   "POS",      "WHERE",  "INAREA?", "REMEMBER", "MAYBES",
+                                     "GLIMPSES", "UNSEEN",  "EDGES",    "FREE?",  "WANDERSPOT", "RULEOUT", "MISSED"};
+static_assert(sizeof kAskWords / sizeof kAskWords[0] == static_cast<size_t>(AskQ::kMissed) + 1, "one per AskQ");
+constexpr const char* kSkillWords[] = {"FIND",     "WANDER", "EXPLORE",   "SETXY", "GOTO",  "GOTO.NEAR", "GOTO.FOR",
+                                       "APPROACH", "SPIN",   "LOOKSTILL", "CHECK", "FACE",  "ESCAPE",    "FOLLOW"};
 static_assert(sizeof kSkillWords / sizeof kSkillWords[0] == static_cast<size_t>(SkillKind::kFollow) + 1,
               "one word per SkillKind");
 static_assert(sizeof kEffectWords / sizeof kEffectWords[0] == static_cast<size_t>(EffectKind::kCount), "one per kind");

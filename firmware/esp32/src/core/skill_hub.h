@@ -56,7 +56,8 @@ class SkillHub {
   // 8 names / 24 bytes over everything staged so far. Both drop the staging; the committed list is kept.
   enum class Decision : uint8_t { kOk, kReady, kBusy, kBadPart, kTooBig, kNotServer };
   static constexpr uint32_t kDeadmanMs = motion::kRateDeadmanMs;  // no skill_drive for 300 ms ends the lease
-  static constexpr uint32_t kAskMs = 300;                          // a question waits this long
+  static constexpr uint32_t kAskMs = 300;                          // SEE? / HOWFAR / back_ok wait this long
+  static constexpr uint32_t kMapAskMs = 1000;                      // the engine words' questions (bridge LLD R35.1)
   static constexpr uint32_t kCommitWaitMs = 2;                     // the link task never waits longer for the lock
 
   // A hello with client "ai-skills": the one skill server (things follow in skill_things parts). kBusy: another fd.
@@ -89,7 +90,8 @@ class SkillHub {
   // A question for the server: its new id, or -1 with no server. It replaces an earlier question, whose answer is
   // dropped from now on.
   int32_t ask(logo::AskQ q, const char* thing, uint32_t now);
-  // True only for the pending question's id, from the server, inside its 300 ms (an answer is used once: clearAsk).
+  // True only for the pending question's id, from the server, inside its wait - 300 ms, or 1000 ms for the engine
+  // words' questions (isMapAsk) - (an answer is used once: clearAsk).
   bool answerFor(int fd, int32_t id, uint32_t now) const;
   void clearAsk() { m_ask_id = -1; }
 
@@ -122,6 +124,7 @@ class SkillHub {
   int32_t m_next_id = 1;
   int32_t m_ask_id = -1;
   uint32_t m_ask_ms = 0;
+  uint32_t m_ask_wait_ms = kAskMs;  // the pending question's wait (R35.1)
   int32_t m_lease_id = -1;
   uint32_t m_last_drive_ms = 0;
   char m_page_url[40] = "";  // "ws://" + 15 + ":65535" + "/feed" fits

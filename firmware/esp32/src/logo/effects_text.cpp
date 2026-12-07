@@ -54,12 +54,57 @@ void say(const Action& a, char* out, size_t cap) { snprintf(out, cap, "SAY %s", 
 void go(const Action&, char* out, size_t cap) { plain("GO", out, cap); }
 void hold(const Action&, char* out, size_t cap) { plain("HOLD", out, cap); }
 
+// SEE? ball / MAYBES ball / FREE? 30 50 / POS (Tank Logo LLD §29.2): the word, then its thing or spot
 void ask(const Action& a, char* out, size_t cap) {
-  snprintf(out, cap, "%s %s", a.ask_q == AskQ::kSee ? "SEE?" : "HOWFAR", a.thing);
+  const char* w = effectWord(EffectKind::kAsk, static_cast<uint8_t>(a.ask_q));
+  switch (a.ask_q) {
+    case AskQ::kPos: case AskQ::kUnseen: case AskQ::kEdges: case AskQ::kWanderspot:
+      snprintf(out, cap, "%s", w);
+      return;
+    case AskQ::kInarea: case AskQ::kFree: case AskQ::kRuleout: case AskQ::kMissed:
+      snprintf(out, cap, "%s %d %d", w, a.x_cm, a.y_cm);
+      return;
+    default:
+      snprintf(out, cap, "%s %s", w, a.thing);
+  }
 }
 void area(const Action& a, char* out, size_t cap) { snprintf(out, cap, "AREA %u", a.area_m); }
-// FIND ball / WANDER 10 / EXPLORE / SETXY 20 30, then " AREA 2 AT x y" (cm, the run's frame) when an AREA is on.
+// The new moves (Tank Logo LLD §29.2): GOTO 0 100 / GOTO door / GOTO.NEAR 10 20 50 / GOTO.FOR 10 20 5 /
+// APPROACH ball 30 / SPIN 90 / LOOKSTILL 45 1000 (ms) / CHECK ball 10 20, then " LOOKFOR ball" when one is on.
+void move(const Action& a, char* out, size_t cap) {
+  switch (a.skill) {
+    case SkillKind::kGoto:
+      if (a.by_place) snprintf(out, cap, "GOTO %s", a.thing);
+      else snprintf(out, cap, "GOTO %d %d", a.x_cm, a.y_cm);
+      break;
+    case SkillKind::kGotoNear: snprintf(out, cap, "GOTO.NEAR %d %d %u", a.x_cm, a.y_cm, a.cm); break;
+    case SkillKind::kGotoFor: snprintf(out, cap, "GOTO.FOR %d %d %u", a.x_cm, a.y_cm, a.seconds); break;
+    case SkillKind::kApproach: snprintf(out, cap, "APPROACH %s %u", a.thing, a.cm); break;
+    case SkillKind::kSpin: snprintf(out, cap, "SPIN %d", a.spin_deg); break;
+    case SkillKind::kLookStill: snprintf(out, cap, "LOOKSTILL %d %lu", a.pan_deg, static_cast<unsigned long>(a.ms)); break;
+    default: snprintf(out, cap, "CHECK %s %d %d", a.thing, a.x_cm, a.y_cm); break;
+  }
+  if (a.look_for[0] == '\0') return;
+  const size_t n = strlen(out);
+  snprintf(out + n, cap - n, " LOOKFOR %s", a.look_for);
+}
+
+bool isMove(SkillKind k) { return k >= SkillKind::kGoto && !isGameWord(k); }
+
+// " AREA 2 AT x y" (cm, the run's frame) when an AREA is on.
+void areaText(const Action& a, char* out, size_t cap) {
+  if (!a.has_area) return;
+  const size_t n = strlen(out);
+  snprintf(out + n, cap - n, " AREA %u AT %ld %ld", a.area_m, static_cast<long>(a.area_at.x_mm / 10),
+           static_cast<long>(a.area_at.y_mm / 10));
+}
+
+// FIND ball / WANDER 10 / EXPLORE / SETXY 20 30, then the area; the new moves as move().
 void skill(const Action& a, char* out, size_t cap) {
+  if (isMove(a.skill)) {
+    move(a, out, cap);
+    return;
+  }
   switch (a.skill) {
     case SkillKind::kFind: snprintf(out, cap, "FIND %s", a.thing); break;
     case SkillKind::kWander: snprintf(out, cap, "WANDER %u", a.seconds); break;
@@ -68,11 +113,9 @@ void skill(const Action& a, char* out, size_t cap) {
     case SkillKind::kFace: snprintf(out, cap, "FACE %s", a.thing); break;
     case SkillKind::kEscape: snprintf(out, cap, "ESCAPE %s %u", a.thing, a.cm); break;
     case SkillKind::kFollow: snprintf(out, cap, "FOLLOW %s %u", a.thing, a.seconds); break;
+    default: break;
   }
-  if (!a.has_area) return;
-  const size_t n = strlen(out);
-  snprintf(out + n, cap - n, " AREA %u AT %ld %ld", a.area_m, static_cast<long>(a.area_at.x_mm / 10),
-           static_cast<long>(a.area_at.y_mm / 10));
+  areaText(a, out, cap);
 }
 
 using TextFn = void (*)(const Action&, char*, size_t);

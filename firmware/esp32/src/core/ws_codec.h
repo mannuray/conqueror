@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "core/keep_out.h"
+#include "logo/generated/words.h"
 
 namespace cq {
 namespace logo {
@@ -105,6 +106,8 @@ struct WsCommand {
   bool has_value = false;
   int32_t value = 0;
   bool value_bool = false;  // value was true / false (1 / 0): skill_answer only
+  bool value_list = false;  // skill_answer: value was a list - read it with parseWireList (core/wire_list.h, R35.3)
+  logo::gen::EndWord ended = logo::gen::EndWord::kNone;  // skill_done: a new move's end (Tank Logo LLD §29.3)
   bool try_only = false;  // setting (R23): SETTING_SET alone, not saved - the camera trims only
   int8_t calib_reset = -1;  // calib: 0 counts_per_m, 1 roll, 2 gyro_scale (R19)
   int16_t move_cm = 0;        // move: ±1..500 (+ forward)

@@ -6,6 +6,7 @@
 #include "core/motion_config.h"
 #include "core/cam_tuning.h"
 #include "core/ws_codec_internal.h"
+#include "logo/end_words.h"
 #include "logo/run_controller.h"
 
 namespace cq {
@@ -134,7 +135,12 @@ bool readSlot(Reader& r, WsCommand& c, Seen&) {  // JSON 1..3
   c.slot = static_cast<int8_t>(n - 1);
   return true;
 }
-bool readValue(Reader& r, WsCommand& c, Seen&) {  // setting; skill_answer also true / false
+bool readValue(Reader& r, WsCommand& c, Seen&) {  // setting; skill_answer also true / false, or a list
+  if (r.peek('[')) {  // the list itself is parseWireList's, on the link task (bridge LLD R35.3)
+    c.value_list = true;
+    c.has_value = true;
+    return r.skip();
+  }
   const bool yes = r.word("true");
   if (yes || r.word("false")) {
     c.value = yes ? 1 : 0;
@@ -262,6 +268,10 @@ bool readStep(Reader& r, WsCommand& c, Seen&) {
 }
 
 bool readReason(Reader& r, WsCommand&, Seen& s) { return r.str(s.reason, sizeof(s.reason)); }  // skill_failed
+bool readEnded(Reader& r, WsCommand& c, Seen&) {  // skill_done: one of the end words (Tank Logo LLD §29.3)
+  char w[16];
+  return r.str(w, sizeof(w)) && !r.cut() && logo::endWordFrom(w, c.ended) && c.ended != logo::gen::EndWord::kNone;
+}
 bool readThing(Reader& r, WsCommand& c, Seen&) { return r.str(c.thing, sizeof(c.thing)) && !r.cut(); }
 bool readPart(Reader& r, WsCommand& c, Seen&) {  // skill_things: 1..48
   double n = 0;
@@ -323,7 +333,7 @@ const KeyRow kKeys[] = {
     {"setting_id", readSettingId}, {"counts_per_m", readCpm}, {"gyro_scale", readGyroScale}, {"pan", readPan}, {"tilt", readTilt}, {"prog", readProg},
     {"step", readStep},     {"try", readTry},         {"wb", readWb},           {"night", readNight},
     {"reason", readReason}, {"thing", readThing},     {"things", readThings}, {"part", readPart},     {"of", readOf},
-    {"page", readPage},
+    {"page", readPage},     {"ended", readEnded},
 };
 
 }  // namespace

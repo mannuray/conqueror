@@ -646,6 +646,98 @@ void test_skill_start_each_skill() {
   TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":12,\"skill\":\"explore\",\"area\":{\"r_m\":2,\"fwd_cm\":0,\"left_cm\":5}}", buf);
 }
 
+
+// ---- Plan N11 (bridge LLD R35.2): the engine words' messages
+void test_json_skill_run_look_area() {
+  jsonSkillRun(buf, sizeof(buf), 7);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_run\",\"run\":7}", buf);
+  jsonSkillLook(buf, sizeof(buf), 7, "ball");
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_look\",\"run\":7,\"thing\":\"ball\"}", buf);
+  jsonSkillLook(buf, sizeof(buf), 7, "");
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_look\",\"run\":7,\"thing\":\"\"}", buf);
+  jsonSkillArea(buf, sizeof(buf), 7, 2);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_area\",\"run\":7,\"r_m\":2}", buf);
+  jsonSkillArea(buf, sizeof(buf), 7, 0);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_area\",\"run\":7,\"r_m\":0}", buf);
+}
+void test_json_ask_new_questions() {
+  cq::logo::Action a;
+  a.kind = cq::logo::ActKind::kAsk;
+  a.ask_q = cq::logo::AskQ::kMaybes;
+  snprintf(a.thing, sizeof a.thing, "ball");
+  jsonSkillAsk(buf, sizeof(buf), 4, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_ask\",\"id\":4,\"run\":9,\"q\":\"maybes\",\"thing\":\"ball\"}", buf);
+  a.ask_q = cq::logo::AskQ::kFree;
+  a.x_cm = -30;
+  a.y_cm = 200;
+  jsonSkillAsk(buf, sizeof(buf), 5, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_ask\",\"id\":5,\"run\":9,\"q\":\"free?\",\"at\":[-30,200]}", buf);
+  a.ask_q = cq::logo::AskQ::kEdges;
+  jsonSkillAsk(buf, sizeof(buf), 6, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_ask\",\"id\":6,\"run\":9,\"q\":\"edges\"}", buf);
+  a.ask_q = cq::logo::AskQ::kSee;  // the old questions as before: no run
+  jsonSkillAsk(buf, sizeof(buf), 7, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_ask\",\"id\":7,\"q\":\"see?\",\"thing\":\"ball\"}", buf);
+}
+void test_json_start_goto_fields() {
+  cq::logo::Action a;
+  a.kind = cq::logo::ActKind::kSkill;
+  a.skill = cq::logo::SkillKind::kGoto;
+  a.x_cm = 120;
+  a.y_cm = -40;
+  snprintf(a.look_for, sizeof a.look_for, "ball");
+  jsonSkillStart(buf, sizeof(buf), 3, a, 9);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"t\":\"skill_start\",\"id\":3,\"run\":9,\"skill\":\"goto\",\"to\":[120,-40],\"look_for\":\"ball\"}", buf);
+  a.by_place = true;
+  snprintf(a.thing, sizeof a.thing, "door");
+  a.look_for[0] = '\0';
+  jsonSkillStart(buf, sizeof(buf), 4, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":4,\"run\":9,\"skill\":\"goto\",\"place\":\"door\"}", buf);
+  a.by_place = false;
+  a.skill = cq::logo::SkillKind::kGotoNear;
+  a.cm = 50;
+  jsonSkillStart(buf, sizeof(buf), 5, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":5,\"run\":9,\"skill\":\"goto_near\",\"to\":[120,-40],\"cm\":50}", buf);
+  a.skill = cq::logo::SkillKind::kGotoFor;
+  a.seconds = 10;
+  jsonSkillStart(buf, sizeof(buf), 6, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":6,\"run\":9,\"skill\":\"goto_for\",\"to\":[120,-40],\"s\":10}", buf);
+  a.skill = cq::logo::SkillKind::kSpin;
+  a.spin_deg = -90;
+  jsonSkillStart(buf, sizeof(buf), 7, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":7,\"run\":9,\"skill\":\"spin\",\"deg\":-90}", buf);
+  a.skill = cq::logo::SkillKind::kLookStill;
+  a.pan_deg = 45;
+  a.ms = 1500;
+  jsonSkillStart(buf, sizeof(buf), 8, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":8,\"run\":9,\"skill\":\"lookstill\",\"pan\":45,\"ms\":1500}", buf);
+  a.skill = cq::logo::SkillKind::kApproach;
+  snprintf(a.thing, sizeof a.thing, "ball");
+  a.cm = 30;
+  jsonSkillStart(buf, sizeof(buf), 9, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":9,\"run\":9,\"skill\":\"approach\",\"thing\":\"ball\",\"cm\":30}", buf);
+  a.skill = cq::logo::SkillKind::kSetxy;
+  jsonSkillStart(buf, sizeof(buf), 10, a, 9);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":10,\"run\":9,\"skill\":\"setxy\",\"to\":[120,-40]}", buf);
+}
+void test_json_start_check_largest_fits_out_max() {
+  cq::logo::Action a;
+  a.kind = cq::logo::ActKind::kSkill;
+  a.skill = cq::logo::SkillKind::kCheck;
+  memset(a.thing, 'w', 24);
+  a.thing[24] = '\0';
+  memset(a.look_for, 'w', 24);
+  a.look_for[24] = '\0';
+  a.x_cm = -1000;
+  a.y_cm = -1000;
+  const size_t n = jsonSkillStart(buf, sizeof(buf), 2147483647, a, 65535);
+  TEST_ASSERT_TRUE(n > 0);
+  TEST_ASSERT_TRUE(n < 384);  // kWsJsonMax: outbound frames
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"skill\":\"check\""));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"at\":[-1000,-1000]"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_out_of_range_nack_says_the_limits);
@@ -687,5 +779,9 @@ int main() {
   RUN_TEST(test_uno_event_names_cover_lite_events);
   RUN_TEST(test_logo_events);
   RUN_TEST(test_logo_refusals);
-  return UNITY_END();
+    RUN_TEST(test_json_skill_run_look_area);
+  RUN_TEST(test_json_ask_new_questions);
+  RUN_TEST(test_json_start_goto_fields);
+  RUN_TEST(test_json_start_check_largest_fits_out_max);
+return UNITY_END();
 }

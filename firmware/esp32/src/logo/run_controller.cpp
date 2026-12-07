@@ -54,8 +54,10 @@ constexpr uint16_t kBySkillEnd[] = {
     7056,  // kLearning (a teach started between the check and the word, Plan Z2b-1)
     7064,  // kRefused (the engine's skill_failed "stale": it couldn't do the word just then, design-notes §236)
     0,     // kCaught: the game caught the tank - the word ends, the program goes on (Tank Logo LLD §27.1)
+    7052,  // kNoFrame: the engine has no frame for this run (it restarted mid-run, Tank Logo LLD §29.5)
+    7068,  // kNoPlace: GOTO "name - no place of that name on the map
 };
-static_assert(sizeof kBySkillEnd / sizeof kBySkillEnd[0] == static_cast<size_t>(SkillEnd::kCaught) + 1, "one per SkillEnd");
+static_assert(sizeof kBySkillEnd / sizeof kBySkillEnd[0] == static_cast<size_t>(SkillEnd::kNoPlace) + 1, "one per SkillEnd");
 
 constexpr uint16_t kByRunEvent[] = {7040, 0, 7042, 7043};  // kLogoStop, kStep, kBatteryLow, kTilt
 
@@ -257,7 +259,7 @@ bool RunController::carryAi(const Action& a, const RunTelem& t, uint32_t now_ms,
   if (a.kind != ActKind::kSkill) return false;
   m_going = false;
   snprintf(m_thing, sizeof m_thing, "%s", a.thing);
-  m_game_word = a.skill >= SkillKind::kFace;
+  m_game_word = isGameWord(a.skill);
   out.action.has_area = m_area_m != 0;
   out.action.area_m = m_area_m;
   out.action.area_at = m_area_at;

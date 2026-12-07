@@ -136,6 +136,7 @@ const ReasonRow kSkillReasons[] = {
     {"outside_area", logo::SkillEnd::kOutsideArea},   {"no_way", logo::SkillEnd::kNoWay},
     {"blocked", logo::SkillEnd::kBlocked},            {"unknown_thing", logo::SkillEnd::kUnknownThing},
     {"stale", logo::SkillEnd::kRefused},                {"learning", logo::SkillEnd::kLearning},
+    {"no_frame", logo::SkillEnd::kNoFrame},           {"no_place", logo::SkillEnd::kNoPlace},
 };
 bool checkSkillThings(WsCommand& c, const Seen&) { return c.has_things && c.part >= 1 && c.part <= c.of; }
 bool checkSkillAnswer(WsCommand& c, const Seen&) { return c.has_id && c.has_value; }

@@ -113,15 +113,16 @@ int32_t SkillHub::newId() {
   return id;
 }
 
-int32_t SkillHub::ask(logo::AskQ, const char*, uint32_t now) {
+int32_t SkillHub::ask(logo::AskQ q, const char*, uint32_t now) {
   if (m_server < 0) return -1;
   m_ask_id = newId();
   m_ask_ms = now;
+  m_ask_wait_ms = logo::isMapAsk(q) ? kMapAskMs : kAskMs;
   return m_ask_id;
 }
 
 bool SkillHub::answerFor(int fd, int32_t id, uint32_t now) const {
-  return m_ask_id >= 0 && id == m_ask_id && fd == m_server && now - m_ask_ms <= kAskMs;
+  return m_ask_id >= 0 && id == m_ask_id && fd == m_server && now - m_ask_ms <= m_ask_wait_ms;
 }
 
 bool SkillHub::start(int32_t id, uint32_t now, int32_t* replaced) {
@@ -141,7 +142,7 @@ bool SkillHub::leaseOk(int fd, int32_t id, uint32_t now) {
 }
 
 int32_t SkillHub::tick(uint32_t now) {
-  if (m_ask_id >= 0 && now - m_ask_ms > kAskMs) m_ask_id = -1;
+  if (m_ask_id >= 0 && now - m_ask_ms > m_ask_wait_ms) m_ask_id = -1;
   if (m_lease_id < 0 || now - m_last_drive_ms <= kDeadmanMs) return -1;
   const int32_t lease = m_lease_id;
   m_lease_id = -1;

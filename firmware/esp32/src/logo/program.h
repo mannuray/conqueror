@@ -47,9 +47,21 @@ enum class EffectKind : uint8_t {
   kLaunch,              // LAUNCH (Tank Logo LLD §26): Effect::entry is where its block's code starts
   kCount
 };
-enum class AskQ : uint8_t { kSee, kHowfar };                              // SEE? / HOWFAR
-// The game words come last: `>= kFace` is a game word (ws_json_skill, effects_ai, run_controller), kFollow the last.
-enum class SkillKind : uint8_t { kFind, kWander, kExplore, kSetxy, kFace, kEscape, kFollow };      // FIND / WANDER / EXPLORE / SETXY
+// SEE? / HOWFAR, then the engine words' questions (Tank Logo LLD §29.2); kMapFirst on: a 1 s answer, a list or an ack
+enum class AskQ : uint8_t {
+  kSee, kHowfar,
+  kPos, kWhere, kInarea, kRemember, kMaybes, kGlimpses, kUnseen, kEdges, kFree, kWanderspot, kRuleout, kMissed
+};
+constexpr bool isMapAsk(AskQ q) { return q >= AskQ::kPos; }
+// The game words come last (isGameWord), kFollow the last; the engine words' moves (Tank Logo LLD §29.2) before them.
+enum class SkillKind : uint8_t {
+  kFind, kWander, kExplore, kSetxy,
+  kGoto, kGotoNear, kGotoFor, kApproach, kSpin, kLookStill, kCheck,
+  kFace, kEscape, kFollow
+};
+constexpr bool isGameWord(SkillKind k) { return k >= SkillKind::kFace; }
+// The new moves end through ENDED, never the program for not getting there (Tank Logo LLD §29.3)
+constexpr bool isNewMove(SkillKind k) { return k >= SkillKind::kGoto && k <= SkillKind::kSpin; }
 // "FORWARD" … ("WAIT UNTIL" for kUntilStart / kTick); `sub` picks the word of kAsk / kSkill ("SEE?", "FIND" …).
 const char* effectWord(EffectKind k, uint8_t sub = 0);
 

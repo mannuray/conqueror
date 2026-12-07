@@ -16,3 +16,9 @@ protocol/vectors/** export-ignore
 firmware/esp32/test/test_logo_conformance/cases.h export-ignore
 firmware/esp32/test/test_logo_running/cases.h export-ignore
 docs/reviews/** export-ignore
+# Plan N11 (design-notes §272.5: regenerable files leave the source archive when it no longer fits) - all made by
+# protogen / logogen from protocol/defs and logo/spec, which stay in it
+docs/protocol/reference.md export-ignore
+protocol/python/conqueror_protocol/generated.py export-ignore
+firmware/esp32/web/generated/words.json export-ignore
+firmware/esp32/src/logo/generated/words.h export-ignore

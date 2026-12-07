@@ -55,7 +55,7 @@ bool Mapper::skill() {
   int32_t a = 0, b = 0;
   m_out.kind = ActKind::kSkill;
   m_out.skill = static_cast<SkillKind>(m_e.sub);
-  if (m_out.skill >= SkillKind::kFace) return gameSkill();
+  if (isGameWord(m_out.skill)) return gameSkill();
   switch (m_out.skill) {  // VARIANT POINT: skills
     case SkillKind::kFind: return thing(0);
     case SkillKind::kWander:

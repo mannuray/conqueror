@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unity.h>
+#include "core/wire_list.h"
 
 #include "core/thing_list.h"
 #include "core/ws_codec.h"
@@ -649,6 +650,79 @@ void test_skill_messages_sent_by_the_bridge_are_unsupported_not_bad() {
   TEST_ASSERT_EQUAL(K(WsCmdKind::kInvalid), K(P("not json").kind));
 }
 
+
+// ---- Plan N11 (bridge LLD R35.3): a list answer, read into a WireList on the link task
+using cq::core::WireList;
+static uint8_t kinds(const WireList& w, char* out) {  // "[[nn][nn]]" style shape
+  for (uint8_t i = 0; i < w.n; ++i) out[i] = w.toks[i].k == WireList::K::kOpen ? '[' : w.toks[i].k == WireList::K::kClose ? ']' : 'n';
+  out[w.n] = '\0';
+  return w.n;
+}
+void test_wire_list_spots() {
+  WireList w;
+  const char* v = "{\"t\":\"skill_answer\",\"id\":3,\"value\":[[120,40],[-30,200]]}";
+  TEST_ASSERT_TRUE(cq::core::parseWireList(v, strlen(v), w));
+  char shape[80];
+  TEST_ASSERT_EQUAL(10, kinds(w, shape));
+  TEST_ASSERT_EQUAL_STRING("[[nn][nn]]", shape);
+  TEST_ASSERT_EQUAL(120, w.toks[2].n);
+  TEST_ASSERT_EQUAL(-30, w.toks[6].n);
+}
+void test_wire_list_empty() {
+  WireList w;
+  const char* v = "{\"t\":\"skill_answer\",\"id\":3,\"value\":[]}";
+  TEST_ASSERT_TRUE(cq::core::parseWireList(v, strlen(v), w));
+  TEST_ASSERT_EQUAL(2, w.n);
+}
+static bool parses(const char* value, WireList& w) {
+  char frame[400];
+  snprintf(frame, sizeof frame, "{\"t\":\"skill_answer\",\"id\":3,\"value\":%s}", value);
+  return cq::core::parseWireList(frame, strlen(frame), w);
+}
+void test_wire_list_limits() {
+  WireList w;
+  TEST_ASSERT_TRUE(parses("[[1,2],[3,4],[5,6],[7,8],[9,10],[11,12],[13,14],[15,16]]", w));  // 8 spots
+  TEST_ASSERT_EQUAL(34, w.n);
+  TEST_ASSERT_TRUE(parses("[[[1,2],-180,180],[[1,2],3,4],[[1,2],3,4],[[1,2],3,4],[[1,2],3,4],[[1,2],3,4]]", w));
+  TEST_ASSERT_EQUAL(50, w.n);  // 6 glimpses
+  char big[400] = "[";
+  for (int i = 0; i < 63; ++i) strcat(big, i ? ",1" : "1");
+  strcat(big, "]");  // 65 tokens
+  TEST_ASSERT_FALSE(parses(big, w));
+  TEST_ASSERT_FALSE(parses("[[[[1]]]]", w));  // depth 4
+  TEST_ASSERT_FALSE(parses("[1.5]", w));
+  TEST_ASSERT_FALSE(parses("[\"a\"]", w));
+  TEST_ASSERT_FALSE(parses("[1,2", w));
+  TEST_ASSERT_FALSE(parses("true", w));
+}
+void test_codec_answer_list() {
+  const WsCommand c = P("{\"t\":\"skill_answer\",\"id\":7,\"value\":[[1,2]]}");
+  TEST_ASSERT_EQUAL(K(WsCmdKind::kSkillAnswer), K(c.kind));
+  TEST_ASSERT_TRUE(c.value_list);
+  TEST_ASSERT_FALSE(c.value_bool);
+}
+void test_codec_done_ended_and_value() {
+  WsCommand c = P("{\"t\":\"skill_done\",\"id\":7,\"ended\":\"seen\"}");
+  TEST_ASSERT_EQUAL(K(WsCmdKind::kSkillDone), K(c.kind));
+  TEST_ASSERT_EQUAL(static_cast<int>(cq::logo::gen::EndWord::kSeen), static_cast<int>(c.ended));
+  TEST_ASSERT_FALSE(c.has_value);
+  c = P("{\"t\":\"skill_done\",\"id\":7,\"value\":true}");
+  TEST_ASSERT_TRUE(c.has_value);
+  TEST_ASSERT_EQUAL(1, c.value);
+  c = P("{\"t\":\"skill_done\",\"id\":7}");
+  TEST_ASSERT_EQUAL(static_cast<int>(cq::logo::gen::EndWord::kNone), static_cast<int>(c.ended));
+}
+void test_codec_done_unknown_ended_is_bad_field() {
+  TEST_ASSERT_EQUAL(K(WsCmdKind::kBadField), K(P("{\"t\":\"skill_done\",\"id\":7,\"ended\":\"flew\"}").kind));
+}
+void test_codec_failed_no_frame_no_place() {
+  WsCommand c = P("{\"t\":\"skill_failed\",\"id\":7,\"reason\":\"no_frame\"}");
+  TEST_ASSERT_EQUAL(static_cast<int>(cq::logo::SkillEnd::kNoFrame), static_cast<int>(c.skill_end));
+  c = P("{\"t\":\"skill_failed\",\"id\":7,\"reason\":\"no_place\",\"thing\":\"attic\"}");
+  TEST_ASSERT_EQUAL(static_cast<int>(cq::logo::SkillEnd::kNoPlace), static_cast<int>(c.skill_end));
+  TEST_ASSERT_EQUAL_STRING("attic", c.thing);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_drive);
@@ -705,5 +779,12 @@ int main() {
   RUN_TEST(test_skill_learning_on_off);
   RUN_TEST(test_skill_learning_bad_on_refused);
   RUN_TEST(test_skill_messages_sent_by_the_bridge_are_unsupported_not_bad);
-  return UNITY_END();
+    RUN_TEST(test_wire_list_spots);
+  RUN_TEST(test_wire_list_empty);
+  RUN_TEST(test_wire_list_limits);
+  RUN_TEST(test_codec_answer_list);
+  RUN_TEST(test_codec_done_ended_and_value);
+  RUN_TEST(test_codec_done_unknown_ended_is_bad_field);
+  RUN_TEST(test_codec_failed_no_frame_no_place);
+return UNITY_END();
 }

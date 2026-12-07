@@ -52,7 +52,10 @@ struct Action {
   uint16_t seconds = 0;                // kSkill WANDER, FOLLOW
   uint8_t cm = 0;                      // kSkill ESCAPE (20-100)
   uint16_t entry = 0;                  // kLaunch
-  int16_t x_cm = 0, y_cm = 0;          // kSkill SETXY
+  int16_t x_cm = 0, y_cm = 0;          // kSkill SETXY; a spot (Tank Logo LLD §29.2): GOTO*, CHECK, INAREA?, FREE?, RULEOUT, MISSED
+  bool by_place = false;               // kSkill GOTO: to the place named in `thing`, not to x / y
+  char look_for[25] = "";              // kSkill (a move) / kLookFor: the LOOKFOR thing, "" = none
+  int16_t spin_deg = 0;                // kSkill SPIN: right +
   bool has_area = false;               // kSkill: an AREA is on - the next three are valid
   uint8_t area_m = 0;                  // kArea: the new radius (0 = none); kSkill: the radius that is on
   Pose area_at;                        // kSkill: where the AREA was set

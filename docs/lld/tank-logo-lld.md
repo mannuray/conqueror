@@ -1977,7 +1977,7 @@ sequenceDiagram
   (7005); `FOREACH` takes `[ ]` steps only (7023).
 - A tail call resets the iterator stack; an effect's inputs are roots only until the host takes them.
 
-## 29. Revision N11 — the engine words (Spec 11 Part 2 §4; design-notes §271, §274, §275; AI engine LLD §29, bridge LLD R35 — draft for review)
+## 29. Revision N11 — the engine words (Spec 11 Part 2 §4; design-notes §271, §274, §275; AI engine LLD §29, bridge LLD R35 — approved 2026-12-07)
 
 ### 29.1 What changes
 - The words of Spec 11 §4 join `logo/spec/words.yaml` (level 3, `needs: [ai]`; the moving ones also `encoders`).

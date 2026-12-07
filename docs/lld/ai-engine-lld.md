@@ -4243,7 +4243,7 @@ classDiagram
 **Tests:** a sighting's `pics` counts the last 1 s (and drops older ones); the wire carries it capped at 9; an
 out-of-view estimate keeps it; FACE turns after the sweep on a lone 15 cm sighting and does not on a 2-picture one.
 
-## 29. The engine words (Spec 11 Part 2; design-notes §271, §274, §275; Tank Logo LLD §29, bridge LLD R35 — draft for review)
+## 29. The engine words (Spec 11 Part 2; design-notes §271, §274, §275; Tank Logo LLD §29, bridge LLD R35 — approved 2026-12-07)
 
 The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3; the wire in bridge LLD R35.2.
 This section is the engine's part: one run frame, the run's memory, the questions and the moves.

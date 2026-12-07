@@ -4278,7 +4278,7 @@ classDiagram
 **Tests:** a lone 15 cm sighting lets a blind turn pass (sonar clear); a 2-picture one holds; a message without
 `pics` holds (confirmed); the codec reads `pics` and refuses out-of-range values.
 
-## R35. The engine words on the wire (Spec 11 Part 2; design-notes §274, §275; Tank Logo LLD §29, AI engine LLD §29 — draft for review)
+## R35. The engine words on the wire (Spec 11 Part 2; design-notes §274, §275; Tank Logo LLD §29, AI engine LLD §29 — approved 2026-12-07)
 
 The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3. This section is the wire and
 the bridge's part: it passes run-frame spots through, reads list answers, keeps a deadline per question, and keeps

@@ -4480,3 +4480,5 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
    `GOTO.FOR` and `APPROACH` stop before coming within 30 cm of a person the engine sees and end `ENDED` `"person`;
    no seeing test is needed (a false sighting only stops the tank); `BLOCKED?` stays the sonar's. (B was: no person
    rule outside the games, as today's FIND.)
+5. **Approved (owner 2026-12-07, "yes approved"):** Tank Logo LLD §29, bridge LLD R35, AI engine LLD §29. The plan
+   (Plan N11, the engine words) comes next, on branch `plan-s11-engine-words`.

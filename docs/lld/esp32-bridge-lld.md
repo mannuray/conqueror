@@ -4278,67 +4278,78 @@ classDiagram
 **Tests:** a lone 15 cm sighting lets a blind turn pass (sonar clear); a 2-picture one holds; a message without
 `pics` holds (confirmed); the codec reads `pics` and refuses out-of-range values.
 
-## R35. The engine words on the wire (Spec 11 Part 2; design-notes §274; Tank Logo LLD §29, AI engine LLD §29 — draft for review)
+## R35. The engine words on the wire (Spec 11 Part 2; design-notes §274, §275; Tank Logo LLD §29, AI engine LLD §29 — draft for review)
 
 The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3. This section is the wire and
-the bridge's part: it passes run-frame spots through, parses list answers, and keeps the R26 lease unchanged.
+the bridge's part: it passes run-frame spots through, reads list answers, keeps a deadline per question, and keeps
+the R26 lease's rules.
 
 ### R35.1 What changes
-- Two new bridge → engine messages: `skill_run` (a run's frame starts) and `skill_look` (the `LOOKFOR` thing).
+- Three new bridge → engine messages: `skill_run` (a run starts), `skill_look` (`LOOKFOR`), `skill_area` (`AREA`).
 - `skill_ask` gains new questions with an argument; `skill_answer.value` may be a list.
-- `skill_start` gains new skills; places are **run-frame spots** `[x, y]` in cm, passed through (no `relative()`).
+- `skill_start` gains new skills; places are **run-frame spots** `[x, y]` in cm, passed through (no `relative()`);
+  `area` leaves `skill_start` (the engine keeps it from `skill_area`).
 - `skill_done` may carry `ended` (a new move's end) and `value` (`LOOKSTILL` / `CHECK`).
+- **`SkillHub` keeps a deadline per question:** `ask(id, q, …)` stores `q`'s deadline (`kAskMs` 300 for `see?` /
+  `howfar` / `back_ok`, `kMapAskMs` 1000 for the rest); `answerFor` and `tick` use it instead of the fixed 300 ms.
+  A map question's timeout ends the program 7052 (Tank Logo LLD §29.3); `see?` / `howfar` keep FALSE / -1.
 - **Unchanged:** the lease (R26.1: one server, its `id`, `skill_drive` every 300 ms, ends on STOP / page / owner /
   deadman / server gone), `cam_set` only from the lease holder (so `LOOKSTILL` and `CHECK` take a lease - they move
-  the camera), game mode (R34), the Uno.
+  the camera), the sonar's stop of a skill's drive (`skillPrimitiveEnded` → `kBlocked`; the runner decides what it
+  means, Tank Logo LLD §29.3), game mode (R34), the Uno. All of it runs on the link task, as today.
 
 ### R35.2 Messages (additions to R26.2)
 | Direction | Message | Meaning |
 |---|---|---|
-| bridge → engine | `{"t":"skill_run","run":n}` | a program with an engine word started; the engine's pose now is the run's origin. `n` counts runs (wraps at 65535) |
+| bridge → engine | `{"t":"skill_run","run":n}` | at every run's start while a server is connected; the engine's next pose is the run's origin. `n` counts runs (wraps at 65535) |
 | bridge → engine | `{"t":"skill_look","run":n,"thing":"ball"}` | `LOOKFOR`; `"thing":""` clears it |
-| bridge → engine | `{"t":"skill_ask","id":i,"run":n,"q":q,…}` | `q`: `pos`, `where` / `remember` / `maybes` / `glimpses` (`"thing"`), `inarea?` / `free?` / `ruleout` / `missed` (`"at":[x,y]`), `unseen`, `edges`, `wanderspot` |
+| bridge → engine | `{"t":"skill_area","run":n,"r_m":2}` | `AREA`; centred on the engine's pose then; `0` clears it |
+| bridge → engine | `{"t":"skill_ask","id":i,"run":n,"q":q,…}` | `q`: `pos`, `where` / `remember` / `maybes` / `glimpses` (`"thing"`), `inarea?` / `free?` / `ruleout` / `missed` (`"at":[x,y]`), `unseen`, `edges`, `wanderspot`; `see?` / `howfar` / `back_ok` as today (no `run`) |
 | engine → bridge | `{"t":"skill_answer","id":i,"value":v}` | `v`: true / false / a whole number / a list (R35.3); `ruleout` / `missed` answer `true` |
-| bridge → engine | `{"t":"skill_start","id":i,"run":n,"skill":s,…}` | `goto` (`"to":[x,y]` or `"place":"door"`), `goto_near` (`to`, `"cm"`), `goto_for` (`to`, `"s"`), `approach` (`"thing"`, `"cm"`), `spin` (`"deg"`), `lookstill` (`"pan"`, `"ms"`), `check` (`"thing"`, `"at"`); any: `"look_for":"ball"`, `"area":{"r_m":2,"at":[x,y]}`; `setxy` now `"to":[x,y]` |
-| engine → bridge | `{"t":"skill_done","id":i,"ended":e,"value":b}` | `ended` one of Tank Logo LLD §29.3's end words (new moves only); `value` for `lookstill` / `check` |
-| engine → bridge | `{"t":"skill_failed","id":i,"reason":r,…}` | new `r`: `no_frame` (the run is not the engine's current one → 7052), `no_place` (→ 7068); the rest as R26.2 (`stale` → 7064 as built) |
+| bridge → engine | `{"t":"skill_start","id":i,"skill":s,…}` | `goto` (`"to":[x,y]` or `"place":"door"`), `goto_near` (`to`, `"cm"`), `goto_for` (`to`, `"s"`), `approach` (`"thing"`, `"cm"`), `spin` (`"deg"`), `lookstill` (`"pan"`, `"ms"`), `check` (`"thing"`, `"at"`); a move also `"look_for":"ball"`; the new skills and `setxy` (`"to":[x,y]`) carry `"run":n` |
+| engine → bridge | `{"t":"skill_done","id":i,"ended":e,"value":b}` | `ended`: one of Tank Logo LLD §29.3's end words (new moves only; an unknown word → `nack BAD_FIELD`); `value` for `lookstill` / `check` |
+| engine → bridge | `{"t":"skill_failed","id":i,"reason":r,…}` | new `r`: `no_frame` (→ 7052), `no_place` (→ 7068); the rest as R26.2 (`stale` → 7064, as built) |
 
-- Every message stays ≤ 190 B (R26.2's frame rule). The engine keeps list answers within it (≤ 8 spots, ≤ 6
-  glimpses; AI engine LLD §29.4); a longer frame is refused by the WS path as today.
-- `run` on asks and starts: an engine that restarted mid-run (no `skill_run` for it) answers `no_frame`, so a
-  spot is never read in a frame the engine does not have.
+- **Sizes:** the binding limit is **inbound** - a frame from the engine must be under 200 B (`LinkCommand.text[200]`;
+  a longer one is copied as len 0 and answered `nack INVALID_COMMAND`, `http_server.cpp` `copyText`). The engine
+  trims its list answers to ≤ 190 B (AI engine LLD §29.4). Outbound frames go through `kWsJsonMax` 384 (a `check`
+  start with two 24-byte things is ~192 B; fine).
 
-### R35.3 Parsing a list answer
-- **`WireList`** (`core/wire_list.h`, pure): `Tok {kind: open|num|close; int32 n}` × 32, `n` used, depth ≤ 3.
-- `ws_codec_keys` reads `value`: a bool, a whole number (as today), or `[` … `]` into a `WireList`. Over 32 tokens,
-  deeper than 3, a non-whole number or a string → `nack BAD_FIELD`, and the ask times out (7052 for a map
-  question) - a bad answer is never half-read.
-- `SkillHub::onAnswer` hands `Answer {kind, n, WireList}` to `LogoController`, which passes it by value to the Logo
-  worker's queue (≈ 260 B, the existing answer slot grows); the worker builds the pool list (Tank Logo LLD §29.4).
+### R35.3 Reading a list answer
+- **`WireList`** (`core/wire_list.h`, pure): `Tok {kind: open|num|close; int32 n}` × **64**, `n` used, depth ≤ 3.
+  The largest answers: 8 spots = 34 tokens, 6 glimpses = 50.
+- `ws_codec_keys` reads `value` on the link task: a bool, a whole number (as today), or `[` … `]` into a `WireList`
+  passed beside the `WsCommand` (not inside it). Over 64 tokens, deeper than 3, a non-whole number or a string →
+  `nack BAD_FIELD`; the question then times out (7052) - a bad answer is never half-read.
+- `SkillHub::onAnswer` checks the id and gives `LogoController::onSkillAnswer` the value or the `WireList`, which hands
+  it to `RunController::answerList` (Tank Logo LLD §29.4) on the same task.
 
 ```mermaid
 classDiagram
-  class WireList { <<core, pure>> +Tok toks[32] +uint8 n +push(kind, n) bool +depthOk() bool }
-  class Answer { +kind: bool|num|list|ack +int32 n +WireList list }
+  class WireList { <<core, pure>> +Tok toks[64] +uint8 n +push(kind, n) bool +depthOk() bool }
   class SkillHub {
-    +ask(id, run, q, arg) Json
-    +start(SkillCall, id, run, now) Json
-    +look(run, thing) Json
     +runStart(run) Json
-    +onAnswer(fd, id, Answer) Answer?
-    +onEnd(fd, id, SkillEnd) SkillEnd?
+    +look(run, thing) Json
+    +area(run, r_m) Json
+    +ask(id, q, arg, run) Json
+    +start(SkillCall, id, run, now) Json
+    +onAnswer(fd, id, value | WireList) Answer?
+    +onEnd(fd, id, SkillEnd, MoveEnd) ...
+    +tick(now) SkillEnd?
+    -m_ask: id, q, deadline_ms
   }
-  class SkillEnd { +done +reason +ended: EndWord +value: bool? }
-  SkillHub ..> Answer
-  SkillHub ..> SkillEnd
-  Answer --> WireList
+  class MoveEnd { +ended: EndWord +value: bool? }
+  SkillHub ..> WireList
+  SkillHub ..> MoveEnd
 ```
 
 ### R35.4 Tests (host, C++)
-- `WireList`: `[[120,40],[-30,200]]` → 11 tokens; `[]` → 2; 33 tokens, depth 4, `1.5`, `"a"` → refused.
+- `WireList`: `[[120,40],[-30,200]]` → 10 tokens; `[]` → 2; 8 spots → 34 and 6 glimpses → 50 accepted;
+  65 tokens, depth 4, `1.5`, `"a"` → refused.
 - The codec: `skill_answer` with a list value; `skill_done` with `ended:"seen"` and with `value:true`; an unknown
-  `ended` word → `BAD_FIELD`.
-- `ws_json_skill`: `skill_start goto` with `to`, `look_for` and `area.at`, each ≤ 190 B at the largest values;
-  `skill_run`, `skill_look` (and the empty thing).
-- `SkillHub`: an answer to the wrong id is dropped; `lookstill` takes and gives back the lease like `find`; STOP
-  during `goto` ends the lease with `skill_end stop`.
+  `ended` word → `BAD_FIELD`; a 199-byte answer is read, a 200-byte one is refused (`INVALID_COMMAND`).
+- `ws_json_skill`: `skill_start goto` with `to`, `run` and `look_for`; `skill_run`, `skill_look` (and the empty
+  thing), `skill_area` (and 0); a `check` start at the largest values fits `kWsJsonMax`.
+- `SkillHub`: a `maybes` answer after 600 ms is taken, after 1000 ms dropped (timeout); a `see?` answer after 400 ms is
+  dropped (300 ms, unchanged); an answer to the wrong id is dropped; `lookstill` takes and gives back the lease like
+  `find`; STOP during `goto` ends the lease with `skill_end stop`.

@@ -4464,3 +4464,15 @@ Two questions the LLD could not settle alone (Tank Logo has no optional inputs, 
    from `MAYBES` / `EDGES`, 6 glimpses); a map question gets 1 s, and no answer ends the program 7052 (a made-up empty
    answer could make FIND give up wrongly).
 Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD R35 (drafts next).
+
+## 275. Spec 11 Part 2 LLD drafts and their builder check (2026-12-07)
+1. Drafts: Tank Logo LLD §29 (the one table of the words, `ENDED`, `LOOKFOR`, lists from the engine), bridge LLD R35
+   (the wire), AI engine LLD §29 (the run's memory `RunBook`, the questions, the five moves).
+2. **Builder check (Opus): 5 critical, 14 important, 9 minor - all taken in.** The main ones: the fixed list buffer
+   held 32 tokens but 6 glimpses need 50 (now 64); the engine's frames must stay under 200 B inbound; the bridge's
+   question window was a fixed 300 ms (now a deadline per question: 1 s for map questions); `AREA` never reached the
+   engine between moves (now `skill_area`, centred on the engine's pose - one frame); everything Logo runs on the
+   link task, not the worker; new skills go before the game words in `SkillKind`; the sonar's stop of a new move
+   comes from the bridge, not the engine; questions must not change the search (`pick` / `commit`); questions run
+   off the engine's loop; `RULEOUT` and a failed `CHECK` must not count a try twice (`CHECK` rules nothing out).
+3. **For the owner:** a person near a new move outside game mode (Tank Logo LLD §29.8, AI engine LLD §29.5).

@@ -4243,103 +4243,126 @@ classDiagram
 **Tests:** a sighting's `pics` counts the last 1 s (and drops older ones); the wire carries it capped at 9; an
 out-of-view estimate keeps it; FACE turns after the sweep on a lone 15 cm sighting and does not on a 2-picture one.
 
-## 29. The engine words (Spec 11 Part 2; design-notes §271, §274; Tank Logo LLD §29, bridge LLD R35 — draft for review)
+## 29. The engine words (Spec 11 Part 2; design-notes §271, §274, §275; Tank Logo LLD §29, bridge LLD R35 — draft for review)
 
 The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3; the wire in bridge LLD R35.2.
 This section is the engine's part: one run frame, the run's memory, the questions and the moves.
 
 ### 29.1 What changes
-- **`RunBook`** (new, `app/run_book.py`): what a search knows across words, for one run - the frame, the `LOOKFOR`
-  thing, looked-at floor, edges reached, maybes with their tries, glimpses, visited floor. Today this lives inside
-  one `RoamSkill` (`SearchGoal._looked`, `_edges_reached`, `Candidates`, `WanderGoal`'s novelty) and is lost when
-  the word ends; glimpses and maybes are only gathered while `World.goal` is set.
-- **`WordQuestions`** (new, `app/word_questions.py`): the map questions, pure over a `World` snapshot and the
-  `RunBook`.
+- **`RunBook`** (new, `app/run_book.py`): what a search knows across words, for one run - the frame, the area, the
+  `LOOKFOR` thing, looked-at floor, edges reached, maybes and glimpses per thing, visited floor. Today this lives
+  inside one `RoamSkill` (`SearchGoal._looked`, `_edges_reached`, `Candidates`, `WanderGoal`'s novelty) and is lost
+  when the word ends; glimpses and maybes are only gathered while `World.goal` is set; the area is set only inside
+  `_drive_word` (`serve.py:543-545`).
+- **`WordQuestions`** (new, `app/word_questions.py`): the map questions, without side effects, over a `World`
+  snapshot and the `RunBook`.
 - **Five moves** as `Skill`s (`domain/drive/moves.py`): `GotoMove` (goto, goto_near, goto_for), `ApproachMove`,
   `SpinMove`, `LookStillMove`, `CheckMove` - each a part of today's `RoamSkill`, taken out, not rewritten.
-- `RoamSkill` stays as it is until the Logo library replaces it (Spec 11 §6); it reads and writes the same
-  `RunBook`, so both share one memory during the change-over. Then it is deleted (Part 3's plan).
+- `RoamSkill` stays until the Logo library replaces it (Spec 11 §6); it reads and writes the same `RunBook`, so both
+  share one memory during the change-over. Then it is deleted (Part 3's plan).
 
 ### 29.2 One run frame
-- `skill_run {run}` → `RunBook.start(run, pose)`: the engine's `PoseFilter` pose at that moment is the origin;
-  the run frame is x right, y ahead of it (Spec 11 §3) - the map frame is x ahead, y left, so
-  `RunFrame.to_map([x, y]) = origin ⊕ (y, -x)` and `to_run` the inverse; both in `domain/drive/places.py` beside
-  `to_map` (one place for frames).
-- Every ask / start carries `run`; a different or unknown run → `skill_failed no_frame` (bridge 7052).
-- `setxy` and `area.at` arrive in the run frame now (bridge LLD R35.2); `skill_call` (`serve.py:90-116`) converts
-  them with `RunFrame` instead of `to_map(pose, fwd, left)`.
+- `skill_run {run}` → `RunBook.start(run)`; the first `PoseFilter` pose after it is the origin (requests before that
+  pose → `no_frame`). The run frame is x right, y ahead of the origin (Spec 11 §3); the map frame is x ahead, y left,
+  so `RunFrame.to_map([x, y]) = origin ⊕ (y, -x)` and `to_run` the inverse; both in `domain/drive/places.py` beside
+  `to_map` (one place for frames). Glimpse bearings are given in the run frame (0 = ahead at the origin, right +).
+- Requests that carry `run` (bridge LLD R35.2) with a different or unknown run → `skill_failed no_frame` (7052).
+- `setxy`'s `to` arrives in the run frame; `skill_call` (`serve.py:90-116`) converts it with `RunFrame` instead of
+  `to_map(pose, fwd, left)`.
+- **The area** (`skill_area`): `RunBook.area = Area(r_m, centre = the pose now)`; `0` clears it. Every question and
+  every move, old words included, builds its cost maps with it (`CostMaps(..., area)`); `_drive_word` no longer sets
+  and clears `world.area` itself.
 - With `--home`, the home's map frame is unchanged; the run frame sits in it where the run started.
 
 ### 29.3 The run's memory: `RunBook`
 | Field | From today's | Filled by |
 |---|---|---|
-| `frame: RunFrame` | - | `skill_run` |
-| `look_for: str \| None` | `World.goal` | `skill_look`, and a move's `look_for` |
+| `frame: RunFrame` | - | `skill_run` + the next pose |
+| `area: Area \| None` | `world.area` inside `_drive_word` | `skill_area` |
+| `look_for: str \| None` | `World.goal` | `skill_look`; an old `find` sets it for its run and puts the old one back after |
 | `looked: LookedFloor` | `SearchGoal._looked` | every still picture, whatever word runs (§29.6) |
 | `edges_reached: set[cell]` | `SearchGoal._edges_reached` | `GotoMove` ending at an edge |
-| `maybes: Candidates` | `RoamSkill`'s `Candidates` (tries, ruled out) | sightings of `look_for`; `MISSED` / `RULEOUT` / `CheckMove` |
-| `glimpses: GlimpseBook` | `RoamSkill._new_glimpse` / `_known` | turning pictures, while `look_for` is set |
-| `visited: VisitLog` | `WanderGoal`'s novelty | the pose, every second |
+| `maybes: dict[kind, Candidates]` | `RoamSkill`'s `Candidates` (tries, ruled out) | sightings of `look_for`; `RULEOUT` / `MISSED` |
+| `glimpses: dict[kind, GlimpseBook]` | `RoamSkill._new_glimpse` / `_known` | turning pictures, while `look_for` is set |
+| `visited: VisitLog` | `WanderGoal`'s novelty | the pose, every second (never by a question) |
 
 - `World.goal` becomes a view of `RunBook.look_for` (one source), so maybes and glimpses are gathered between
   moves too - after `LOOKFOR`, not only inside a word.
+- **`RULEOUT spot` / `MISSED spot` take no thing:** they act on every thing's maybes within 30 cm of the spot.
+  `RULEOUT` also marks a remembered thing there gone (`ThingMemory.mark_gone`, Z9's rule: the third ruling-out of a
+  spot leaves memory as it is); `MISSED` counts a try. **`CheckMove` itself rules nothing out** - it answers; the
+  library calls `RULEOUT`, so a try is counted once.
 - A new `skill_run` clears it all; the home's remembered things (`ThingMemory`, Z8) are not in it and stay.
+- **Saving the home** (`_save_home`): after an old word as today; for the new moves at most every 10 s and at a new
+  `skill_run` (not tens of writes per search).
 
 ### 29.4 The questions (`WordQuestions`)
-Each answer is in the run frame, whole cm, ordered nearest by route (`RoutePlanner.costs` from the pose, one call
-per question), only reachable spots inside the area:
+Each answer is in the run frame, whole cm, only reachable spots inside the area, "nearest" by route: one
+`RoutePlanner.costs` pass from the pose per question, then the candidates sorted by their cost.
 
 | q | From |
 |---|---|
 | `pos` | `RunFrame.to_run(pose)` |
 | `where` | `World.recent_sightings` (0.5 s) of the thing, its spot |
-| `inarea?` | the area's circle (`CostMaps` area) |
+| `inarea?` | the `RunBook` area's circle (TRUE when none) |
 | `remember` | `ThingMemory.of_kind` (this run's and the home's), nearest |
-| `maybes` | `RunBook.maybes.pending()` + `maybes_of(p.maybes(), kind)` + the edge candidate of a thing seen outside (`RoamSkill._inside`), ≤ 8 |
-| `glimpses` | `RunBook.glimpses` not looked at again, ≤ 6, `[[x, y], lo, hi]` |
-| `unseen` | `SearchGoal.destination`'s unlooked-floor pick, over `RunBook.looked` |
-| `edges` | `ExploreGoal._frontier` + `_big_parts`, minus `edges_reached`, ≤ 8 |
+| `maybes` | `RunBook.maybes[kind].pending()` + `maybes_of(p.maybes(), kind)` + the edge candidate of a thing seen outside the area (as `RoamSkill._inside`), sorted, ≤ 8 |
+| `glimpses` | `RunBook.glimpses[kind]` not looked at again, newest first, ≤ 6, `[[x, y], lo, hi]` |
+| `unseen` | the unlooked-floor choice of `SearchGoal`, as a pure `pick(...)` |
+| `edges` | `ExploreGoal._frontier` + `_big_parts` (one spot per part), minus `edges_reached`, sorted, ≤ 8 |
 | `free?` | the body rule on `CostMaps.base()` |
-| `wanderspot` | `WanderGoal._best` with `RunBook.visited` |
-| `ruleout` / `missed` | `Candidates.ruled_out` / a try (Z9's rule: the third ruling-out leaves memory) → `true` |
+| `wanderspot` | `WanderGoal._best` with `RunBook.visited`, as a pure `pick(...)` |
+| `ruleout` / `missed` | §29.3 → `true` |
 
-- `SearchGoal` and `WanderGoal` lose their own state and take the `RunBook`'s; their choice code is reused as is.
+- **No question changes the search:** `SearchGoal.destination` and `WanderGoal.destination` keep a sticky
+  destination and add cells (`goals.py:88, 248`); they are split into a pure `pick(state) -> spot` and a
+  `commit(spot)` that only the moves and `RoamSkill` call.
 - A person word → `unknown_thing` (7053), as `Names.resolve` today.
-- **Size:** answers are trimmed to the 190 B frame (8 spots / 6 glimpses fit at ±1000 cm); `SkillLink` checks the
-  encoded length and drops the farthest items if a frame would be longer.
-- **Time:** one planner pass per question; the plan measures the answer time on a quiet and on a busy laptop
-  against the bridge's 1 s (design-notes §274.3).
+- **Size:** answers are trimmed to 190 B (the bridge reads under 200 B): `SkillLink` encodes, and drops the farthest
+  items until it fits (8 spots at ±1000 cm always fit; 6 glimpses at ±1000 cm and ±180° may lose one).
+- **Off the loop:** a question runs in a worker thread (`asyncio.to_thread`) over the snapshot, so a planner pass
+  never holds up `skill_drive` (the bridge's 300 ms deadman) - a LAUNCHed part may ask while `GOTO` drives.
+- **Time:** the plan measures the answer time and the `skill_drive` gaps on a quiet and on a busy laptop against the
+  bridge's 1 s (design-notes §274.3).
 
 ### 29.5 The moves
-| Skill | Taken from | Ends (`ended`) |
-|---|---|---|
-| `GotoMove(to \| place, near_cm?, for_s?)` | `RoamSkill` "point" mode: `_plan`, `_drive`, `_stuck` / `_recover` | `done`, `blocked`, `outside_area`, `no_route`, `time`; with `look_for`: `seen` (a sighting), `glimpse` (a new one, `_new_glimpse`), `nearer` (a maybe much nearer than the target, `_nearer`) |
-| `ApproachMove(thing, cm)` | `_chase` / `ChaseSkill` | `done` (lens at cm, 28-100), `lost` (leaves a maybe in the `RunBook`, Z9 / Z10) |
-| `SpinMove(deg)` | the look round's spin, `can_spin` | `done`, `no_room` |
-| `LookStillMove(pan, ms)` | the look round's still look | value: the `look_for` thing seen in a still picture |
-| `CheckMove(thing, at)` | `_start_check` / `_checking` / `_end_check` | value: found (2 close pictures, within 0.55 m, ≤ 2 s) - remembered; not found → the spot ruled out |
+| Skill | Taken from | Ends (`ended`) | Camera at the end |
+|---|---|---|---|
+| `GotoMove(to \| place, near_cm?, for_s?)` | `RoamSkill` "point" mode: `_plan`, `_drive`, `_stuck` / `_recover` | `done`, `outside_area`, `no_route` (today's `Result.NO_WAY`), `time`; with `look_for`: `seen` (a sighting), `glimpse` (a new one, `_new_glimpse`), `nearer` (a maybe much nearer than the target, `_nearer`); an unknown place → `skill_failed no_place` | `goto` / `goto_for`: `LOOK AHEAD`; `goto_near`: on the spot |
+| `ApproachMove(thing, cm)` | `_chase` / `ChaseSkill` | `done` (lens at cm, 28-100), `lost` (leaves a maybe in the `RunBook`, Z9 / Z10) | `LOOK AHEAD` |
+| `SpinMove(deg)` | the look round's spin, `can_spin` | `done`, `no_room` | `LOOK AHEAD` |
+| `LookStillMove(pan, ms)` | the look round's still look | value: the `look_for` thing seen in a still picture | stays at pan |
+| `CheckMove(thing, at)` | `_start_check` / `_checking` | value: found (2 close pictures, within 0.55 m, ≤ 2 s) - remembered | stays on the spot |
 
-- `GOTO.NEAR` ends `done` when the lens is `cm` from the spot, the camera turned on it (`_start_check`'s aim).
-- **A person (Spec 10 S4):** `GotoMove` ends `blocked` rather than stop within 30 cm of a seen person; the
-  bridge's keep-out (R34) stays under it only in game mode, so this is the engine's own rule elsewhere.
+- The sonar's stop is the bridge's (the lease's drive ends `kBlocked`); the engine sees `skill_end` and stops.
+- **A person (owner to decide, design-notes §275):** `GotoMove` and `ApproachMove` stop before coming within 30 cm
+  of a person seen by `PersonWatch` (fed in every mode, `world.py:245-256`) and end `person`. A false sighting only
+  stops the tank, so no seeing test is needed for this. The bridge's keep-out (R34) stays under it in game mode.
 - **The camera** belongs to the move (Spec 11 §4.1): along the route for `GotoMove`, on the spot for `goto_near` /
-  `CheckMove`, back to `LOOK AHEAD` (the driving tilt, `calibration.yaml`) at the end.
-- Old ends unchanged: `stale` → bridge 7064 (`wire_reason`; its comment that says 7052 is corrected), `unknown_thing`.
+  `CheckMove`; `LOOK AHEAD` is the driving tilt in `calibration.yaml`, which must equal `words.yaml`'s `AHEAD` preset.
+- Old ends unchanged: `stale` → bridge 7064 (`wire_reason`; its comment that says 7052 is corrected),
+  `unknown_thing`.
+- **Replay:** `word_log` / `call_of` record `skill_run` / `skill_look` / `skill_area`, every question and its answer,
+  and the new moves' fields, so `cq-drive --replay` re-runs a Logo search (Spec 11 §6).
 
 ```mermaid
 classDiagram
   class RunBook {
-    +start(run, pose)
+    +start(run)
     +frame: RunFrame
+    +area: Area?
     +look_for: str?
     +looked: LookedFloor
     +edges_reached
-    +maybes: Candidates
-    +glimpses: GlimpseBook
+    +maybes: dict~kind, Candidates~
+    +glimpses: dict~kind, GlimpseBook~
     +visited: VisitLog
+    +ruleout(spot) / missed(spot)
   }
   class RunFrame { +to_map(spot) Point +to_run(pose) spot }
-  class WordQuestions { +answer(q, arg, world, book) Answer }
+  class WordQuestions { +answer(q, arg, snapshot, book) value }
+  class SearchGoal { +pick(state) spot +commit(spot) }
+  class WanderGoal { +pick(state) spot +commit(spot) }
   class Skill { <<interface>> +tick(SkillInput) Step }
   class GotoMove
   class ApproachMove
@@ -4347,10 +4370,12 @@ classDiagram
   class LookStillMove
   class CheckMove
   class RoamSkill { <<until Part 3>> }
-  class ServeApp { -_on_run() -_on_look() -_on_ask() -_on_start() }
+  class ServeApp { -_on_run() -_on_look() -_on_area() -_on_ask() -_on_start() }
   ServeApp --> RunBook
   ServeApp ..> WordQuestions
   WordQuestions ..> RunBook
+  WordQuestions ..> SearchGoal
+  WordQuestions ..> WanderGoal
   Skill <|.. GotoMove
   Skill <|.. ApproachMove
   Skill <|.. SpinMove
@@ -4358,7 +4383,6 @@ classDiagram
   Skill <|.. CheckMove
   Skill <|.. RoamSkill
   GotoMove ..> RunBook
-  CheckMove ..> RunBook
   RoamSkill ..> RunBook
   RunBook --> RunFrame
 ```
@@ -4370,10 +4394,12 @@ sequenceDiagram
   participant K as RunBook
   participant G as GotoMove
   B->>S: skill_run {run:7}
-  S->>K: start(7, pose)
+  S->>K: start(7); origin = next pose
+  B->>S: skill_area {run:7, r_m:2}
+  S->>K: area = 2 m round the pose
   B->>S: skill_look {run:7, thing:"ball"}
   S->>K: look_for = ball (World.goal)
-  B->>S: skill_start {goto_near, to:[120,40], cm:50, look_for:"ball"}
+  B->>S: skill_start {goto_near, run:7, to:[120,40], cm:50, look_for:"ball"}
   S->>G: SkillRunner.run (LeaseDriver)
   G-->>B: skill_drive ...
   Note over G: a sighting of the ball
@@ -4383,18 +4409,25 @@ sequenceDiagram
 
 ### 29.6 Looked-at floor from every still picture
 Today `SearchGoal.look` marks floor only inside `find`. The `RunBook` marks it from every still picture while a run
-is live (in `World`'s picture step, the same rule as `SearchGoal.look`), so `UNSEEN` and `EDGES` know what any
-word - a child's `LOOK`, a `LOOKSTILL`, a `GOTO` - has seen.
+is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with the camera's pan from telemetry
+(`World.camera_pan_left_deg`, not a skill's `_look_pan`), so `UNSEEN` and `EDGES` know what any word - a child's
+`LOOK`, a `LOOKSTILL`, a `GOTO` - has seen.
 
 ### 29.7 Tests (to write first)
-- `RunFrame`: origin at a pose turned 90°: `to_map([0, 100])` is 1 m ahead of it; `to_run(to_map(s)) == s`.
-- `RunBook`: `skill_run` clears looked floor, maybes, glimpses; `ThingMemory` stays; `World.goal` follows `look_for`.
+- `RunFrame`: origin at a pose turned 90°: `to_map([0, 100])` is 1 m ahead of it; `to_run(to_map(s)) == s`; a
+  request before the first pose → `no_frame`.
+- `RunBook`: `skill_run` clears looked floor, maybes, glimpses, area; `ThingMemory` stays; `World.goal` follows
+  `look_for`; an old `find` puts the old `look_for` back; `RULEOUT` then a `CheckMove` that found nothing counts one
+  try; the third `RULEOUT` of a spot leaves memory.
 - `WordQuestions` on a fixed map: `unseen` / `edges` nearest by route, not by straight line (a wall between); only
-  inside the area; `maybes` ≤ 8 and the frame ≤ 190 B at ±1000 cm; a person word → `unknown_thing`; `free?` false
-  on a low mark.
+  inside the area set by `skill_area` between moves; `maybes` of a thing other than `look_for`; ≤ 8 spots and the
+  frame ≤ 190 B at ±1000 cm, glimpses trimmed to fit; a person word → `unknown_thing`; `free?` false on a low mark;
+  asking `unseen` / `wanderspot` twice gives the same spot (no side effects).
 - Moves on the replay fixtures (Plans Z6-Z10): `GotoMove` ends `seen` when the ball appears mid-route; `nearer`
-  for a much nearer maybe; `no_route` boxed in; `time` for `goto_for`; `SpinMove` `no_room` beside a wall;
-  `CheckMove` found on 2 close pictures and rules out otherwise; `ApproachMove` `lost` leaves a maybe.
+  for a much nearer maybe; `no_route` boxed in; `time` for `goto_for`; `person` with a person 40 cm ahead (§275);
+  `SpinMove` `no_room` beside a wall; `CheckMove` found on 2 close pictures; `ApproachMove` `lost` leaves a maybe.
+- A question during a move: `skill_drive` gaps stay under 300 ms while 10 `edges` questions run.
+- The driving tilt in `calibration.yaml` equals the `AHEAD` preset in `logo/spec/words.yaml`.
 - `RoamSkill` unchanged on its own tests while it reads the `RunBook` (the replay of today's floor runs gives the same
-  results).
-- `ServeApp`: an ask with an old `run` → `no_frame`; `skill_look ""` clears.
+  results); old `setxy` with `skill_run` lands where it did.
+- `ServeApp`: an ask with an old `run` → `no_frame`; `skill_look ""` clears; the replay log holds the new messages.

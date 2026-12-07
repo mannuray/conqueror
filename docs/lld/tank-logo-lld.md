@@ -1977,15 +1977,17 @@ sequenceDiagram
   (7005); `FOREACH` takes `[ ]` steps only (7023).
 - A tail call resets the iterator stack; an effect's inputs are roots only until the host takes them.
 
-## 29. Revision N11 — the engine words (Spec 11 Part 2 §4; design-notes §271, §274; AI engine LLD §29, bridge LLD R35 — draft for review)
+## 29. Revision N11 — the engine words (Spec 11 Part 2 §4; design-notes §271, §274, §275; AI engine LLD §29, bridge LLD R35 — draft for review)
 
 ### 29.1 What changes
 - The words of Spec 11 §4 join `logo/spec/words.yaml` (level 3, `needs: [ai]`; the moving ones also `encoders`).
 - Two of them come from the owner's choices of 2026-12-07 (design-notes §274): **`LOOKFOR`**, a setting like `AREA`,
   and **`ENDED`**, how the last move ended.
-- **This section's table is the one list of the words** - how each one travels (a question or a lease), what it gives,
-  whether it moves. Bridge LLD R35 and AI engine LLD §29 point here and do not repeat it.
-- Lists come back from the engine (spots, lists of spots, glimpses): built in the list pool (§28) on the Logo worker.
+- **This section's table is the one list of the words** - how each one travels (a question or a lease), what it
+  gives, whether it moves, how it ends. Bridge LLD R35 and AI engine LLD §29 point here and do not repeat it.
+- Lists come back from the engine (spots, lists of spots, glimpses) and are built in the list pool (§28).
+- **Everything here runs on the link task**, as the VM, `RunController` and `LogoController` do today
+  (`logo_controller.h`: "link task only"); the Logo worker only allocates the pool at boot and runs HTTP jobs.
 
 ### 29.2 The words
 A **spot** is `[x y]` in cm in the run frame (Spec 11 §3: x right, y ahead of where the program started). The run
@@ -1998,80 +2000,97 @@ frame belongs to the engine (§29.5).
 | `INAREA?` | reporter | spot | question | TRUE inside `AREA` (TRUE when no area) | no |
 | `REMEMBER` | reporter | thing | question | the remembered spot, else `[]` | no |
 | `MAYBES` | reporter | thing | question | up to 8 spots, nearest by route first | no |
-| `GLIMPSES` | reporter | thing | question | up to 6 `[[x y] lo hi]` (bearings in degrees, right +) | no |
+| `GLIMPSES` | reporter | thing | question | up to 6 `[[x y] lo hi]` - bearings in degrees in the run frame (0 = ahead at the start, right +, as `HEADING`) | no |
 | `UNSEEN` | reporter | - | question | the nearest reachable floor not looked at, else `[]` | no |
-| `EDGES` | reporter | - | question | up to 8 spots on the edges of unseen floor, nearest first | no |
+| `EDGES` | reporter | - | question | up to 8 spots on the edges of unseen floor, nearest by route first | no |
 | `FREE?` | reporter | spot | question | TRUE when the tank can stand there | no |
 | `WANDERSPOT` | reporter | - | question | a free spot in the area, away from recent floor, else `[]` | no |
 | `ENDED` | reporter | - | none (the runner) | how the last move ended (§29.3) | no |
-| `LOOKFOR` | command (setting) | thing or `"` | the runner + a note to the engine | sets / clears the thing moves watch for | yes (like `AREA`, main only) |
-| `GOTO` | command | spot or place name | lease | goes by a safe route; end in `ENDED` | yes |
-| `GOTO.NEAR` | command | spot, cm 20-150 | lease | as GOTO, until the lens is cm from the spot, the camera on it | yes |
+| `LOOKFOR` | command (setting) | thing or `"` | `skill_look` | sets / clears the thing moves watch for | yes (main only, like `AREA`) |
+| `GOTO` | command | spot or place name | lease | goes by a safe route; the camera ends at `LOOK AHEAD` | yes |
+| `GOTO.NEAR` | command | spot, cm 20-150 | lease | as GOTO, until the lens is cm from the spot; the camera ends on the spot | yes |
 | `GOTO.FOR` | command | spot, seconds 1-600 | lease | as GOTO, ending `"time` after the seconds | yes |
 | `APPROACH` | command | thing, cm 28-100 | lease | the chase up to cm from a thing it sees; ends `"done` / `"lost` | yes |
 | `SPIN` | command | degrees -360..360 | lease | turns on the spot where the map allows; ends `"done` / `"no_room` | yes |
-| `LOOKSTILL` | reporter | pan -90..90, seconds 0.2-5 | lease (camera) | camera to pan, waits for still pictures; TRUE when the `LOOKFOR` thing was seen | yes |
-| `CHECK` | reporter | thing, spot | lease (camera) | looks at the spot from here (Z9: within 0.55 m, ≤ 2 s, 2 close pictures); TRUE = found and remembered | yes |
-| `RULEOUT` | command | spot | question (no answer used) | marks a remembered thing there gone | yes (Spec 11 §4.1) |
-| `MISSED` | command | spot | question (no answer used) | counts a try at the maybe there | yes (Spec 11 §4.1) |
-| `LOOK AHEAD` | preset | - | as `LOOK` today | camera ahead at the driving tilt | as `LOOK` |
+| `LOOKSTILL` | reporter | pan -90..90, seconds 0.2-5 | lease (camera) | camera to pan, waits for still pictures; TRUE when the `LOOKFOR` thing was seen; the camera stays at pan | yes |
+| `CHECK` | reporter | thing, spot | lease (camera) | looks at the spot from here (Z9: within 0.55 m, ≤ 2 s, 2 close pictures); TRUE = found and remembered; the camera stays on the spot | yes |
+| `RULEOUT` | command | spot | question (acknowledged) | looked at from near and empty: maybes there are ruled out, a remembered thing there marked gone (Z9's third-time rule) | yes (Spec 11 §4.1) |
+| `MISSED` | command | spot | question (acknowledged) | could not get near: counts a try at the maybes there | yes (Spec 11 §4.1) |
+| `LOOK AHEAD` | preset | - | as `LOOK` today | camera ahead, tilt 15° down (the driving tilt) | as `LOOK` |
 
 - **Inputs:**
-  - **spot** - a list of exactly two numbers, each -1000..1000 (as `SETXY`); anything else ends **7067 "{word}
-    needs a spot - two numbers like [30 50]."** (checked at run time; a literal is checked by the checker).
+  - **spot** - a list of exactly two numbers, each -1000..1000, rounded to whole cm (as `SETXY`); anything else
+    ends **7067 "{word} needs a spot - two numbers like [30 50]."** (a literal is checked by the checker).
   - **place name** (GOTO only) - a word; the engine looks it up in the map's names (Z2b-2). An unknown name ends
     **7068 "I don't know a place called {thing}."** (from the engine's `no_place`).
-  - **thing** - as §24 (7053 for an unknown word or a person word, Spec 10 S4: `WHERE`, `MAYBES`, `GLIMPSES`,
-    `REMEMBER`, `APPROACH`, `CHECK`, `LOOKFOR`).
+  - **thing** - as §24 (7053 for an unknown word, and for a person word, Spec 10 S4, in `WHERE`, `MAYBES`,
+    `GLIMPSES`, `REMEMBER`, `APPROACH`, `CHECK`, `LOOKFOR`) - at check time and at run time.
 - `LOOKFOR "` (an empty word: the reader's quoted-word rule already gives one) clears the setting.
 - `LOOKSTILL` and `CHECK` are reporters that move: like `FIND?` (Spec 11 §5) the simulator, LAUNCH and `IF` treat
-  them as moves.
-- `RULEOUT` / `MISSED` are commands: the engine's answer is an acknowledgement, never pushed (no 7004).
+  them as moves. `RULEOUT` / `MISSED` are commands: the engine's `true` is an acknowledgement, never pushed (no 7004).
+- `LOOK AHEAD`'s 15° is fixed in `words.yaml` like the other presets; the engine's driving tilt
+  (`calibration.yaml`) must equal it - one engine test reads both (AI engine LLD §29.7).
+- **New reserved names** (`POS WHERE INAREA? REMEMBER MAYBES GLIMPSES UNSEEN EDGES FREE? WANDERSPOT ENDED LOOKFOR GOTO
+  GOTO.NEAR GOTO.FOR APPROACH SPIN LOOKSTILL CHECK RULEOUT MISSED AHEAD`): a saved program that defines one of them
+  stops checking (7xxx "reserved"). The plan lists the tank's saved programs before flashing and tells the owner of
+  any clash; the lessons are covered by the conformance tests.
 
 ### 29.3 How a move ends (`ENDED`, owner option A)
-- The runner keeps **`m_ended`**, one of a fixed set of words generated from `words.yaml` (`end_words:`), so no word
-  from the engine has to be interned: `done seen glimpse nearer blocked outside_area no_route time no_room lost`.
-  It starts as `"` (the empty word) at each run.
+- The runner keeps **`m_ended`**, one of a fixed set of words generated from `words.yaml` (`end_words:`):
+  `done seen glimpse nearer blocked person outside_area no_route time no_room lost`. It starts as `"` (the empty
+  word) at each run.
+  - **A word value for them:** `Value{kWord, n}` with `n >= kEndWordBase` (0x30000000) names generated end word
+    `n - kEndWordBase`; `WordView` reads both kinds, so `=`, `SAY`, `WORD?`, `EMPTY?` treat them like any word.
 - **The new moves** (`GOTO`, `GOTO.NEAR`, `GOTO.FOR`, `APPROACH`, `SPIN`) never end the program for not getting
-  there: their `skill_done` carries `ended`, the runner stores it and goes on.
-- **`blocked` is one rule (§22, `BLOCKED?`):** a new move stopped by the sonar sets `m_ended` to `"blocked` *and*
-  `m_blocked`, so `BLOCKED?` keeps one meaning for every move; it never gives 7024.
+  there. `RunController` marks a new move (`m_new_move`, set at its start, as `m_game_word` is for the games) and:
+  - the engine's `skill_done {ended}` → `m_ended`, go on;
+  - **the sonar's stop** arrives from the bridge's own primitive (`skillPrimitiveEnded` → `kBlocked`), not from the
+    engine: with `m_new_move` it sets `m_ended` `"blocked` and `m_blocked` (so `BLOCKED?` keeps one meaning for every
+    move) and goes on - no 7024;
+  - a stop for a person (§29.8) → `"person`; `BLOCKED?` stays the sonar's.
 - **The old words keep their old ends** (lessons and saved programs): `FIND` 7050 / 7051 / 7054 / 7055,
   `SETXY` 7054 / 7055, `blocked` 7024 unless `BLOCKED?` is used - as §24.2. They do not touch `m_ended`.
 - **Program ends, for every word, as today:** STOP 7040, the page 7046, the owner 7045, the Uno's faults (stall
   7044, link loss 7034, battery), the lease's deadman or the helper gone 7052, the engine's `stale` 7064, caught
   (game mode, R34), learning 7056, the time limit.
-- **Asking times:** `SEE?` / `HOWFAR` keep 300 ms and FALSE / -1 (§24.2, unchanged). The new questions wait up to
-  **`kMapAskMs` 1000 ms**; no answer ends **7052** (a made-up empty list could make FIND give up). The 1 s is
-  measured under load in the plan (design-notes §274.3).
+- **`LOOKSTILL` / `CHECK`'s answer:** `skill_done {value}` → `onSkillEnd` pushes a `kBool` through `kResume`, as
+  `kAsk` does; a `skill_done` without `value` for them is FALSE.
+- **Asking times:** `SEE?` / `HOWFAR` keep 300 ms and FALSE / -1 (§24.2, unchanged). The new questions, `RULEOUT` and
+  `MISSED` wait up to **`kMapAskMs` 1000 ms**; no answer ends **7052** (a made-up empty list could make FIND give
+  up). The bridge's `SkillHub` keeps the deadline per question (bridge LLD R35.1). The 1 s is measured under load
+  in the plan (design-notes §274.3).
 
 ### 29.4 Lists from the engine
-- The bridge's WS task parses an answer's list into a fixed **`WireList`** (bridge LLD R35.3): up to 32 tokens
-  (open, number, close), depth ≤ 3. It never touches the pool (the pool belongs to the Logo worker).
-- `RunController::answerList(const WireList&)` runs on the Logo worker when it resumes the VM and builds the pool
-  list from the tokens (FPUT from the back), then `kResume` pushes it. A pool that is full after a collection ends
-  7035 as any list.
+- The link task reads the raw frame (it already parses every WS text itself; the httpd task only copies it, < 200 B).
+  A list `value` is read into a fixed **`WireList`** (bridge LLD R35.3) on the link task's stack, outside `WsCommand`.
+- `LogoController::onSkillAnswer` → `RunController::answerList(const WireList&)` builds the pool list from the tokens
+  (FPUT from the back), then `kResume` pushes it. A pool full after a collection ends 7035 as any list.
 - Numbers are whole cm / degrees; the engine rounds.
 
-### 29.5 The run frame
-- When a program that uses an engine word starts, `LogoController` sends **`skill_run {run}`** (bridge LLD R35.2);
-  the engine takes its pose at that moment as the run's origin (AI engine LLD §29.2). A run with no engine word
-  sends nothing.
-- `SETXY x y` sends its run-frame spot (`to: [x, y]`); it no longer turns it into `{fwd_cm, left_cm}` with the
-  bridge's odometry (§24.2).
-- `AREA` sends `area: {r_m, at: [x, y]}`, `at` being the bridge's odometry spot where `AREA` ran. That is the same
-  frame as the engine's (both start at the run's start, both turn by the gyro), a few cm apart at most.
-  `logo/relative.h` is then unused and removed.
-- `POS` is the engine's spot; `HEADING` stays the bridge's (same gyro).
+### 29.5 The run frame and the area
+- **`skill_run {run}` at every run's start** while a skill server is connected (cheap; no guessing which programs
+  use the engine). The engine takes its first pose from then on as the run's origin (AI engine LLD §29.2).
+- **Only requests that carry a spot or need the area check the run** (`run` in them): the new words, `SETXY`, `AREA`.
+  `FIND` / `WANDER` / `EXPLORE` / `SEE?` / `HOWFAR` / the game words / `back_ok` work as today without one. An engine
+  that connected or restarted mid-run has no frame: those requests end 7052 (`no_frame`); the bridge never re-sends
+  `skill_run`.
+- `SETXY x y` sends its run-frame spot (`to: [x, y]`); no `relative()` turn.
+- **`AREA m` sends `skill_area {run, r_m}`** when it runs: the engine keeps the area in the run's memory, centred on
+  its own pose at that moment (one frame, the engine's - not the bridge's odometry), and every question and move
+  uses it, old words included. `skill_start` no longer carries `area`. `AREA 0` sends `r_m: 0` (none).
+- `logo/relative.h` is removed with its `FwdLeft` (`ws_json_skill.h`) and the tests of it in `test_logo_odometry`.
+  The odometry stays (`HEADING`, the path on `/logo`).
+- `POS` is the engine's spot; `HEADING` stays the bridge's (the same gyro; a few degrees apart at most).
 
 ### 29.6 Compiling and running
-- Questions are `EffectKind::kAsk` (§24.2) with a new `AskQ` per word and an argument (`thing`, `spot`, or none);
-  `RunController` keeps a per-question deadline (`kAskMs` or `kMapAskMs`) and a result kind (bool / number / list /
-  none).
-- Moves are `EffectKind::kSkill` with new `SkillKind`s `goto`, `goto_near`, `goto_for`, `approach`, `spin`,
-  `lookstill`, `check`; the call carries the `LOOKFOR` thing (`look_for`) and the area.
-- `LOOKFOR` is `EffectKind::kSetting` like `AREA`: the runner keeps `m_look_for` and sends **`skill_look {run, thing}`**
-  at once, so the engine gathers glimpses and maybes of it between moves too (AI engine LLD §29.3).
+- Questions are `EffectKind::kAsk` with a new `AskQ` per word and an argument (thing, spot, or none);
+  `RunController` keeps the result kind (bool / number / list / ack) and the deadline (`kAskMs` / `kMapAskMs`).
+- Moves are `EffectKind::kSkill` with new `SkillKind`s **inserted before `kFace`** (`goto`, `goto_near`, `goto_for`,
+  `approach`, `spin`, `lookstill`, `check`), and the three places that test `>= kFace` for "a game word"
+  (`ws_json_skill.cpp`, `effects_ai.cpp`, `run_controller.cpp`) use one `isGameWord(kind)`. A move carries the
+  `LOOKFOR` thing (`look_for`).
+- `LOOKFOR` and `AREA` are settings: the runner keeps `m_look_for` / `m_area_m` and sends `skill_look` / `skill_area`
+  at once, so the engine gathers glimpses and maybes between moves too, inside the area.
 - `mainOnly` gains the new moves, `LOOKFOR`, `RULEOUT`, `MISSED`; the generator's `_moves` marks them (`group: move`).
 - **Simulator (preview):** `GOTO` / `GOTO.NEAR` / `GOTO.FOR` draw a dashed line to a literal spot (a place name or a
   computed spot: the rest of the path is dashed from where it was); `APPROACH` / `SPIN` / `CHECK` / `LOOKSTILL` end
@@ -2082,20 +2101,23 @@ classDiagram
   class RunController {
     +onAskAnswer(value) RunOut
     +answerList(WireList) RunOut
-    +onSkillEnd(SkillEnd) RunOut
+    +onSkillEnd(SkillEnd, MoveEnd) RunOut
     -m_ended: EndWord
+    -m_new_move: bool
     -m_look_for: word
     -m_area_m
     -m_ask_deadline
   }
-  class AskQ { <<enum>> see howfar back_ok pos where inarea remember maybes glimpses unseen edges free wanderspot ruleout missed }
-  class SkillKind { <<enum>> find wander explore setxy face escape follow goto goto_near goto_for approach spin lookstill check }
-  class EndWord { <<generated enum>> none done seen glimpse nearer blocked outside_area no_route time no_room lost }
-  class SkillEnd { +done: bool +reason +ended: EndWord +value: bool? }
-  class WireList { <<fixed, bridge R35.3>> +tokens[32] +n }
+  class AskQ { <<enum>> see howfar pos where inarea remember maybes glimpses unseen edges free wanderspot ruleout missed }
+  class SkillKind { <<enum>> find wander explore setxy goto goto_near goto_for approach spin lookstill check | face escape follow }
+  class EndWord { <<generated enum>> none done seen glimpse nearer blocked person outside_area no_route time no_room lost }
+  class MoveEnd { +ended: EndWord +value: bool? }
+  class SkillEnd { <<enum, as today>> }
+  class WireList { <<fixed, bridge R35.3>> +toks[64] +n }
   RunController --> EndWord
   RunController ..> AskQ
   RunController ..> SkillKind
+  RunController ..> MoveEnd
   RunController ..> SkillEnd
   RunController ..> WireList
   RunController --> ListPool : §28
@@ -2104,38 +2126,50 @@ classDiagram
 ```mermaid
 sequenceDiagram
   participant P as program
-  participant R as RunController (worker)
+  participant R as RunController (link task)
   participant B as LogoController / SkillHub
   participant E as engine
+  Note over B,E: skill_run {run} at the run's start
+  P->>R: AREA 2
+  B->>E: skill_area {run, r_m:2}
   P->>R: LOOKFOR "ball
-  R->>B: setting
   B->>E: skill_look {run, thing:"ball"}
   P->>R: MAYBES "ball
   R->>B: kAsk maybes (1 s)
-  B->>E: skill_ask {q:"maybes", thing}
+  B->>E: skill_ask {q:"maybes", run, thing}
   E-->>B: skill_answer {value:[[120,40],[-30,200]]}
   B-->>R: WireList
   R->>R: build pool list, resume
   P->>R: GOTO.NEAR [120 40] 50
   R->>B: kSkill goto_near (lease)
-  B->>E: skill_start {skill:"goto_near", to:[120,40], cm:50, look_for:"ball"}
+  B->>E: skill_start {skill:"goto_near", run, to:[120,40], cm:50, look_for:"ball"}
   E-->>B: skill_drive ... skill_done {ended:"seen"}
-  B-->>R: SkillEnd(ended seen)
+  B-->>R: MoveEnd(seen)
   P->>R: IF ENDED = "seen [APPROACH "ball 30]
 ```
 
 ### 29.7 Tests (to write first)
 - **Reading / checking** (`logo/spec/tests/`): each word parses with its inputs; `GOTO [1 2 3]` and `GOTO 5` → 7067
   for a literal; `LOOKFOR "person` → 7053; `LOOKFOR "` fine; `GOTO` / `LOOKFOR` / `MISSED` inside `LAUNCH` → 7057;
-  `POS` inside `LAUNCH` fine; `SAY CHECK "ball [10 10]` fine, `CHECK "ball [10 10]` alone → 7004.
-- **Running** (`running.yaml`, the fake world gains list answers and `ended`):
-  - `GOTO [100 0]  SAY ENDED` with `ended: blocked` → says blocked, no 7024, `BLOCKED?` TRUE;
-  - `SETXY 100 0` with `blocked` → 7024 (unchanged); `FIND "ball` not found → 7050 (unchanged);
+  `POS` inside `LAUNCH` fine; `SAY CHECK "ball [10 10]` fine, `CHECK "ball [10 10]` alone → 7004; `TO CHECK` →
+  reserved.
+- **Running** (`running.yaml`, the fake world gains list answers, `ended` and the bridge-side sonar stop):
+  - `GOTO [100 0]  SAY ENDED` with the sonar's stop → says blocked, no 7024, `BLOCKED?` TRUE;
+  - `GOTO [100 0]  SAY ENDED` with `ended: no_route` → says no_route; `ENDED = "no_route` TRUE;
+  - `SETXY 100 0` with the sonar's stop → 7024 (unchanged); `FIND "ball` not found → 7050 (unchanged);
   - `SAY ENDED` before any move → the empty word;
-  - `SAY FIRST MAYBES "ball` with `[[120 40] [-30 200]]` → `120 40`; with no answer in 1 s → 7052;
-  - `IF SEE? "ball [BEEP]` with no answer in 300 ms → no beep (unchanged);
+  - `SAY FIRST MAYBES "ball` with `[[120 40] [-30 200]]` → `120 40`; an answer after 600 ms is still taken; no
+    answer in 1 s → 7052; `IF SEE? "ball [BEEP]` with no answer in 300 ms → no beep (unchanged);
+  - `IF LOOKSTILL 45 1 [BEEP]` with `value: true` → beep; without `value` → no beep;
   - `LOOKFOR "ball  GOTO [0 100]` sends `look_for: ball`; after `LOOKFOR "` it is absent;
-  - `SETXY 30 50` sends `to: [30, 50]` (run frame), whatever the odometry;
+  - `SETXY 30 50` sends `to: [30, 50]` whatever the odometry; `AREA 2` sends `skill_area r_m 2`; every run starts
+    with `skill_run`; `FIND "ball` with no frame still runs;
   - STOP during `GOTO` → 7040 and the lease ends.
-- **Pool:** an answer list built while the pool is nearly full collects first; a full pool → 7035.
+- **Pool:** an 8-spot answer built while the pool is nearly full collects first; a full pool → 7035.
+- **SkillKind:** `GOTO` is not a game word (no game-mode checks, no 7062).
 - **Generated files** regenerated with `logogen write`, never edited.
+
+### 29.8 A person near a move (owner to decide, design-notes §275)
+Outside game mode, today's FIND has no person rule. Proposed: every new move that drives (`GOTO`, `GOTO.NEAR`, `GOTO.FOR`,
+`APPROACH`; `SPIN` turns on the spot) stops before coming within 30 cm of a seen person and ends `"person` (AI engine LLD §29.5).
+A false sighting only makes the tank stop, so the person watch needs no seeing test for this.

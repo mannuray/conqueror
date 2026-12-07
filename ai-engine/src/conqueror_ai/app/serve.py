@@ -17,6 +17,8 @@ import argparse
 import asyncio
 import contextlib
 import datetime
+import json
+import math
 import random
 import time
 from collections.abc import Awaitable, Callable
@@ -29,6 +31,7 @@ from conqueror_ai.adapters.feed_server import FeedServer
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.adapters.lease_driver import LeaseDriver, wire_reason
 from conqueror_ai.adapters.skill_link import (
+    AnswerValue,
     Area,
     Ask,
     End,
@@ -63,6 +66,7 @@ from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.goal import kind_of
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.moves import GotoMove, LookStillMove, SpinMove
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.search_book import SearchBook
@@ -71,7 +75,7 @@ from conqueror_ai.domain.home import Home
 from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.objects import Detector
-from conqueror_ai.domain.places import Places
+from conqueror_ai.domain.places import Places, name_check
 from conqueror_ai.domain.types import Pose
 from conqueror_ai.domain.vocabulary import Vocabulary
 
@@ -82,7 +86,10 @@ if TYPE_CHECKING:
 MakeDetector = Callable[[Path, Vocabulary], tuple[Detector, frozenset[str]]]
 PAGE_PORT = 8770  # the /ai pages' AI feed (AI engine LLD §22.1)
 RECONNECT_S = 2.0  # the skill link is tried again this often after it was lost
-SKILLS = ("find", "wander", "explore", "setxy", *GAME_SKILLS)
+MOVES = ("goto", "goto_near", "goto_for", "spin", "lookstill")  # the engine words' moves (LLD §29.5)
+SKILLS = ("find", "wander", "explore", "setxy", *GAME_SKILLS, *MOVES)
+GOTOS = ("goto", "goto_near", "goto_for")
+HOME_SAVE_S = 10.0  # after a move the home is saved at most this often (a Logo search is many moves)
 NEEDS_DEPTH = ("find", "explore")  # without depth find would end at once, explore has nowhere to go
 
 
@@ -98,12 +105,21 @@ class SkillCall:
     centre: tuple[float, float] | None  # its centre (None: round the word's first pose)
     back_m: float | None = None  # escape: how far
     stop_m: float | None = None  # follow: the follow distance (None: the default)
+    near_m: float | None = None  # goto_near: the lens this near the spot
+    deg: float | None = None  # spin: right +
+    pan: float | None = None  # lookstill: cam_set's pan, right +
+    ms: int | None = None  # lookstill: still pictures this long
+    look_for: str | None = None  # a move: the LOOKFOR thing it watches for (the resolved word)
 
 
-def skill_call(ev: Start, book: RunBook, names: Names) -> SkillCall | str:
+PlaceSpot = Callable[[str], tuple[float, float] | None]  # a name on the map -> its GO THERE spot
+
+
+def skill_call(ev: Start, book: RunBook, names: Names, places: PlaceSpot | None = None) -> SkillCall | str:
     """The call for a `skill_start`, or the `skill_failed` reason it gets at once (no frame sent): a thing
     the engine doesn't know (a person never resolves) is `unknown_thing`; a word it can't start `stale`; a
-    spot in a run whose origin the engine doesn't have `no_frame` (LLD §29.2)."""
+    spot in a run whose origin the engine doesn't have `no_frame` (LLD §29.2); a GOTO to a name the map
+    doesn't have `no_place` (Tank Logo LLD §29.2, 7068)."""
     if ev.skill not in SKILLS:
         return "stale"
     if ev.skill in GAME_SKILLS and (no := game_refusal(ev.skill, ev.thing, ev.cm, ev.seconds)) is not None:
@@ -113,17 +129,44 @@ def skill_call(ev: Start, book: RunBook, names: Names) -> SkillCall | str:
         word = names.resolve(ev.thing or "")
         if word is None:
             return "unknown_thing"
+    look_for = None
+    if ev.skill in MOVES and ev.look_for:
+        look_for = names.resolve(ev.look_for)
+        if look_for is None:
+            return "unknown_thing"
     point = None
-    if ev.skill == "setxy":
+    if ev.skill in GOTOS and ev.to is None:  # a name on the map instead of a spot
+        if ev.place is None:
+            return "stale"
+        point = None if places is None else places(ev.place)
+        if point is None:
+            return "no_place"
+    elif ev.skill in ("setxy", *GOTOS):
         if ev.to is None:
             return "stale"  # no place given
         if book.frame is None or not book.ready(ev.run):
             return "no_frame"
         point = book.frame.to_map(ev.to)
     area_m, centre = (None, None) if book.area is None else (book.area[2], book.area[:2])
-    back_m = None if ev.cm is None else ev.cm / 100
+    cm_m = None if ev.cm is None else ev.cm / 100
+    back_m = cm_m if ev.skill in GAME_SKILLS else None
+    near_m = cm_m if ev.skill == "goto_near" else None
     stop_m = None if ev.stop_cm is None else ev.stop_cm / 100
-    return SkillCall(ev.skill, word, ev.seconds, point, area_m, centre, back_m, stop_m)
+    return SkillCall(
+        ev.skill,
+        word,
+        ev.seconds,
+        point,
+        area_m,
+        centre,
+        back_m,
+        stop_m,
+        near_m,
+        ev.deg,
+        ev.pan,
+        None if ev.ms is None else round(ev.ms),
+        look_for,
+    )
 
 
 def word_skill(
@@ -141,6 +184,8 @@ def word_skill(
         return game_skill(call.skill, lim, call.back_m, call.seconds, call.stop_m)
     planner, rng = Planner(lim), random.Random(seed)
     area_m, centre = call.area_m, call.centre
+    if call.skill in MOVES:
+        return move_skill(call, planner, cost, rng, book)
     if call.skill == "find":
         kind = kind_of(call.word or "")
         return RoamSkill(
@@ -164,9 +209,40 @@ def word_skill(
     )
 
 
+def move_skill(
+    call: SkillCall, planner: Planner, cost: CostSettings, rng: random.Random, book: SearchBook | None
+) -> Skill:
+    """A move (LLD §29.5) in the run's area, watching for its LOOKFOR thing."""
+    area = None if call.area_m is None or call.centre is None else (*call.centre, call.area_m)
+    look = call.look_for is not None
+    if call.skill == "spin":
+        return SpinMove(planner, call.deg or 0.0, area=area, book=book, cost=cost)
+    if call.skill == "lookstill":
+        return LookStillMove(planner.lim, call.pan or 0.0, call.ms or 0, look_for=look, area=area, book=book)
+    if call.point is None:
+        raise ValueError(f"{call.skill} needs a point")
+    return GotoMove(
+        planner,
+        call.point,
+        near_m=call.near_m if call.skill == "goto_near" else None,
+        for_s=call.seconds if call.skill == "goto_for" else None,
+        look_for=look,
+        area=area,
+        book=book,
+        cost=cost,
+        rng=rng,
+    )
+
+
+def sought(call: SkillCall) -> str | None:
+    """The thing a word looks for: find's own, a move's LOOKFOR."""
+    return call.word if call.skill == "find" else call.look_for
+
+
 def book_for(call: SkillCall, world: World) -> SearchBook:
-    """The run's memory for a word: find's own thing, the others the LOOKFOR thing's (LLD §29.3)."""
-    return world.book.search_book(call.word if call.skill == "find" else world.book.look_for)
+    """The run's memory for a word: find's or a move's own thing, the others the LOOKFOR thing's (§29.3)."""
+    own = call.skill == "find" or call.skill in MOVES
+    return world.book.search_book(sought(call) if own else world.book.look_for)
 
 
 def make_word_skill(call: SkillCall, world: World, seed: int) -> Skill:
@@ -197,6 +273,11 @@ def word_log(
         centre=call.centre,
         back_m=call.back_m,
         stop_m=call.stop_m,
+        near_m=call.near_m,
+        deg=call.deg,
+        pan=call.pan,
+        ms=call.ms,
+        look_for=call.look_for,
         book=None if book is None else book.to_json(things),
     )
     return log
@@ -227,10 +308,19 @@ def call_of(head: dict[str, Any]) -> SkillCall | None:
         xy(head["centre"]),
         head.get("back_m"),
         head.get("stop_m"),
+        head.get("near_m"),
+        head.get("deg"),
+        head.get("pan"),
+        head.get("ms"),
+        head.get("look_for"),
     )
 
 
 SkillMaker = Callable[[SkillCall, World, int], Skill]
+
+
+def _ask_note(ev: Ask) -> dict[str, Any]:
+    return {"t": "skill_ask", "id": ev.id, "run": ev.run, "q": ev.q, "thing": ev.thing, "at": ev.at}
 
 
 class ServePerception(Protocol):
@@ -324,6 +414,7 @@ class ServeApp:
         self.seeing = seeing
         self.stream = PersonStream(world, self._send_person, perception.bridge_now_s)
         self.last_result: Result | None = None  # the last word's ending (CAUGHT when the bridge caught it)
+        self._home_saved_s = -math.inf  # when a move last saved the home (HOME_SAVE_S)
 
     async def run(self, stop: asyncio.Event) -> None:
         """Until `stop` (or Ctrl-C: the task cancelled). SkillBusy when another skill server holds the bridge
@@ -493,10 +584,25 @@ class ServeApp:
             else:  # Lost: the events end
                 return
 
+    def _note(self, msg: dict[str, Any]) -> None:
+        """A message a replay needs that no word's log has (LLD §29.5): the run's settings and the questions
+        with their answers, in record/messages.jsonl."""
+        if self.record is None:
+            return
+        self.record.mkdir(parents=True, exist_ok=True)
+        with (self.record / "messages.jsonl").open("a") as f:
+            f.write(json.dumps({"wall": round(time.time(), 3), **msg}) + "\n")
+
     def _on_setting(self, ev: Run | Look | Area) -> None:
         """`skill_run` / `skill_look` / `skill_area` (LLD §29.2-§29.3): no answer. A setting of another run
         than the book's is left (an engine that missed the run's start: its frame words end no_frame)."""
         pose = self.world.map_run.p.pose()
+        if isinstance(ev, Run):
+            self._note({"t": "skill_run", "run": ev.run})
+        elif isinstance(ev, Look):
+            self._note({"t": "skill_look", "run": ev.run, "thing": ev.thing})
+        else:
+            self._note({"t": "skill_area", "run": ev.run, "r_m": ev.r_m})
         if isinstance(ev, Run):
             if self.book.run is not None:
                 self._save_home()  # a run's end: what it learned is kept (not after every move, §29.3)
@@ -515,10 +621,18 @@ class ServeApp:
         else:
             self.book.set_area(ev.r_m, pose)
 
+    async def _answer(self, ev: Ask, value: AnswerValue) -> None:
+        self._note({**_ask_note(ev), "answer": value})
+        await self._send(self.link.answer(ev.id, value))
+
+    async def _ask_failed(self, ev: Ask, reason: str) -> None:
+        self._note({**_ask_note(ev), "failed": reason})
+        await self._send(self.link.failed(ev.id, reason, ev.thing if reason == "unknown_thing" else ""))
+
     async def _on_ask(self, ev: Ask) -> None:
         if ev.run is not None:  # a map question (LLD §29.4): in the run's frame
             if not self.book.ready(ev.run):
-                await self._send(self.link.failed(ev.id, "no_frame", ev.thing))
+                await self._ask_failed(ev, "no_frame")
                 return
             await self._map_answer(ev)
             return
@@ -536,7 +650,7 @@ class ServeApp:
             value = -1 if word is None or now is None else self.questions.howfar(self.world, word, now)
         else:
             value = word is not None and now is not None and self.questions.see(self.world, word, now)
-        await self._send(self.link.answer(ev.id, value))
+        await self._answer(ev, value)
 
     async def _map_answer(self, ev: Ask) -> None:
         """A map question (LLD §29.4): RULEOUT / MISSED change the run's memory here, on the loop; the rest
@@ -544,18 +658,18 @@ class ServeApp:
         frames (the bridge's 300 ms deadman)."""
         frame = self.book.frame
         if frame is None or ev.q not in wq.QUESTIONS:
-            await self._send(self.link.failed(ev.id, "stale", ev.thing))
+            await self._ask_failed(ev, "stale")
             return
         arg: wq.Arg = None
         if ev.q in wq.SPOT_QUESTIONS:
             if ev.at is None:
-                await self._send(self.link.failed(ev.id, "stale", ""))
+                await self._ask_failed(ev, "stale")
                 return
             arg = ev.at
         elif ev.q in wq.THING_QUESTIONS:
             arg = wq.resolve_thing(self.names, ev.thing)
             if arg is None:
-                await self._send(self.link.failed(ev.id, "unknown_thing", ev.thing))
+                await self._ask_failed(ev, "unknown_thing")
                 return
         if ev.q in ("ruleout", "missed"):
             spot = frame.to_map(ev.at or (0.0, 0.0))
@@ -563,12 +677,12 @@ class ServeApp:
                 wq.rule_out(self.book, self.world.memory, spot)
             else:
                 wq.missed(self.book, spot)
-            await self._send(self.link.answer(ev.id, True))
+            await self._answer(ev, True)
             return
         now = self.perception.bridge_now_s()
         snap = wq.snapshot_of(self.world, now, time.monotonic() - self.perception.t0)
         value = await asyncio.to_thread(wq.answer, ev.q, arg, snap, wq.copy_book(self.book))
-        await self._send(self.link.answer(ev.id, value))
+        await self._answer(ev, value)
 
     async def _on_start(self, ev: Start) -> None:
         if self.teacher is not None and self.teacher.learning is not None:  # checked before the teach (7056)
@@ -577,7 +691,7 @@ class ServeApp:
         if self._word is not None:  # one word at a time
             await self._send(self.link.failed(ev.id, "stale", ev.thing or ""))
             return
-        call = skill_call(ev, self.book, self.names)
+        call = skill_call(ev, self.book, self.names, self._place_spot)
         if not isinstance(call, str) and call.skill in GAME_SKILLS and not self.stream.on:
             call = "stale"  # a game word only inside the bridge's game mode (G3 final review M6)
         if isinstance(call, str):  # before any frame: the lease's first v 0 would be one
@@ -601,6 +715,16 @@ class ServeApp:
             )
         self._word, self.state = w, "driving"
 
+    def _place_spot(self, name: str) -> tuple[float, float] | None:
+        """GOTO's place: the name's GO THERE spot on the map now (LLD §23.3), None for a name it hasn't."""
+        clean = name_check(name)
+        place = next((p for p in self.places.all() if p.name == clean), None)
+        if place is None:
+            return None
+        run = self.world.map_run
+        pose = run.p.pose()
+        return self.places.go_spot(run.snapshot(0 if pose is None else pose.t_us, False), place, pose)
+
     async def _on_end(self, ev: End) -> None:
         if self._word is not None and self._word.id == ev.id:  # an old id is not this word's
             await self._drop_word(ev.why)
@@ -620,9 +744,11 @@ class ServeApp:
 
     # ---- one word
     async def _run_word(self, w: _Word, call: SkillCall, thing: str) -> None:
+        ended: str | None = None
+        value: bool | None = None
         try:
-            result = await self._drive_word(w, call)
-        except Exception as e:  # a skill that breaks answers stale (7052) instead of going quiet
+            result, ended, value = await self._drive_word(w, call)
+        except Exception as e:  # a skill that breaks answers stale (7064) instead of going quiet
             print(f"word {w.id} {call.skill} failed: {type(e).__name__}: {e}")
             result = Result.FAILED
         finally:
@@ -633,7 +759,7 @@ class ServeApp:
             if self.state == "driving":
                 self.state = "idle"
             if w.silent and not self._closing:  # ended or lost: the home still keeps what the word learned
-                self._save_home()
+                self._save_home_after(call)
         if w.why != "caught":
             self.last_result = result
         reason = wire_reason(result)
@@ -643,7 +769,20 @@ class ServeApp:
             self.publisher.ended(reason or "done")
         if w.silent:
             return
-        await self._send(self.link.done(w.id) if reason is None else self.link.failed(w.id, reason, thing))
+        if reason is None:
+            await self._send(self.link.done(w.id, ended, value))
+        else:
+            await self._send(self.link.failed(w.id, reason, thing))
+        self._save_home_after(call)
+
+    def _save_home_after(self, call: SkillCall) -> None:
+        """After an old word, always; after a move at most every HOME_SAVE_S (a new run and the session's end
+        save what the moves since learned)."""
+        now = time.monotonic()
+        if call.skill in MOVES and now - self._home_saved_s < HOME_SAVE_S:
+            return
+        if call.skill in MOVES:
+            self._home_saved_s = now
         self._save_home()
 
     def _first_pan(self, call: SkillCall) -> float:
@@ -652,13 +791,15 @@ class ServeApp:
         left = self.world.map_run.camera_pan_left_deg() if call.skill in GAME_SKILLS else None
         return 0.0 if left is None else -left
 
-    async def _drive_word(self, w: _Word, call: SkillCall) -> Result:
+    async def _drive_word(self, w: _Word, call: SkillCall) -> tuple[Result, str | None, bool | None]:
+        """The word's result, and a move's end word and value (LLD §29.5)."""
         seed = random.randrange(1 << 31)
         log = self._log(w.id, call, seed)
         looking = self.book.look_for  # an old find seeks its own thing, then the run's again (LLD §29.3)
+        thing = sought(call)
         try:
-            if call.word is not None:
-                self.book.look_for = call.word
+            if thing is not None:
+                self.book.look_for = thing
             self.world.word_running = True  # the skill writes the run's memory now (one writer)
             skill = self.skills(call, self.world, seed)
             await w.driver.cam(self._first_pan(call), self.world.lim.drive_tilt_deg)
@@ -673,10 +814,11 @@ class ServeApp:
             result, detail = await runner.run(skill)
             if detail:
                 print(f"word {w.id} {call.skill}: {result} - {detail}")
-            return result
+            last = runner.last if result == Result.DONE else None
+            return result, None if last is None else last.ended, None if last is None else last.value
         finally:
             self.world.word_running = False
-            if call.word is not None:
+            if thing is not None:
                 self.book.look_for = looking
             w.keep.set()
             with contextlib.suppress(asyncio.CancelledError):

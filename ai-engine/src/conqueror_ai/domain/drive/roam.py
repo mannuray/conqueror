@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from conqueror_ai.domain.drive.candidates import Candidate
+from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.chase import (
     LOST_AFTER_S,
     MAX_TICK_S,
@@ -35,7 +35,7 @@ from conqueror_ai.domain.drive.goals import DestinationGoal, ExploreGoal, PointG
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
-from conqueror_ai.domain.drive.search_book import SearchBook
+from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.objects import Glimpse
@@ -64,14 +64,10 @@ SECOND_LOOK_S = 1.5  # still pictures this long at each look
 SECOND_LOOK_MAX_S = 4.0  # a look never longer than this (a camera that never settles, as the chase's sweep)
 ONE_LOOK_DEG = 50.0  # a range this wide is one look at its middle (the lens sees ~82 deg); wider: each end
 SECOND_LOOK_PAN_DEG = 90.0  # the camera turns this far; beyond, the tank turns on the spot first
-GLIMPSE_SAME_DEG = 20.0  # a glimpse this near a bearing already looked at ...
-GLIMPSE_FORGET_S = 15.0  # ... from within SAME_SPOT_M, in the last this long, is not looked at again
+GLIMPSE_FORGET_S = 15.0  # a look older than this no longer counts (GlimpseBook.looked_again)
 SECOND_LOOK_GAP_S = 3.0  # at most one second look this often
 SECOND_TURN_S = 3.0  # a turn toward a look that hasn't got there by now: the camera as far as it goes (a
 # slipping track; the ways out's TURN_S)
-GLIMPSE_KNOWN_M = (
-    4.0  # a glimpse toward the spot being checked, or a candidate this near, is that one (review I1)
-)
 NEARER_FACTOR = 0.6  # driving to a check, a pending candidate nearer than this times its distance ...
 NEARER_BY_M = 0.5  # ... and by at least this much is checked first (LLD §25 B)
 
@@ -128,6 +124,7 @@ class RoamSkill:
         slow_at_point: bool = True,
         slow_untrusted: bool = True,
         book: SearchBook | None = None,
+        near_m: float = 0.0,
     ) -> None:
         """area_m: stay within this many metres of where the run starts (None: anywhere it can reach). Find:
         memory = the things confirmed so far (its spots of `kind` are checked first; one not there is marked
@@ -138,7 +135,8 @@ class RoamSkill:
         must keep curving (design-notes §252). slow_untrusted: False - keep the given planner while the camera
         angle is not trusted or there is no depth (ESCAPE's run: the camera looks back at the person, LLD
         §28.26). book: the run's memory for the thing (LLD §29.3: looked-at floor, edges reached, maybes,
-        glimpses, visits - shared with the questions and the next word); None: its own."""
+        glimpses, visits - shared with the questions and the next word); None: its own. near_m: point - the
+        way may end at any open cell this near the point (GOTO.NEAR, LLD §29.5; a spot on a thing's marks)."""
         if mode == "point" and point is None:
             raise ValueError("mode 'point' needs a point")
         self.planner = planner
@@ -161,6 +159,7 @@ class RoamSkill:
         self.explore = ExploreGoal()
         self.search = SearchGoal(self.book.looked, self.book.edges_reached)
         self.point = point
+        self.near_m = near_m
         goals: dict[str, DestinationGoal] = {
             "wander": self.wander,
             "explore": self.explore,
@@ -207,7 +206,6 @@ class RoamSkill:
         self._used = False  # ... and whether its picture is new
         self._glimpses: Sequence[Glimpse] = ()  # this tick's, while the camera moved (§25 A2)
         self._second: _SecondLook | None = None
-        self._looks = self.book.glimpses.looks  # second looks: where from, the bearing, when
         self._second_s = -math.inf  # the last second look's start
 
     def _sighting(self, spot: XY) -> None:
@@ -456,7 +454,8 @@ class RoamSkill:
             dest = self._destination(now_s, at, cost)
             if dest is None:
                 return None
-            route = self.routes.route(cost, (at[0], at[1]), dest)
+            near = self.near_m
+            route = self.routes.route(cost, (at[0], at[1]), dest, goal_ok=near > 0, near_m=near)
             if route is not None:
                 self.dest = dest
                 return route
@@ -571,17 +570,7 @@ class RoamSkill:
         return self._halt(cam) if want == STOP else self._out(want, cam)
 
     def _nearer(self, at: XYTh, current: Candidate, d: float, snap: MapSnapshot) -> Candidate | None:
-        """A pending candidate much nearer than the one being driven to (LLD §25 B): the nearest such, when
-        there is a way to it (one outside the area or walled off would end its check at once: review)."""
-        best: Candidate | None = None
-        for p in self.candidates.pending():
-            e = math.dist(at[:2], p.spot)
-            nearer = p is not current and e < NEARER_FACTOR * d and d - e >= NEARER_BY_M - 1e-9
-            if nearer and (best is None or e < math.dist(at[:2], best.spot)):
-                best = p
-        if best is None or self.candidates.route(best, at, self._costs_for(snap), self.routes) is None:
-            return None
-        return best
+        return nearer_candidate(self.candidates, at, d, self._costs_for(snap), self.routes, current)
 
     # ---- the second look (LLD §25 A2)
     def _may_look_again(self) -> bool:
@@ -593,18 +582,13 @@ class RoamSkill:
         """The newest glimpse not looked at already: its bearings to look at, or None."""
         if now_s - self._second_s < SECOND_LOOK_GAP_S - 1e-9:
             return None
-        self._looks[:] = [e for e in self._looks if now_s - e[2] < GLIMPSE_FORGET_S]
         for g in reversed(self._glimpses):
             mid = (g.lo_rad + g.hi_rad) / 2
             if self._known(g):
                 continue
-            if any(
-                math.dist(at[:2], p) <= SAME_SPOT_M
-                and abs(math.degrees(math.remainder(mid - b, math.tau))) <= GLIMPSE_SAME_DEG
-                for p, b, _ in self._looks
-            ):
+            if self.book.glimpses.looked_again(g, now_s - GLIMPSE_FORGET_S, at[:2]):
                 continue
-            self._looks.append((at[:2], mid, now_s))
+            self.book.glimpses.looks.append((at[:2], mid, now_s))
             if math.degrees(g.hi_rad - g.lo_rad) <= ONE_LOOK_DEG:
                 return [mid]
             return [g.lo_rad, g.hi_rad]
@@ -617,14 +601,7 @@ class RoamSkill:
         spots = [c.spot for c in self.candidates.pending()] + self.candidates.ruled_out()
         if self._check is not None:
             spots.append(self._check.spot)
-        pad = math.radians(GLIMPSE_SAME_DEG)
-        mid, half = (g.lo_rad + g.hi_rad) / 2, (g.hi_rad - g.lo_rad) / 2 + pad
-        for p in spots:
-            if math.dist(g.at, p) <= GLIMPSE_KNOWN_M:
-                b = math.atan2(p[1] - g.at[1], p[0] - g.at[0])
-                if abs(math.remainder(b - mid, math.tau)) <= half:
-                    return True
-        return False
+        return glimpse_known(g, spots)
 
     def _second_look(self, now_s: float, at: XYTh, snap: MapSnapshot, cam_still: bool) -> SkillOut:
         """Each bearing in turn: beyond SECOND_LOOK_PAN_DEG the tank turns toward it first (on the map's rule,
@@ -706,3 +683,24 @@ class RoamSkill:
             self._pan = pan
             cam = (pan, self.lim.drive_tilt_deg)
         return self._halt(cam) if want == STOP else self._out(want, cam)
+
+
+def nearer_candidate(
+    candidates: Candidates,
+    at: XYTh,
+    d: float,
+    costs: CostMaps,
+    routes: RoutePlanner,
+    current: Candidate | None = None,
+) -> Candidate | None:
+    """A pending candidate much nearer than where the tank is going, d away (LLD §25 B): the nearest such,
+    when there is a way to it (one outside the area or walled off would end its check at once: review)."""
+    best: Candidate | None = None
+    for p in candidates.pending():
+        e = math.dist(at[:2], p.spot)
+        nearer = p is not current and e < NEARER_FACTOR * d and d - e >= NEARER_BY_M - 1e-9
+        if nearer and (best is None or e < math.dist(at[:2], best.spot)):
+            best = p
+    if best is None or candidates.route(best, at, costs, routes) is None:
+        return None
+    return best

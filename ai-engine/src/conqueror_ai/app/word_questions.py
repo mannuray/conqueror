@@ -29,12 +29,12 @@ from conqueror_ai.domain.drive.goal import kind_of
 from conqueror_ai.domain.drive.goals import ExploreGoal, SearchGoal, WanderGoal
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.places import XY, RunFrame
-from conqueror_ai.domain.drive.roam import EDGE_IN_M, GLIMPSE_SAME_DEG
+from conqueror_ai.domain.drive.roam import EDGE_IN_M
 from conqueror_ai.domain.drive.route import RoutePlanner
 from conqueror_ai.domain.drive.search_book import LookedFloor, VisitLog, looked_key
 from conqueror_ai.domain.memory import Remembered, ThingMemory
 from conqueror_ai.domain.names import Names
-from conqueror_ai.domain.objects import Glimpse, Located
+from conqueror_ai.domain.objects import Located
 from conqueror_ai.domain.reach import CHECK_CLOSE_M, SAME_SPOT_M
 from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.types import Pose
@@ -244,22 +244,13 @@ def _glimpses(a: _Ask, word: str) -> list[object]:
         return []
     out: list[object] = []
     for g in reversed(gb.glimpses):
-        if _looked_again(g, gb.looks):
+        if gb.looked_again(g):
             continue
         lo, hi = _run_bearing(a.frame, g.hi_rad), _run_bearing(a.frame, g.lo_rad)
         out.append([a.run(g.at), round(lo), round(hi)])
         if len(out) == GLIMPSES_MAX:
             break
     return out
-
-
-def _looked_again(g: Glimpse, looks: list[tuple[XY, float, float]]) -> bool:
-    mid = (g.lo_rad + g.hi_rad) / 2
-    return any(
-        math.dist(g.at, p) <= SAME_SPOT_M
-        and abs(math.degrees(math.remainder(mid - b, math.tau))) <= GLIMPSE_SAME_DEG
-        for p, b, _ in looks
-    )
 
 
 def _run_bearing(frame: RunFrame, b: float) -> float:

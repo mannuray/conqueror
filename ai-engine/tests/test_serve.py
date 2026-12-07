@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 import math
 import time
@@ -164,10 +165,13 @@ async def serving(
     home: str | None = None,
     store: HomeStore | None = None,
     feed: tuple[FeedServer, FeedPublisher] | None = None,
+    record: Path | None = None,
 ) -> Serving:
     p = FakePerception()
     link = SkillLink(f"ws://127.0.0.1:{b.ws_port}/ws", NAMES.wire())
-    app = ServeApp(link, p, w or world(), NAMES, home, None, store=store, skills=maker or Maker(), feed=feed)
+    app = ServeApp(
+        link, p, w or world(), NAMES, home, record, store=store, skills=maker or Maker(), feed=feed
+    )
     stop = asyncio.Event()
     task = asyncio.create_task(app.run(stop))
     await until(lambda: app.state == "idle")
@@ -996,3 +1000,225 @@ async def test_map_questions_answered_in_the_run_frame(
         assert s.app.book.maybes_of("toy").pending() == []  # ruled out at (1.05, 0)
     finally:
         await s.close()
+
+
+# ---- the moves (AI engine LLD §29.5, Plan N11 Task 8)
+def test_move_calls() -> None:
+    b = book_at(FACING_X, area=(0.0, 0.0, 2.0))
+    c = skill_call(start("goto", to=(0.0, 100.0), run=3, look_for="car"), b, NAMES)
+    assert isinstance(c, SkillCall) and (c.skill, c.look_for, c.area_m) == ("goto", "toy", 2.0)
+    assert c.point == pytest.approx((1.0, 0.0))
+    c = skill_call(start("goto_near", to=(0.0, 100.0), run=3, cm=50), b, NAMES)
+    assert isinstance(c, SkillCall) and c.near_m == 0.5 and c.look_for is None
+    c = skill_call(start("goto_for", to=(0.0, 100.0), run=3, seconds=20.0), b, NAMES)
+    assert isinstance(c, SkillCall) and c.seconds == 20.0
+    c = skill_call(start("spin", deg=-90.0, run=3), b, NAMES)
+    assert isinstance(c, SkillCall) and c.deg == -90.0
+    c = skill_call(start("lookstill", pan=30.0, ms=800, run=3, look_for="ball"), b, NAMES)
+    assert isinstance(c, SkillCall) and (c.pan, c.ms, c.look_for) == (30.0, 800, "ball")
+    assert skill_call(start("goto", run=3), b, NAMES) == "stale"  # no spot, no place
+    assert skill_call(start("goto", to=(0.0, 100.0), run=2), b, NAMES) == "no_frame"
+    for thing in ("dragon", "man"):  # a person never resolves (Spec 10 S4)
+        assert skill_call(start("goto", to=(0.0, 1.0), run=3, look_for=thing), b, NAMES) == "unknown_thing"
+
+
+def test_goto_unknown_place_no_place() -> None:
+    b = book_at(FACING_X)
+    spots = {"door": (2.0, 1.0)}
+    c = skill_call(start("goto", place="door", run=3), b, NAMES, spots.get)
+    assert isinstance(c, SkillCall) and c.point == (2.0, 1.0)
+    assert skill_call(start("goto", place="sofa", run=3), b, NAMES, spots.get) == "no_place"
+    assert skill_call(start("goto", place="door", run=3), b, NAMES) == "no_place"  # no names on the map
+
+
+def test_the_moves_are_built() -> None:
+    from conqueror_ai.domain.drive.moves import GotoMove, LookStillMove, SpinMove
+
+    w = world()
+    for c, kind in (
+        (SkillCall("goto", None, None, (1.0, 0.0), None, None), GotoMove),
+        (SkillCall("goto_near", None, None, (1.0, 0.0), None, None, near_m=0.5), GotoMove),
+        (SkillCall("goto_for", None, 5.0, (1.0, 0.0), 2.0, (0.0, 0.0), look_for="toy"), GotoMove),
+        (SkillCall("spin", None, None, None, None, None, deg=90.0), SpinMove),
+        (SkillCall("lookstill", None, None, None, None, None, pan=-30.0, ms=500), LookStillMove),
+    ):
+        assert isinstance(serve.make_word_skill(c, w, 0), kind)
+
+
+class Ends:
+    """Ends at once as a move does: `ended`, `value`."""
+
+    def __init__(self, ended: str, value: bool | None = None) -> None:
+        self.ended, self.value = ended, value
+
+    @property
+    def state(self) -> str:
+        return "drive"
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        return SkillOut(STOP, None, Result.DONE, "", self.ended, self.value)
+
+    def cancel(self) -> SkillOut:
+        return SkillOut(STOP)
+
+    def debug(self) -> dict[str, object]:
+        return {}
+
+
+async def test_a_move_ends_with_ended_and_value(bridge: FakeBridge) -> None:
+    ends = [Ends("seen"), Ends("done", True)]
+    s = await serving(bridge, Maker(lambda: ends.pop(0)))
+    try:
+        await bridge.to_skill_server({"t": "skill_start", "id": 5, "skill": "spin", "deg": 90})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 1)
+        await bridge.to_skill_server({"t": "skill_start", "id": 6, "skill": "lookstill", "pan": 0, "ms": 500})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 2)
+        assert msgs(bridge, "skill_done") == [
+            {"t": "skill_done", "id": 5, "ended": "seen"},
+            {"t": "skill_done", "id": 6, "ended": "done", "value": True},
+        ]
+    finally:
+        await s.close()
+
+
+async def test_goto_an_unknown_place_fails_no_place(bridge: FakeBridge) -> None:
+    s = await serving(bridge)
+    try:
+        await bridge.to_skill_server(
+            {"t": "skill_start", "id": 7, "skill": "goto", "place": "sofa", "run": 1}
+        )
+        await until(lambda: len(msgs(bridge, "skill_failed")) == 1)
+        assert msgs(bridge, "skill_failed")[0]["reason"] == "no_place"
+        assert msgs(bridge, "skill_drive") == []
+    finally:
+        await s.close()
+
+
+async def test_questions_during_a_move_keep_the_drive_stream(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review Focus 2: ten EDGES questions during a GOTO, each a slow planner pass (0.25 s): the drive frames
+    keep coming under the bridge's 300 ms deadman."""
+    from conqueror_ai.app import word_questions as wq
+
+    def slow(*_: Any) -> list[object]:
+        time.sleep(0.25)
+        return []
+
+    monkeypatch.setattr(wq, "answer", slow)
+    w = world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    s = await serving(bridge, Maker(lambda: Scripted(None)), w)
+    try:
+        await bridge.to_skill_server({"t": "skill_run", "run": 1})
+        await until(lambda: s.app.book.ready(1))
+        await bridge.to_skill_server({"t": "skill_start", "id": 8, "skill": "goto", "to": [0, 100], "run": 1})
+        await until(lambda: len(msgs(bridge, "skill_drive")) >= 3)
+        t0 = time.monotonic()
+        for i in range(10):
+            await bridge.to_skill_server({"t": "skill_ask", "id": 20 + i, "run": 1, "q": "edges"})
+        await until(lambda: len(msgs(bridge, "skill_answer")) == 10, 10.0)
+        t1 = time.monotonic()
+        at = [
+            t for m, t in zip(bridge.received, bridge.received_at, strict=True) if m.get("t") == "skill_drive"
+        ]
+        during = [t for t in at if t0 <= t <= t1]
+        assert len(during) > 10
+        assert max(b - a for a, b in itertools.pairwise(during)) < 0.3
+    finally:
+        await s.close()
+
+
+async def test_replay_log_has_new_messages(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """LLD §29.5: skill_run / skill_look / skill_area and every question with its answer go in the session's
+    messages log; a move's log head keeps its new fields, so a replay rebuilds it."""
+    w = world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    s = await serving(bridge, Maker(lambda: Scripted(2)), w, record=tmp_path)
+    try:
+        await bridge.to_skill_server({"t": "skill_run", "run": 1})
+        await bridge.to_skill_server({"t": "skill_look", "run": 1, "thing": "car"})
+        await bridge.to_skill_server({"t": "skill_area", "run": 1, "r_m": 2})
+        await bridge.to_skill_server({"t": "skill_ask", "id": 2, "run": 1, "q": "pos"})
+        await until(lambda: len(msgs(bridge, "skill_answer")) == 1)
+        msg = {"t": "skill_start", "id": 3, "skill": "goto_near", "to": [0, 100], "cm": 40, "run": 1}
+        await bridge.to_skill_server({**msg, "look_for": "car"})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 1)
+    finally:
+        await s.close()
+    lines = [json.loads(x) for x in (tmp_path / "messages.jsonl").read_text().splitlines()]
+    assert [m["t"] for m in lines] == ["skill_run", "skill_look", "skill_area", "skill_ask"]
+    assert lines[1]["thing"] == "car" and lines[2]["r_m"] == 2
+    assert lines[3]["q"] == "pos" and lines[3]["answer"] == [0, 0]
+    (folder,) = tmp_path.glob("word-*")
+    head = json.loads((folder / "decisions.jsonl").read_text().splitlines()[0])
+    call = serve.call_of(head)
+    assert call is not None and (call.skill, call.near_m, call.look_for) == ("goto_near", 0.4, "toy")
+    assert call.point == pytest.approx((1.0, 0.0)) and call.area_m == 2.0
+
+
+async def test_home_saved_at_most_every_10s(bridge: FakeBridge, tmp_path: Path) -> None:
+    """A Logo search is many short moves: the home is saved after a move at most every HOME_SAVE_S; an old
+    word still saves after each, and a new run saves what the last one learned."""
+    assert serve.HOME_SAVE_S == 10.0
+    store = stored_home(tmp_path)
+    saves: list[int] = []
+    real = store.save
+
+    def counted(name: str, home: Any) -> None:
+        saves.append(1)
+        real(name, home)
+
+    store.save = counted  # type: ignore[method-assign]
+    s = await serving(bridge, Maker(lambda: Scripted(1)), home="h", store=store)
+    try:
+        for i in (1, 2, 3):
+            await bridge.to_skill_server({"t": "skill_start", "id": i, "skill": "spin", "deg": 90})
+            await until(lambda i=i: len(msgs(bridge, "skill_done")) == i)
+        await asyncio.sleep(0.1)
+        assert len(saves) == 1  # the first move's, then none within 10 s
+        await bridge.to_skill_server({"t": "skill_start", "id": 4, "skill": "wander", "s": 5})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 4)
+        await until(lambda: len(saves) == 2)
+    finally:
+        await s.close()
+
+
+def test_a_goto_word_watching_for_a_thing_replays_identically(tmp_path: Path) -> None:
+    """LLD §29.5: a move's log rebuilds it - its spot, how near, its LOOKFOR thing and the run's memory."""
+    from conqueror_ai.app.drive import replay_text
+    from conqueror_ai.domain.drive.costmap import CostSettings
+    from conqueror_ai.domain.drive.limits import Limits
+    from conqueror_ai.domain.drive.search_book import SearchBook
+    from conqueror_ai.domain.drive.sim import SimRoom, SimTank
+    from conqueror_ai.domain.drive.skill import make_input
+    from conqueror_ai.domain.memory import ThingMemory
+    from conqueror_ai.domain.room_map import RoomMap
+
+    lim, cost, memory = Limits(), CostSettings(), ThingMemory([])
+    book = SearchBook()
+    book.candidates.add((1.6, 0.4))
+    call = SkillCall("goto_near", None, None, (1.6, 0.4), 2.5, (0.0, 0.0), near_m=0.5, look_for="toy")
+    folder = tmp_path / "word-1-6"
+    log = serve.word_log(folder, call, 4, lim, cost, memory, book)
+    skill = serve.word_skill(call, lim, cost, memory, 4, book)
+    sim, room, tank = SimRoom([], walls_m=2.5), RoomMap(), SimTank()
+    ended = None
+    for k in range(300):
+        at, t_us = tank.at, k * 100_000
+        room.update_picture(sim.marks(at), t_us)
+        snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
+        maybes = [(1.6, 0.4)] if k % 5 == 0 else []
+        inp = make_input(at=at, snap=snap, map_ok=True, area=(0.0, 0.0, 2.5), settings=cost, maybes=maybes)
+        out = skill.tick(k * 0.1, inp)
+        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        tank.step(out.cmd, 0.1)
+        if out.result is not None:
+            ended = out.ended
+            break
+    log.close()
+    assert ended == "done"
+    text = replay_text(folder)
+    assert "identical" in text, text

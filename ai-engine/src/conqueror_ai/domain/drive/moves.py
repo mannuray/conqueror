@@ -1,0 +1,310 @@
+"""The moves (AI engine LLD §29.5, Spec 11 §4): the small words a Tank Logo program builds a search from -
+GOTO (goto, goto_near, goto_for), SPIN and LOOKSTILL - each a part of RoamSkill taken out, not rewritten.
+
+A move never fails for not getting there: it ends with Result.DONE and an end word (Tank Logo LLD §29.3:
+done, seen, glimpse, nearer, blocked, no_route, time, outside_area, no_room); only a stale map (7064) or a
+cancel is a failure. During a move only the move writes the run's memory (one writer, so a replay sees it
+all): looked-at floor from its own still pictures (the pan it sent - the serve's first camera is ahead),
+and with LOOKFOR the thing's maybes inside the play area and its glimpses."""
+
+from __future__ import annotations
+
+import math
+import random
+
+from conqueror_ai.domain.drive.chase import LOST_AFTER_S, MAX_TICK_S, STALE_GIVE_UP_S
+from conqueror_ai.domain.drive.costmap import CostSettings
+from conqueror_ai.domain.drive.costmaps import CostMaps
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, ramp
+from conqueror_ai.domain.drive.goal import TargetFix
+from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.planner import Planner, bearing_deg
+from conqueror_ai.domain.drive.recovery import TurnMeter
+from conqueror_ai.domain.drive.roam import RoamSkill, nearer_candidate
+from conqueror_ai.domain.drive.route import XY, RoutePlanner
+from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
+from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
+from conqueror_ai.domain.room_map import MapSnapshot
+
+Area = tuple[float, float, float]  # (x, y, r) in the map frame
+
+CAM_PAN_MAX_DEG = 90.0  # the camera's reach either side (a spot further round: as far as it goes)
+SPIN_DONE_DEG = 5.0  # a spin this near its angle is done (play tolerance; the tank coasts on a little)
+SPIN_SLACK_S = 3.0  # a spin not done by its time at spin_dps plus this ends blocked (a held track)
+LOOK_SLACK_S = 3.0  # LOOKSTILL: pictures that never settle end it after its time plus this
+
+_ENDS = {Result.DONE: "done", Result.NO_WAY: "no_route", Result.BLOCKED: "blocked"}  # GOTO from RoamSkill's
+
+
+class _Move:
+    """What every move shares: the stale rule (stop at once, 2 s ends it), the run's memory, the end."""
+
+    def __init__(self, lim: Limits, book: SearchBook | None, look_for: bool, area: Area | None) -> None:
+        self.lim = lim
+        self.book = book if book is not None else SearchBook()
+        self.look_for = look_for
+        self.area = area
+        self.ended: str | None = None
+        self.cmd = STOP
+        self._pan = 0.0  # where the camera was last sent (the serve sends it ahead before the move)
+        self._stale_t0: float | None = None
+        self._costs: CostMaps | None = None
+        self._settings = CostSettings()
+
+    def _seeing(self, now_s: float, inp: SkillInput) -> SkillOut | None:
+        """None while it can see; else a stop, or STALE after STALE_GIVE_UP_S."""
+        if inp.map_ok and inp.at is not None and inp.snap is not None:
+            self._stale_t0 = None
+            return None
+        if self._stale_t0 is None:
+            self._stale_t0 = now_s
+        self.cmd = STOP
+        if now_s - self._stale_t0 >= STALE_GIVE_UP_S - 1e-9:
+            return self._fail(Result.STALE)
+        return SkillOut(STOP)
+
+    def _inside(self, p: XY) -> bool:
+        a = self.area
+        return a is None or math.dist(p, a[:2]) <= a[2]
+
+    def _observe(self, inp: SkillInput, glimpses: bool = True) -> None:
+        """The move's pictures into the run's memory (LLD §29.3, §29.6)."""
+        at = inp.at
+        if at is not None and inp.map_ok and inp.used:
+            self.book.looked.mark(at, self._pan, self.lim.cam_x_m)
+        if not self.look_for:
+            return
+        if glimpses:
+            self.book.glimpses.add(inp.glimpses)
+        for spot in inp.maybes if inp.fresh else ():
+            if self._inside(spot):
+                self.book.candidates.add(spot)
+
+    def _costs_for(self, inp: SkillInput, snap: MapSnapshot) -> CostMaps:
+        c = inp.costs
+        if c is not None and c.snap is snap and c.area == self.area and c.settings == self._settings:
+            return c
+        if self._costs is None or self._costs.snap is not snap:
+            self._costs = CostMaps(snap, self._settings, self.area)
+        return self._costs
+
+    def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:
+        self.ended, self.cmd = word, STOP
+        return SkillOut(STOP, cam, Result.DONE, "", word, value)
+
+    def _fail(self, result: Result, detail: str = "") -> SkillOut:
+        self.ended, self.cmd = str(result), STOP
+        return SkillOut(STOP, None, result, detail)
+
+    @property
+    def ahead(self) -> tuple[float, float]:
+        return (0.0, self.lim.drive_tilt_deg)
+
+    def cancel(self) -> SkillOut:
+        return self._fail(Result.CANCELLED)
+
+
+class GotoMove(_Move):
+    """GOTO / GOTO.NEAR / GOTO.FOR: RoamSkill's "point" mode (its plan, drive, ways out) to a map point, with
+    the move's ends round it. near_m: done once the lens is this near the spot (the way may end beside a
+    thing's marks); for_s: ends `time`. look_for: ends `seen` (a sighting inside the area), `glimpse` (a new
+    one, not toward a known maybe nor looked at again), `nearer` (a maybe much nearer than the spot, §25 B).
+    The camera ends ahead (goto, goto_for) or on the spot (goto_near)."""
+
+    def __init__(
+        self,
+        planner: Planner,
+        to: XY,
+        *,
+        near_m: float | None = None,
+        for_s: float | None = None,
+        look_for: bool = False,
+        area: Area | None = None,
+        book: SearchBook | None = None,
+        cost: CostSettings | None = None,
+        rng: random.Random | None = None,
+    ) -> None:
+        super().__init__(planner.lim, book, look_for, area)
+        self.to, self.near_m, self.for_s = to, near_m, for_s
+        self._settings = cost or CostSettings()
+        self.routes = RoutePlanner(self.lim)
+        self.roam = RoamSkill(
+            planner,
+            "point",
+            rng=rng or random.Random(0),
+            cost=self._settings,
+            area_m=None if area is None else area[2],
+            centre=None if area is None else area[:2],
+            point=to,
+            stand_s=0.0,  # the camera is already ahead (the serve's first cam); a Logo search is many moves
+            book=self.book,
+            near_m=near_m or 0.0,
+        )
+        self._t0: float | None = None
+
+    @property
+    def state(self) -> str:
+        return self.ended or self.roam.state
+
+    def debug(self) -> dict[str, object]:
+        return {**self.roam.debug(), "to": self.to, "ended": self.ended}
+
+    def _end_cam(self, at: XYTh) -> tuple[float, float]:
+        if self.near_m is None:
+            return self.ahead
+        pan = max(-CAM_PAN_MAX_DEG, min(CAM_PAN_MAX_DEG, -bearing_deg(at, self.to)))
+        return (pan, self.lim.drive_tilt_deg)
+
+    def _seen(self, fix: TargetFix | None) -> bool:
+        return fix is not None and fix.seen_age_s < LOST_AFTER_S and self._inside((fix.x_m, fix.y_m))
+
+    def _new_glimpse(self, inp: SkillInput) -> bool:
+        c = self.book.candidates
+        spots = [p.spot for p in c.pending()] + c.ruled_out()
+        return any(
+            not glimpse_known(g, spots) and not self.book.glimpses.looked_again(g) for g in inp.glimpses
+        )
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        if self.ended is not None:
+            return SkillOut(STOP)
+        if self._t0 is None:
+            self._t0 = now_s
+            if not self._inside(self.to):
+                return self._end("outside_area")
+        self._observe(inp, glimpses=False)  # the roam adds the glimpses itself
+        out = self.roam.tick(now_s, inp)
+        self.cmd = out.cmd
+        if out.cam is not None:
+            self._pan = out.cam[0]
+        at, snap = inp.at, inp.snap
+        if out.result is not None:
+            word = _ENDS.get(out.result)
+            if word is None or at is None:  # stale, cancelled: a failure, as the old words
+                return self._fail(out.result, out.detail)
+            return self._end(word, self._end_cam(at))
+        if at is None or snap is None or not inp.map_ok:
+            return out
+        if self.for_s is not None and now_s - self._t0 >= self.for_s - 1e-9:
+            return self._end("time", self._end_cam(at))
+        if self.near_m is not None and self.roam.planner.lens_distance(at, self.to) <= self.near_m:
+            return self._end("done", self._end_cam(at))
+        if self.look_for:
+            if self._seen(inp.fix):
+                return self._end("seen", self._end_cam(at))
+            if inp.glimpses and self._new_glimpse(inp):
+                return self._end("glimpse", self._end_cam(at))
+            d = math.dist(at[:2], self.to)
+            if nearer_candidate(self.book.candidates, at, d, self._costs_for(inp, snap), self.routes):
+                return self._end("nearer", self._end_cam(at))
+        return out
+
+
+class SpinMove(_Move):
+    """SPIN deg (right +): on the spot at the slowest smooth spin, where the map's body rule allows the whole
+    turn (`can_spin`, as the look round's); `no_room` at once otherwise. Measured from the pose (TurnMeter);
+    a spin that does not get round in its time ends `blocked`. The camera ends ahead."""
+
+    def __init__(
+        self,
+        planner: Planner,
+        deg: float,
+        *,
+        area: Area | None = None,
+        book: SearchBook | None = None,
+        cost: CostSettings | None = None,
+    ) -> None:
+        super().__init__(planner.lim, book, False, area)
+        self.planner, self.deg = planner, deg
+        self._settings = cost or CostSettings()
+        self.meter = TurnMeter()
+        self._t0: float | None = None
+        self._last_s: float | None = None
+
+    @property
+    def state(self) -> str:
+        return self.ended or "spin"
+
+    def debug(self) -> dict[str, object]:
+        return {"state": self.state, "deg": self.deg, "turned": self.meter.deg}
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        if self.ended is not None:
+            return SkillOut(STOP)
+        if (s := self._seeing(now_s, inp)) is not None:
+            return s
+        at, snap = inp.at, inp.snap
+        assert at is not None and snap is not None
+        self._observe(inp)
+        dt = self.lim.dt_s if self._last_s is None else min(max(now_s - self._last_s, 0.0), MAX_TICK_S)
+        self._last_s = now_s
+        turned = abs(self.meter.update(at[2]))
+        want = abs(self.deg)
+        if self._t0 is None:
+            self._t0 = now_s
+            if want < SPIN_DONE_DEG:
+                return self._end("done", self.ahead)
+            if not self.planner.can_spin(at, self._costs_for(inp, snap).base(), self.deg < 0, want):
+                return self._end("no_room", self.ahead)
+        if turned >= want - SPIN_DONE_DEG:
+            return self._end("done", self.ahead)
+        if now_s - self._t0 >= want / self.lim.spin_dps + SPIN_SLACK_S - 1e-9:
+            return self._end("blocked", self.ahead)
+        self.cmd = ramp(self.cmd, Command(0.0, -math.copysign(self.lim.spin_dps, self.deg)), dt, self.lim)
+        return SkillOut(self.cmd)
+
+
+class LookStillMove(_Move):
+    """LOOKSTILL pan ms: the camera to pan (cam_set's: + right), the tank still; done once the pictures have
+    been still ms. Its value: the LOOKFOR thing was seen in a still picture meanwhile (a maybe, or the
+    tracker's fix seen since). The look is kept (a glimpse that way is looked at); the camera stays."""
+
+    def __init__(
+        self,
+        lim: Limits,
+        pan_deg: float,
+        ms: int,
+        *,
+        look_for: bool = False,
+        area: Area | None = None,
+        book: SearchBook | None = None,
+    ) -> None:
+        super().__init__(lim, book, look_for, area)
+        self.pan_deg = max(-CAM_PAN_MAX_DEG, min(CAM_PAN_MAX_DEG, pan_deg))
+        self.wait_s = ms / 1000
+        self.seen = False
+        self._t0: float | None = None
+        self._still_t0: float | None = None
+
+    @property
+    def state(self) -> str:
+        return self.ended or "look"
+
+    def debug(self) -> dict[str, object]:
+        return {"state": self.state, "pan": self.pan_deg, "seen": self.seen}
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        if self.ended is not None:
+            return SkillOut(STOP)
+        if (s := self._seeing(now_s, inp)) is not None:
+            return s
+        at = inp.at
+        assert at is not None
+        if self._t0 is None:
+            self._t0, self._pan = now_s, self.pan_deg
+            self.book.glimpses.looks.append((at[:2], at[2] - math.radians(self.pan_deg), now_s))
+            return SkillOut(STOP, (self.pan_deg, self.lim.drive_tilt_deg))
+        self._observe(inp)
+        if not inp.cam_still:
+            self._still_t0 = None
+        elif inp.used:
+            if self._still_t0 is None:
+                self._still_t0 = now_s
+            fix = inp.fix
+            fresh_fix = fix is not None and fix.seen_age_s <= now_s - self._still_t0 + 1e-9
+            if self.look_for and ((inp.fresh and inp.maybes) or fresh_fix):
+                self.seen = True
+        still = self._still_t0 is not None and now_s - self._still_t0 >= self.wait_s - 1e-9
+        if still or now_s - self._t0 >= self.wait_s + LOOK_SLACK_S - 1e-9:
+            return self._end("done", None, self.seen)
+        return SkillOut(STOP)

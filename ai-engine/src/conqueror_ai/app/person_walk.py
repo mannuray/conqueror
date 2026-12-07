@@ -28,11 +28,11 @@ from conqueror_ai.app.record import NoView, record
 from conqueror_ai.app.seeing_pass import write_pass
 from conqueror_ai.domain.camera import Calibration
 from conqueror_ai.domain.depth import Seeing
+from conqueror_ai.domain.drive.limits import DRIVE_TILT_DEG  # the game's tilt: the driving one
 from conqueror_ai.domain.person import nearest_person, person_range
 from conqueror_ai.domain.person_test import PersonRange, score_walk, walk_verdict
 from conqueror_ai.domain.telemetry import parse_td
 
-DRIVE_TILT_DEG = -15.0  # the camera's tilt while driving: the game's (design-notes §125)
 # (seconds from the start, what to say): ~2 m out, in to a hand's width, a pause, back out
 STEPS: tuple[tuple[float, str], ...] = (
     (0.0, "Get down about two metres straight in front of the tank, facing it."),

@@ -60,6 +60,7 @@ class SkillRunner:
         self.finish_error: Exception | None = None  # the stop message failed (the deadman stops the tank)
         self.view = view
         self.view_errors = 0  # a broken viewer never ends a run (counted, said by the CLI)
+        self.last: SkillOut | None = None  # the skill's last out (a move's end word and value, LLD §29.5)
 
     async def run(self, skill: Skill) -> tuple[Result, str]:
         """Until the skill ends, the tank refuses, or a link fails: the result and its detail (the refusal,
@@ -79,6 +80,7 @@ class SkillRunner:
                 inp = self.world.input(now - t0, time.time(), state is None)
                 # planning off the event loop (6-21 ms: fan, routes; Z6 review 11) - the snapshot is a copy
                 out = await asyncio.to_thread(skill.tick, now - t0, inp)
+                self.last = out
                 try:
                     await self.driver.drive(out.cmd)
                     if out.cam is not None:

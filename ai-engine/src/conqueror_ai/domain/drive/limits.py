@@ -6,6 +6,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+# the camera's tilt while driving (design-notes §125); Tank Logo's LOOK AHEAD preset (words.yaml) equals it
+DRIVE_TILT_DEG = -15.0
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -35,7 +38,7 @@ class Limits:
     body_half_w_m: float = 0.115
     dt_s: float = 0.1  # one tick
     slow_cms: float = 18.0  # spec 9 §5's slow speed: unsure of the camera angle, or no depth
-    drive_tilt_deg: float = -15.0  # the camera's tilt while driving (design-notes §125)
+    drive_tilt_deg: float = DRIVE_TILT_DEG
 
     def r_min_m(self, v_cms: float) -> float:
         """The tightest smooth arc at this speed: the inner track at its lowest speed, never under r_floor."""

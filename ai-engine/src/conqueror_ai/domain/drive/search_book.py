@@ -14,7 +14,7 @@ from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.curves import XYTh
 from conqueror_ai.domain.memory import Remembered
 from conqueror_ai.domain.objects import Glimpse
-from conqueror_ai.domain.reach import SURE_REACH_M
+from conqueror_ai.domain.reach import SAME_SPOT_M, SURE_REACH_M
 
 Cell = tuple[int, int]
 XY = tuple[float, float]
@@ -24,6 +24,8 @@ XY = tuple[float, float]
 LOOK_HALF_DEG = 35.0  # within this of the camera's axis (the lens sees ~41 deg each side)
 LOOKED_M = 0.30  # looked-at floor remembered in cells this big
 GLIMPSES_KEEP = 100  # a thing's newest glimpses kept for the GLIMPSES question (it answers at most 6)
+GLIMPSE_SAME_DEG = 20.0  # a glimpse this near a bearing already looked at from within SAME_SPOT_M: looked at
+GLIMPSE_KNOWN_M = 4.0  # a glimpse toward a spot being checked, or a candidate this near, is that one (Z10 I1)
 
 
 def looked_key(p: XY) -> Cell:
@@ -72,6 +74,32 @@ class GlimpseBook:
     def add(self, gs: Sequence[Glimpse]) -> None:
         if gs:
             self.glimpses[:] = [*self.glimpses, *gs][-GLIMPSES_KEEP:]
+
+    def looked_again(self, g: Glimpse, since_s: float = -math.inf, here: XY | None = None) -> bool:
+        """A look was taken toward the glimpse (its middle within GLIMPSE_SAME_DEG) from within SAME_SPOT_M of
+        `here` (default: where it was seen) after `since_s` (RoamSkill forgets looks after a while and asks
+        from where the tank is; the questions and the moves never forget)."""
+        mid = (g.lo_rad + g.hi_rad) / 2
+        at = g.at if here is None else here
+        return any(
+            t > since_s
+            and math.dist(at, p) <= SAME_SPOT_M
+            and abs(math.degrees(math.remainder(mid - b, math.tau))) <= GLIMPSE_SAME_DEG
+            for p, b, t in self.looks
+        )
+
+
+def glimpse_known(g: Glimpse, spots: Sequence[XY]) -> bool:
+    """The glimpse points at one of these spots (a candidate, the spot being checked) within GLIMPSE_KNOWN_M:
+    that one, not something new - the camera following a spot in steps shows it moving (Z10 review I1)."""
+    pad = math.radians(GLIMPSE_SAME_DEG)
+    mid, half = (g.lo_rad + g.hi_rad) / 2, (g.hi_rad - g.lo_rad) / 2 + pad
+    for p in spots:
+        if math.dist(g.at, p) <= GLIMPSE_KNOWN_M:
+            b = math.atan2(p[1] - g.at[1], p[0] - g.at[0])
+            if abs(math.remainder(b - mid, math.tau)) <= half:
+                return True
+    return False
 
 
 @dataclass

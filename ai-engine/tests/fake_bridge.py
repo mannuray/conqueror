@@ -52,6 +52,7 @@ class FakeBridge:
         self.drop_hellos = 0  # this many next ai-skills hellos: the socket closes, no welcome (WiFi)
         self.answer_pings = True  # False: a bridge that went silent (WiFi lost, the socket stays open)
         self.received: list[dict[str, Any]] = []
+        self.received_at: list[float] = []  # time.monotonic() of each, as `received`
         self.ws_port = 0
         self.stream_port = 0
         self._ws_server: Server | None = None
@@ -85,6 +86,7 @@ class FakeBridge:
             async for raw in ws:
                 m = json.loads(raw)
                 self.received.append(m)
+                self.received_at.append(time.monotonic())
                 t = m.get("t")
                 if t == "hello" and m.get("client") == "ai-skills" and self.drop_hellos > 0:
                     self.drop_hellos -= 1

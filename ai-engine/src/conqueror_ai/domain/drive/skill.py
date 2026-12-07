@@ -57,6 +57,8 @@ class SkillOut:
     cam: tuple[float, float] | None = None  # (pan, tilt) to send, or None
     result: Result | None = None
     detail: str = ""  # what failed, for the CLI and (Plan Z2) skill_failed
+    ended: str | None = None  # a move's end word (Tank Logo LLD §29.3), with result DONE
+    value: bool | None = None  # LOOKSTILL / CHECK's answer
 
 
 @runtime_checkable

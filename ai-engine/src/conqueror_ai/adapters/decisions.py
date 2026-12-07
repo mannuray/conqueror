@@ -114,13 +114,16 @@ def _out_out(o: SkillOut) -> dict[str, Any]:
         "cam": None if o.cam is None else list(o.cam),
         "result": None if o.result is None else str(o.result),
         "detail": o.detail,
+        "ended": o.ended,
+        "value": o.value,
     }
 
 
 def _out_in(d: dict[str, Any]) -> SkillOut:
     cam = None if d["cam"] is None else cast("tuple[float, float]", tuple(d["cam"]))
     result = None if d["result"] is None else Result(d["result"])
-    return SkillOut(Command(float(d["cmd"][0]), float(d["cmd"][1])), cam, result, d["detail"])
+    cmd = Command(float(d["cmd"][0]), float(d["cmd"][1]))
+    return SkillOut(cmd, cam, result, d["detail"], d.get("ended"), d.get("value"))  # older logs: none
 
 
 class DecisionLog:

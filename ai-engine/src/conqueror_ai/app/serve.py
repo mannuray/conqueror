@@ -66,7 +66,7 @@ from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.goal import kind_of
 from conqueror_ai.domain.drive.limits import Limits
-from conqueror_ai.domain.drive.moves import GotoMove, LookStillMove, SpinMove
+from conqueror_ai.domain.drive.moves import ApproachMove, CheckMove, GotoMove, LookStillMove, SpinMove
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.search_book import SearchBook
@@ -86,7 +86,8 @@ if TYPE_CHECKING:
 MakeDetector = Callable[[Path, Vocabulary], tuple[Detector, frozenset[str]]]
 PAGE_PORT = 8770  # the /ai pages' AI feed (AI engine LLD §22.1)
 RECONNECT_S = 2.0  # the skill link is tried again this often after it was lost
-MOVES = ("goto", "goto_near", "goto_for", "spin", "lookstill")  # the engine words' moves (LLD §29.5)
+MOVES = ("goto", "goto_near", "goto_for", "approach", "spin", "lookstill", "check")  # the moves (LLD §29.5)
+THING_MOVES = ("approach", "check")  # moves with a thing of their own (not LOOKFOR's)
 SKILLS = ("find", "wander", "explore", "setxy", *GAME_SKILLS, *MOVES)
 GOTOS = ("goto", "goto_near", "goto_for")
 HOME_SAVE_S = 10.0  # after a move the home is saved at most this often (a Logo search is many moves)
@@ -125,12 +126,12 @@ def skill_call(ev: Start, book: RunBook, names: Names, places: PlaceSpot | None 
     if ev.skill in GAME_SKILLS and (no := game_refusal(ev.skill, ev.thing, ev.cm, ev.seconds)) is not None:
         return no
     word = None
-    if ev.skill == "find":
+    if ev.skill in ("find", *THING_MOVES):
         word = names.resolve(ev.thing or "")
         if word is None:
             return "unknown_thing"
     look_for = None
-    if ev.skill in MOVES and ev.look_for:
+    if ev.skill in MOVES and ev.skill not in THING_MOVES and ev.look_for:
         look_for = names.resolve(ev.look_for)
         if look_for is None:
             return "unknown_thing"
@@ -141,16 +142,17 @@ def skill_call(ev: Start, book: RunBook, names: Names, places: PlaceSpot | None 
         point = None if places is None else places(ev.place)
         if point is None:
             return "no_place"
-    elif ev.skill in ("setxy", *GOTOS):
-        if ev.to is None:
+    elif ev.skill in ("setxy", "check", *GOTOS):
+        spot = ev.at if ev.skill == "check" else ev.to
+        if spot is None:
             return "stale"  # no place given
         if book.frame is None or not book.ready(ev.run):
             return "no_frame"
-        point = book.frame.to_map(ev.to)
+        point = book.frame.to_map(spot)
     area_m, centre = (None, None) if book.area is None else (book.area[2], book.area[:2])
     cm_m = None if ev.cm is None else ev.cm / 100
     back_m = cm_m if ev.skill in GAME_SKILLS else None
-    near_m = cm_m if ev.skill == "goto_near" else None
+    near_m = cm_m if ev.skill in ("goto_near", "approach") else None
     stop_m = None if ev.stop_cm is None else ev.stop_cm / 100
     return SkillCall(
         ev.skill,
@@ -219,8 +221,12 @@ def move_skill(
         return SpinMove(planner, call.deg or 0.0, area=area, book=book, cost=cost)
     if call.skill == "lookstill":
         return LookStillMove(planner.lim, call.pan or 0.0, call.ms or 0, look_for=look, area=area, book=book)
+    if call.skill == "approach":
+        return ApproachMove(planner, call.near_m or planner.lim.stop_range_m, area=area, book=book, cost=cost)
     if call.point is None:
         raise ValueError(f"{call.skill} needs a point")
+    if call.skill == "check":
+        return CheckMove(planner.lim, call.point, area=area, book=book)
     return GotoMove(
         planner,
         call.point,
@@ -235,8 +241,13 @@ def move_skill(
 
 
 def sought(call: SkillCall) -> str | None:
-    """The thing a word looks for: find's own, a move's LOOKFOR."""
-    return call.word if call.skill == "find" else call.look_for
+    """The thing a word looks for: find's, APPROACH's and CHECK's own, another move's LOOKFOR."""
+    return call.word if call.skill in ("find", *THING_MOVES) else call.look_for
+
+
+def remember_found(memory: ThingMemory, word: str, at: tuple[float, float], wall_s: float, run: str) -> None:
+    """What a CHECK found is remembered for the run (Tank Logo LLD §29.2: TRUE = found and remembered)."""
+    memory.remember(word, at, wall_s, run)
 
 
 def book_for(call: SkillCall, world: World) -> SearchBook:
@@ -815,6 +826,8 @@ class ServeApp:
             if detail:
                 print(f"word {w.id} {call.skill}: {result} - {detail}")
             last = runner.last if result == Result.DONE else None
+            if isinstance(skill, CheckMove) and skill.found is not None and call.word is not None:
+                remember_found(self.world.memory, call.word, skill.found, time.time(), self.world.run_id)
             return result, None if last is None else last.ended, None if last is None else last.value
         finally:
             self.world.word_running = False

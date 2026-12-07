@@ -21,6 +21,7 @@ from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut
 from conqueror_ai.domain.objects import Glimpse
+from conqueror_ai.domain.person import PersonEst
 from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.types import Pose
 
@@ -87,6 +88,7 @@ def _input_out(inp: SkillInput) -> dict[str, Any]:
         "maybes": [list(m) for m in inp.maybes],
         "fresh": inp.fresh,
         "glimpses": [[g.cls, g.at[0], g.at[1], g.lo_rad, g.hi_rad, g.t_us] for g in inp.glimpses],
+        "person": None if inp.person is None else asdict(inp.person),  # the games' and the moves' (§29.5)
     }
 
 
@@ -103,8 +105,20 @@ def _input_in(d: dict[str, Any]) -> SkillInput:
         Glimpse(str(c), (float(x), float(y)), float(lo), float(hi), int(t))
         for c, x, y, lo, hi, t in d.get("glimpses", [])
     )
+    person = None if d.get("person") is None else PersonEst(**d["person"])  # none before Plan N11
     return SkillInput(
-        at, snap, costs, fix, d["sonar_m"], d["map_ok"], d["cam_still"], d["used"], maybes, fresh, glimpses
+        at,
+        snap,
+        costs,
+        fix,
+        d["sonar_m"],
+        d["map_ok"],
+        d["cam_still"],
+        d["used"],
+        maybes,
+        fresh,
+        glimpses,
+        person,
     )
 
 

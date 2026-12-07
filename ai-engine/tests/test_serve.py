@@ -1222,3 +1222,58 @@ def test_a_goto_word_watching_for_a_thing_replays_identically(tmp_path: Path) ->
     assert ended == "done"
     text = replay_text(folder)
     assert "identical" in text, text
+
+
+def test_approach_and_check_calls() -> None:
+    b = book_at(FACING_X)
+    c = skill_call(start("approach", thing="car", cm=40, run=3), b, NAMES)
+    assert isinstance(c, SkillCall) and (c.word, c.near_m, c.look_for) == ("toy", 0.4, None)
+    c = skill_call(start("check", thing="car", at=(0.0, 50.0), run=3), b, NAMES)
+    assert isinstance(c, SkillCall) and c.word == "toy" and c.point == pytest.approx((0.5, 0.0))
+    assert skill_call(start("check", thing="car", run=3), b, NAMES) == "stale"  # no spot
+    assert skill_call(start("check", thing="car", at=(0.0, 50.0), run=2), b, NAMES) == "no_frame"
+    for thing in ("dragon", "man"):
+        assert skill_call(start("approach", thing=thing, cm=40, run=3), b, NAMES) == "unknown_thing"
+    from conqueror_ai.domain.drive.moves import ApproachMove, CheckMove
+
+    w = world()
+    assert isinstance(serve.make_word_skill(c, w, 0), CheckMove)
+    a = skill_call(start("approach", thing="car", cm=40, run=3), b, NAMES)
+    assert isinstance(a, SkillCall) and isinstance(serve.make_word_skill(a, w, 0), ApproachMove)
+
+
+def test_a_goto_stopped_by_a_person_replays_identically(tmp_path: Path) -> None:
+    """The person is in the decisions log, so a move that stopped for one replays (LLD §29.5, §275.4)."""
+    from conqueror_ai.app.drive import replay_text
+    from conqueror_ai.domain.drive.costmap import CostSettings
+    from conqueror_ai.domain.drive.limits import Limits
+    from conqueror_ai.domain.drive.sim import SimRoom, SimTank
+    from conqueror_ai.domain.drive.skill import make_input
+    from conqueror_ai.domain.memory import ThingMemory
+    from conqueror_ai.domain.person import PersonEst
+    from conqueror_ai.domain.room_map import RoomMap
+
+    lim, cost, memory = Limits(), CostSettings(), ThingMemory([])
+    call = SkillCall("goto", None, None, (2.0, 0.0), None, None)
+    folder = tmp_path / "word-1-7"
+    log = serve.word_log(folder, call, 4, lim, cost, memory, None)
+    skill = serve.word_skill(call, lim, cost, memory, 4, None)
+    sim, room, tank = SimRoom([], walls_m=2.5), RoomMap(), SimTank()
+    ended = None
+    for k in range(300):
+        at, t_us = tank.at, k * 100_000
+        room.update_picture(sim.marks(at), t_us)
+        snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
+        gap = 1.2 - (at[0] + lim.body_front_m)
+        person = PersonEst(True, gap, 3.0, 1, 0.8, t_us) if k >= 20 else None
+        inp = make_input(at=at, snap=snap, map_ok=True, settings=cost, person=person)
+        out = skill.tick(k * 0.1, inp)
+        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        tank.step(out.cmd, 0.1)
+        if out.result is not None:
+            ended = out.ended
+            break
+    log.close()
+    assert ended == "person"
+    text = replay_text(folder)
+    assert "identical" in text, text

@@ -2169,7 +2169,7 @@ sequenceDiagram
 - **SkillKind:** `GOTO` is not a game word (no game-mode checks, no 7062).
 - **Generated files** regenerated with `logogen write`, never edited.
 
-### 29.8 A person near a move (owner to decide, design-notes §275)
-Outside game mode, today's FIND has no person rule. Proposed: every new move that drives (`GOTO`, `GOTO.NEAR`, `GOTO.FOR`,
+### 29.8 A person near a move (owner 2026-12-07, option A, design-notes §275.4)
+Outside game mode, today's FIND has no person rule. Every new move that drives (`GOTO`, `GOTO.NEAR`, `GOTO.FOR`,
 `APPROACH`; `SPIN` turns on the spot) stops before coming within 30 cm of a seen person and ends `"person` (AI engine LLD §29.5).
 A false sighting only makes the tank stop, so the person watch needs no seeing test for this.

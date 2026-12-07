@@ -4476,3 +4476,7 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
    comes from the bridge, not the engine; questions must not change the search (`pick` / `commit`); questions run
    off the engine's loop; `RULEOUT` and a failed `CHECK` must not count a try twice (`CHECK` rules nothing out).
 3. **For the owner:** a person near a new move outside game mode (Tank Logo LLD §29.8, AI engine LLD §29.5).
+4. **A person near a new move - option A (owner 2026-12-07, "A"):** outside game mode, `GOTO`, `GOTO.NEAR`,
+   `GOTO.FOR` and `APPROACH` stop before coming within 30 cm of a person the engine sees and end `ENDED` `"person`;
+   no seeing test is needed (a false sighting only stops the tank); `BLOCKED?` stays the sonar's. (B was: no person
+   rule outside the games, as today's FIND.)

@@ -4335,7 +4335,7 @@ Each answer is in the run frame, whole cm, only reachable spots inside the area,
 | `CheckMove(thing, at)` | `_start_check` / `_checking` | value: found (2 close pictures, within 0.55 m, ≤ 2 s) - remembered | stays on the spot |
 
 - The sonar's stop is the bridge's (the lease's drive ends `kBlocked`); the engine sees `skill_end` and stops.
-- **A person (owner to decide, design-notes §275):** `GotoMove` and `ApproachMove` stop before coming within 30 cm
+- **A person (owner 2026-12-07, option A, design-notes §275.4):** `GotoMove` and `ApproachMove` stop before coming within 30 cm
   of a person seen by `PersonWatch` (fed in every mode, `world.py:245-256`) and end `person`. A false sighting only
   stops the tank, so no seeing test is needed for this. The bridge's keep-out (R34) stays under it in game mode.
 - **The camera** belongs to the move (Spec 11 §4.1): along the route for `GotoMove`, on the spot for `goto_near` /

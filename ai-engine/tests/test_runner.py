@@ -216,3 +216,20 @@ async def test_debug_is_asked_once_a_tick_and_the_log_leaves_the_looked_cells_ou
     assert Counting.asked == 4
     lines = (tmp_path / "d.jsonl").read_text().splitlines()[1:]
     assert lines and all("looked" not in json.loads(x)["debug"] for x in lines)
+
+
+async def test_the_skill_ticks_under_the_tick_lock() -> None:
+    """Final review I1: the questions copy the run's memory between ticks, never during one."""
+    import threading
+
+    lock = threading.Lock()
+    seen: list[bool] = []
+
+    class Checks(Scripted):
+        def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+            seen.append(lock.locked())
+            return super().tick(now_s, inp)
+
+    runner = SkillRunner(FakeWorld(), FakePerception(), FakeDriver(), tick_lock=lock)
+    await runner.run(Checks(3))
+    assert seen == [True, True, True] and not lock.locked()

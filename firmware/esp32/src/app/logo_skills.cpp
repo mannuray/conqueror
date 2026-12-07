@@ -116,6 +116,11 @@ void LogoController::onSkillList(int fd, int32_t id, const core::WireList& wl, u
 }
 
 void LogoController::onSkillEnd(int fd, int32_t id, logo::SkillEnd e, uint32_t now, const logo::MoveEnd& m) {
+  if (m_running && m_hub != nullptr && id != m_skill_id && m_hub->answerFor(fd, id, now)) {  // a question's (I2)
+    m_hub->clearAsk();
+    handle(m_rc.onAskFailed(e, now), now);
+    return;
+  }
   if (!m_running || m_hub == nullptr || id != m_skill_id || !m_hub->endFor(fd, id)) return;
   endLease(false, core::LeaseEnd::kEnded,
            e == logo::SkillEnd::kDone ? core::EndReason::kDone : core::EndReason::kCancelled, now);

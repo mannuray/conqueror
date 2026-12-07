@@ -20,11 +20,12 @@ import datetime
 import json
 import math
 import random
+import threading
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, TextIO, cast
 
 from conqueror_ai.adapters.decisions import DecisionLog
 from conqueror_ai.adapters.feed_server import FeedServer
@@ -426,6 +427,10 @@ class ServeApp:
         self.stream = PersonStream(world, self._send_person, perception.bridge_now_s)
         self.last_result: Result | None = None  # the last word's ending (CAUGHT when the bridge caught it)
         self._home_saved_s = -math.inf  # when a move last saved the home (HOME_SAVE_S)
+        # held while a word's skill ticks in its thread: the questions copy or change the run's memory
+        # between ticks (final review I1)
+        self._tick_lock = threading.Lock()
+        self._notes: TextIO | None = None  # record/messages.jsonl, open for the session (final review M6)
 
     async def run(self, stop: asyncio.Event) -> None:
         """Until `stop` (or Ctrl-C: the task cancelled). SkillBusy when another skill server holds the bridge
@@ -559,16 +564,21 @@ class ServeApp:
     # ---- one connection
     async def _session(self, stop: asyncio.Event) -> None:
         self.stream.on = False  # a new link: no person until the bridge says game on (Review Focus 3)
-        reader = asyncio.create_task(self._events())
         stopper = asyncio.create_task(stop.wait())
         streamer = asyncio.create_task(self.stream.run())
+        asks: asyncio.Queue[Ask] = asyncio.Queue()
+        asker = asyncio.create_task(self._asks(asks))
+        reader = asyncio.create_task(self._events(asks))
         try:
             await asyncio.wait({reader, stopper}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             self.stream.on = False
-            for t in (reader, stopper, streamer):
+            for t in (reader, stopper, streamer, asker):
                 t.cancel()
-            await asyncio.gather(reader, stopper, streamer, return_exceptions=True)
+            await asyncio.gather(reader, stopper, streamer, asker, return_exceptions=True)
+            if self._notes is not None:
+                self._notes.close()
+                self._notes = None
             task = asyncio.current_task()
             if stop.is_set() or (task is not None and task.cancelling()):
                 self._closing = True  # Ctrl-C or stop: run() saves the home once
@@ -580,12 +590,12 @@ class ServeApp:
         """The run's memory (LLD §29.3), the World's."""
         return self.world.book
 
-    async def _events(self) -> None:
+    async def _events(self, asks: asyncio.Queue[Ask]) -> None:
         async for ev in self.link.events():
             if isinstance(ev, Run | Look | Area):
                 self._on_setting(ev)
-            elif isinstance(ev, Ask):
-                await self._on_ask(ev)
+            elif isinstance(ev, Ask):  # answered by _asks: a slow one never holds up a skill_start (M1)
+                asks.put_nowait(ev)
             elif isinstance(ev, Start):
                 await self._on_start(ev)
             elif isinstance(ev, End):
@@ -595,14 +605,28 @@ class ServeApp:
             else:  # Lost: the events end
                 return
 
+    async def _asks(self, asks: asyncio.Queue[Ask]) -> None:
+        """The questions, one at a time, beside the event reader. A question that breaks answers `stale`
+        and the session goes on (final review I1b)."""
+        while True:
+            ev = await asks.get()
+            try:
+                await self._on_ask(ev)
+            except Exception as e:
+                print(f"question {ev.id} {ev.q}: {type(e).__name__}: {e}")
+                with contextlib.suppress(Exception):
+                    await self._ask_failed(ev, "stale")
+
     def _note(self, msg: dict[str, Any]) -> None:
         """A message a replay needs that no word's log has (LLD §29.5): the run's settings and the questions
         with their answers, in record/messages.jsonl."""
         if self.record is None:
             return
-        self.record.mkdir(parents=True, exist_ok=True)
-        with (self.record / "messages.jsonl").open("a") as f:
-            f.write(json.dumps({"wall": round(time.time(), 3), **msg}) + "\n")
+        if self._notes is None:
+            self.record.mkdir(parents=True, exist_ok=True)
+            self._notes = (self.record / "messages.jsonl").open("a")
+        self._notes.write(json.dumps({"wall": round(time.time(), 3), **msg}) + "\n")
+        self._notes.flush()
 
     def _on_setting(self, ev: Run | Look | Area) -> None:
         """`skill_run` / `skill_look` / `skill_area` (LLD §29.2-§29.3): no answer. A setting of another run
@@ -625,12 +649,8 @@ class ServeApp:
             return
         if isinstance(ev, Look):
             self.book.look_for = self.names.resolve(ev.thing) if ev.thing else None
-        elif ev.r_m <= 0:
-            self.book.area = None
-        elif pose is None:
-            print(f"AREA {ev.r_m:g} left out: no pose yet to centre it on")
-        else:
-            self.book.set_area(ev.r_m, pose)
+        else:  # no pose yet: round the next one (final review M4)
+            self.book.ask_area(ev.r_m, pose)
 
     async def _answer(self, ev: Ask, value: AnswerValue) -> None:
         self._note({**_ask_note(ev), "answer": value})
@@ -684,15 +704,16 @@ class ServeApp:
                 return
         if ev.q in ("ruleout", "missed"):
             spot = frame.to_map(ev.at or (0.0, 0.0))
-            if ev.q == "ruleout":
-                wq.rule_out(self.book, self.world.memory, spot)
-            else:
-                wq.missed(self.book, spot)
+            with self._tick_lock:  # between the running skill's ticks (final review I1)
+                if ev.q == "ruleout":
+                    wq.rule_out(self.book, self.world.memory, spot)
+                else:
+                    wq.missed(self.book, spot)
             await self._answer(ev, True)
             return
         now = self.perception.bridge_now_s()
         snap = wq.snapshot_of(self.world, now, time.monotonic() - self.perception.t0)
-        value = await asyncio.to_thread(wq.answer, ev.q, arg, snap, wq.copy_book(self.book))
+        value = await asyncio.to_thread(wq.answer, ev.q, arg, snap, wq.copy_book(self.book, self._tick_lock))
         await self._answer(ev, value)
 
     async def _on_start(self, ev: Start) -> None:
@@ -821,6 +842,7 @@ class ServeApp:
                 w.driver,
                 log,
                 view=TickFan(views) if views else None,
+                tick_lock=self._tick_lock,
             )
             result, detail = await runner.run(skill)
             if detail:

@@ -102,6 +102,14 @@ RunOut RunController::answerList(const core::WireList& wl, uint32_t now_ms) {
   return out;
 }
 
+namespace {
+// A list answer's number, clamped as answer() clamps one: far beyond any room, keeps n * 1000 in range (review M2).
+int32_t listCm(int32_t n) {
+  constexpr int32_t kMaxCm = 1000000;
+  return n > kMaxCm ? kMaxCm : (n < -kMaxCm ? -kMaxCm : n);
+}
+}  // namespace
+
 // The tokens into a pool list, from the back (as FPUT builds): every cell it needs is free before the first is
 // taken - one collection if not (the half-built list is never a root to lose).
 bool RunController::buildList(const core::WireList& wl, Value& out) {
@@ -119,7 +127,7 @@ bool RunController::buildList(const core::WireList& wl, Value& out) {
       acc[d++] = kEmptyList;
       continue;
     }
-    const Value item = t.k == K::kNum ? Value{VTag::kNum, t.n * 1000} : acc[--d];
+    const Value item = t.k == K::kNum ? Value{VTag::kNum, listCm(t.n) * 1000} : acc[--d];
     if (d == 0) {
       out = item;
       return true;

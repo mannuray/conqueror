@@ -835,7 +835,8 @@ async def test_request_before_first_pose_is_no_frame(bridge: FakeBridge) -> None
         await bridge.to_skill_server({"t": "skill_ask", "id": 2, "run": 1, "q": "pos"})
         await bridge.to_skill_server({"t": "skill_start", "id": 3, "run": 1, "skill": "setxy", "to": [0, 50]})
         await until(lambda: len(msgs(bridge, "skill_failed")) == 2)
-        assert [(m["id"], m["reason"]) for m in msgs(bridge, "skill_failed")] == [
+        # questions are answered beside the event reader (final review M1): the two replies in any order
+        assert sorted((m["id"], m["reason"]) for m in msgs(bridge, "skill_failed")) == [
             (2, "no_frame"),
             (3, "no_frame"),
         ]
@@ -1277,3 +1278,88 @@ def test_a_goto_stopped_by_a_person_replays_identically(tmp_path: Path) -> None:
     assert ended == "person"
     text = replay_text(folder)
     assert "identical" in text, text
+
+
+async def test_a_broken_question_answers_stale_and_the_session_goes_on(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Final review I1b: a question that throws answers `stale`; the session and its link stay."""
+    from conqueror_ai.app import word_questions as wq
+
+    def broken(*_: Any) -> list[object]:
+        raise RuntimeError("dictionary changed size during iteration")
+
+    monkeypatch.setattr(wq, "answer", broken)
+    w = world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    s = await serving(bridge, w=w)
+    try:
+        await bridge.to_skill_server({"t": "skill_run", "run": 1})
+        await until(lambda: s.app.book.ready(1))
+        await bridge.to_skill_server({"t": "skill_ask", "id": 2, "run": 1, "q": "edges"})
+        await until(lambda: len(msgs(bridge, "skill_failed")) == 1)
+        assert msgs(bridge, "skill_failed")[0]["reason"] == "stale"
+        await bridge.to_skill_server({"t": "skill_ask", "id": 3, "q": "see?", "thing": "toy"})
+        await until(lambda: len(msgs(bridge, "skill_answer")) == 1)
+        assert bridge.connections == 1  # never reconnected
+    finally:
+        await s.close()
+
+
+async def test_a_start_behind_a_slow_question_drives_at_once(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Final review M1: a question is answered beside the event reader, so a skill_start right behind a
+    slow one gets its first drive frame within the bridge's 300 ms."""
+    from conqueror_ai.app import word_questions as wq
+
+    def slow(*_: Any) -> list[object]:
+        time.sleep(0.6)
+        return []
+
+    monkeypatch.setattr(wq, "answer", slow)
+    w = world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    s = await serving(bridge, Maker(lambda: Scripted(None)), w)
+    try:
+        await bridge.to_skill_server({"t": "skill_run", "run": 1})
+        await until(lambda: s.app.book.ready(1))
+        await bridge.to_skill_server({"t": "skill_ask", "id": 2, "run": 1, "q": "edges"})
+        await asyncio.sleep(0.05)
+        t0 = time.monotonic()
+        await bridge.to_skill_server({"t": "skill_start", "id": 3, "skill": "spin", "deg": 90})
+        await until(lambda: len(msgs(bridge, "skill_drive")) >= 1)
+        assert time.monotonic() - t0 < 0.3
+        await until(lambda: len(msgs(bridge, "skill_answer")) == 1)
+    finally:
+        await s.close()
+
+
+async def test_the_messages_log_stays_open(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Final review M6: one open file for the session's messages, not an open per line on the loop."""
+    s = await serving(bridge, record=tmp_path)
+    log = tmp_path / "messages.jsonl"
+
+    def lines() -> int:
+        if not log.exists():
+            return 0
+        with open(log) as f:  # not Path.open: that is what is counted
+            return len(f.read().splitlines())
+
+    opens: list[str] = []
+    real_open = Path.open
+
+    def counted(self: Path, *a: Any, **k: Any) -> Any:
+        opens.append(self.name)
+        return real_open(self, *a, **k)  # pyright: ignore[reportUnknownVariableType]
+
+    monkeypatch.setattr(Path, "open", counted)
+    try:
+        for r in (1, 2, 3):
+            await bridge.to_skill_server({"t": "skill_run", "run": r})
+        await until(lambda: lines() == 3)
+        assert opens.count("messages.jsonl") <= 1
+    finally:
+        await s.close()

@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import itertools
 import math
+import time
 from typing import Any, cast
 
 import numpy as np
 import pytest
 
+from conqueror_ai.app import word_questions as wq
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.word_questions import WorldSnapshot, answer, resolve_thing, rule_out, snapshot_of
 from conqueror_ai.domain.drive.costmap import CostSettings
@@ -267,3 +269,32 @@ def test_questions_without_a_pose_give_empty(q: str) -> None:
     s = snap_of(room())
     no_pose = WorldSnapshot(None, s.snap, s.settings, s.lim, [], [], [], 0.0)
     assert answer(q, None, no_pose, book_at()) == []
+
+
+def test_copy_book_waits_for_the_tick() -> None:
+    """Final review I1: the running skill writes the run's memory in the runner's thread (wander's visits);
+    a question's copy is taken under the same lock as the tick, so it never sees a dict change size."""
+    import threading
+
+    book, lock, done = RunBook(), threading.Lock(), threading.Event()
+    book.start(1)
+
+    def writer() -> None:
+        i = 0
+        while not done.is_set():
+            with lock:  # as SkillRunner's tick
+                if len(book.visited.visits) > 2000:
+                    book.visited.visits.clear()
+                for _ in range(50):
+                    book.visited.visits[(i, i)] = float(i)
+                    i += 1
+            time.sleep(0.0005)  # between ticks the lock is free (a real tick comes ~10 times a second)
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        for _ in range(300):
+            wq.copy_book(book, lock)
+    finally:
+        done.set()
+        t.join()

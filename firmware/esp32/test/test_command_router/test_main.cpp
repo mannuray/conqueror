@@ -441,6 +441,13 @@ void test_a_person_estimate_reaches_game_mode_at_once() {  // review I6
   TEST_ASSERT_EQUAL_INT16(44, g_game_person);
 }
 
+// N11 final review M3: a list answer too deep (or too long) is nacked BAD_FIELD, as R35.3 says.
+void test_a_bad_list_answer_is_bad_field() {
+  hello(3);
+  text(3, "{\"t\":\"skill_answer\",\"id\":5,\"value\":[[[[[1]]]]]}", 100);
+  TEST_ASSERT_TRUE(has(3, "BAD_FIELD"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_every_kind_has_a_route_except_the_invalid_ones);
@@ -468,5 +475,6 @@ int main() {
   RUN_TEST(test_ai_page_without_engine_gets_null);
   RUN_TEST(test_stop_and_answers_reach_game_mode);
   RUN_TEST(test_a_person_estimate_reaches_game_mode_at_once);
+  RUN_TEST(test_a_bad_list_answer_is_bad_field);
   return UNITY_END();
 }

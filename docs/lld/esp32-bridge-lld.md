@@ -4361,3 +4361,7 @@ classDiagram
 - The source archive fits again (~3 KB left) by leaving generated files out (`export-ignore`: the protocol
   reference, its Python and C++ outputs, `web/generated/words.json`, `logo/generated/words.h`; owner's §272.5 rule).
 - Known before this plan: `scripts/test_ai_pack.py` still asserts 30 KB for `/ai` (the owner set 34 KB, R34.7).
+- Final review fixes: a `skill_failed` whose id is the question out (`SkillHub::answerFor`) ends the run at once
+  with that reason's code (`RunController::onAskFailed`, 7052 for a reason with none); a bad list answer gets
+  `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
+  checked on the rounded cm.

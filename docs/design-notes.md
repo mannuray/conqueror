@@ -4502,5 +4502,18 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
      looked at).
    - `RULEOUT` marks a remembered thing gone the first two times at a spot, not from the third (our reading of Z9).
    - `EMPTY?` of a word is still 7012: "no move yet" is `ENDED = "`.
-3. **Still to do, one by one with the owner:** the saved programs' names against the new reserved words, OTA flash,
+3. **The final review's fixes (2026-12-07), all of them, each with a test that failed first:**
+   - A question copies the run's memory between the running word's ticks (one lock, held while the skill ticks), so
+     a `WANDER` with a LAUNCHed part asking questions can no longer end the engine's session; a question that breaks
+     answers `stale` and the session goes on.
+   - The bridge ends the run at once with the engine's code when a *question* fails (`MAYBES "zebra` → 7053), not
+     with 7052 a second later.
+   - Questions are answered beside the engine's message reader, so a word started right after a slow question
+     drives at once.
+   - `AREA` before the first pose is kept and centred on the next pose (it was dropped).
+   - Smaller: list answers are clamped to ±1 000 000 cm like number answers; a bad list answer gets `nack
+     BAD_FIELD`; a spot's ±1000 cm range is checked after rounding; `messages.jsonl` stays open for the session;
+     `BLOCKED?` means "the move ended blocked" - the sonar's stop or the engine's own (comment fixed to match the
+     LLD).
+4. **Still to do, one by one with the owner:** the saved programs' names against the new reserved words, OTA flash,
    `ask_time.py` (quiet and busy laptop), the stand check, the owner's floor checks; then the merge question.

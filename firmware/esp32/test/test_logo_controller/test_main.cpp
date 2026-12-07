@@ -1091,6 +1091,33 @@ void test_a_run_that_collected_logs_its_lists() {
   lc->setListPool(nullptr);
 }
 
+// N11 final review I2: the engine's skill_failed for a question (unknown thing, no frame) ends the run at once with
+// its code - never a 7052 a second later; a failure for an old question is dropped.
+void test_a_failed_question_ends_the_run_with_its_code() {
+  runAi("SAY FIRST MAYBES \"zebra");
+  ticks(1);
+  const int32_t id = lastId(kServer);
+  lc->onSkillEnd(kServer, id - 1, logo::SkillEnd::kUnknownThing, g_now);  // an old one: dropped
+  TEST_ASSERT_TRUE(lc->running());
+  lc->onSkillEnd(kServer, id, logo::SkillEnd::kUnknownThing, g_now);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7053"));
+  TEST_ASSERT_FALSE(sent(kServer, "skill_end"));  // no lease: nothing to end
+}
+
+// N11 final review M2: a list answer's numbers are clamped to +-1e6 cm as a number answer is (never an overflow).
+void test_a_huge_list_number_is_clamped() {
+  lc->setListPool(&g_pool);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  const char* json = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[3000000,-3000000]]}";
+  core::WireList wl;
+  TEST_ASSERT_TRUE(core::parseWireList(json, strlen(json), wl));
+  lc->onSkillList(kServer, lastId(kServer), wl, g_now + 500);
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"1000000 -1000000\""));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_run_starts_and_carries_out_moves);
@@ -1165,5 +1192,7 @@ int main() {
   RUN_TEST(test_kept_away_without_a_skill_does_nothing_to_the_program);
   RUN_TEST(test_a_games_moves_are_within_its_speed_cap);
   RUN_TEST(test_a_run_that_collected_logs_its_lists);
+  RUN_TEST(test_a_failed_question_ends_the_run_with_its_code);
+  RUN_TEST(test_a_huge_list_number_is_clamped);
   return UNITY_END();
 }

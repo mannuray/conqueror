@@ -56,7 +56,8 @@ bool Mapper::spot(uint8_t i) {
     ListCursor cur = ListCursor::at(v);
     Value item;
     while (cur.step(m_p, m_p.pool, item) && n < 3) {
-      if (n == 2 || item.tag != VTag::kNum || item.n < -1000000 || item.n > 1000000) n = 3;  // too many / not a cm
+      if (n == 2 || item.tag != VTag::kNum) n = 3;  // too many / not a number
+      else if (item.n <= -1000500 || item.n >= 1000500) n = 3;  // rounds beyond +-1000 cm, as SETXY (review M5)
       else xy[n++] = item.n;
     }
   }

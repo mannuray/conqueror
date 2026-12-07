@@ -110,3 +110,19 @@ def test_a_things_search_book_shares_the_runs_memory() -> None:
     assert sb.looked is b.looked and sb.edges_reached is b.edges_reached and sb.visited is b.visited
     assert sb.candidates is b.maybes_of("toy") and sb.glimpses is b.glimpses_of("toy")
     assert b.search_book(None).candidates is not b.search_book(None).candidates  # no thing: its own
+
+
+def test_an_area_before_any_pose_waits_for_the_next() -> None:
+    """Final review M4: AREA with no pose yet is centred on the next pose, not dropped."""
+    b = RunBook()
+    b.start(1)
+    b.ask_area(2.0, None)
+    assert b.area is None
+    b.on_pose(Pose(1, 0.5, -0.2, 0.0, 0.0, 0.0))
+    assert b.area == (0.5, -0.2, 2.0)
+    b.on_pose(Pose(2, 1.5, 1.0, 0.0, 0.0, 0.0))
+    assert b.area == (0.5, -0.2, 2.0)  # once
+    b.ask_area(0.0, None)
+    assert b.area is None
+    b.ask_area(1.0, Pose(3, 1.0, 1.0, 0.0, 0.0, 0.0))
+    assert b.area == (1.0, 1.0, 1.0)

@@ -102,11 +102,12 @@ void CommandRouter::sendAiAt(int fd) {
 
 // skill_things: one part of the list, parsed from a copy of the message (the views point into it while it is staged:
 // ThingNames::add copies the text). Bad -> BAD_FIELD, over a bound -> TOO_BIG, not the server -> NOT_OWNER.
-// A list answer: the raw frame is read into a WireList on this (the link) task's stack; a bad list is dropped -
-// the question then runs out of time (7052), never half-read (bridge LLD R35.3).
+// A list answer: the raw frame is read into a WireList on this (the link) task's stack; a bad list is nacked
+// BAD_FIELD - the question then runs out of time (7052), never half-read (bridge LLD R35.3).
 void CommandRouter::onList(int fd, int32_t id, uint32_t now) {
   core::WireList wl;
-  if (core::parseWireList(m_text, m_len, wl)) m_logo.onSkillList(fd, id, wl, now);
+  if (!core::parseWireList(m_text, m_len, wl)) return m_out.nack(fd, id, core::BridgeReason::kBadField);
+  m_logo.onSkillList(fd, id, wl, now);
 }
 
 void CommandRouter::onThings(int fd, int32_t id, const core::WsCommand& c) {

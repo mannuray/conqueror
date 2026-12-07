@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import math
 import random
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -88,9 +89,12 @@ def resolve_thing(names: Names, thing: str) -> str | None:
     return None if is_person(thing) else names.resolve(thing)
 
 
-def copy_book(book: RunBook) -> RunBook:
-    """The run's memory as it is now, for a question in a worker thread."""
-    return copy.deepcopy(book)
+def copy_book(book: RunBook, tick_lock: threading.Lock) -> RunBook:
+    """The run's memory as it is now, for a question in a worker thread - copied between the running skill's
+    ticks (`tick_lock`, held by SkillRunner while it ticks in its thread and writes the memory; final review
+    I1: a dict that grew during the copy ended the session). On the loop: at most one tick's wait."""
+    with tick_lock:
+        return copy.deepcopy(book)
 
 
 # ---- RULEOUT / MISSED: on the loop, they change the run's memory

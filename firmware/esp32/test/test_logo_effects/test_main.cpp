@@ -234,6 +234,15 @@ void test_mapper_questions_and_lookfor() {
   TEST_ASSERT_EQUAL(7053, g_err.code);
 }
 
+// N11 final review M5: the range is checked on the rounded cm, as SETXY rounds: 1000.4 is 1000, 1000.6 is not.
+void test_mapper_spot_range_after_rounding() {
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kGoto, {list({1000400, -1000400})}));
+  TEST_ASSERT_EQUAL(1000, g_a.x_cm);
+  TEST_ASSERT_EQUAL(-1000, g_a.y_cm);
+  TEST_ASSERT_FALSE(mapSkill(SkillKind::kGoto, {list({1000600, 0})}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_moves_round_to_whole_cm_and_back_is_negative);
@@ -248,5 +257,6 @@ int main(int, char**) {
   RUN_TEST(test_mapper_spot_out_of_range_7067);
   RUN_TEST(test_mapper_goto_place_and_each_move);
   RUN_TEST(test_mapper_questions_and_lookfor);
+  RUN_TEST(test_mapper_spot_range_after_rounding);
   return UNITY_END();
 }

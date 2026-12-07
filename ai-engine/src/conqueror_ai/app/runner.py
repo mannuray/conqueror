@@ -5,6 +5,7 @@ ends with the driver's finish (a stop sent, control handed back)."""
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable
 from typing import Protocol
@@ -54,13 +55,23 @@ class SkillRunner:
         on_status: Callable[[str, Command], None] | None = None,
         tick_s: float = TICK_S,
         view: TickView | None = None,
+        tick_lock: threading.Lock | None = None,
     ) -> None:
+        """tick_lock: held while the skill ticks (in a worker thread) - the questions copy the run's memory
+        the skill writes only between ticks (AI engine LLD §29.4, N11 final review I1)."""
         self.world, self.perception, self.driver = world, perception, driver
         self.log, self.on_status, self.tick_s = log, on_status, tick_s
         self.finish_error: Exception | None = None  # the stop message failed (the deadman stops the tank)
         self.view = view
+        self.tick_lock = tick_lock
         self.view_errors = 0  # a broken viewer never ends a run (counted, said by the CLI)
         self.last: SkillOut | None = None  # the skill's last out (a move's end word and value, LLD §29.5)
+
+    def _tick(self, skill: Skill, now_s: float, inp: SkillInput) -> SkillOut:
+        if self.tick_lock is None:
+            return skill.tick(now_s, inp)
+        with self.tick_lock:
+            return skill.tick(now_s, inp)
 
     async def run(self, skill: Skill) -> tuple[Result, str]:
         """Until the skill ends, the tank refuses, or a link fails: the result and its detail (the refusal,
@@ -79,7 +90,7 @@ class SkillRunner:
                     continue
                 inp = self.world.input(now - t0, time.time(), state is None)
                 # planning off the event loop (6-21 ms: fan, routes; Z6 review 11) - the snapshot is a copy
-                out = await asyncio.to_thread(skill.tick, now - t0, inp)
+                out = await asyncio.to_thread(self._tick, skill, now - t0, inp)
                 self.last = out
                 try:
                     await self.driver.drive(out.cmd)

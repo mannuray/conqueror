@@ -4454,3 +4454,8 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   `skill_run` / `skill_look` / `skill_area` and every question with its answer. One `DRIVE_TILT_DEG` (limits.py)
   for the moves, `RoamSkill` and `person_walk.py`, tested against `words.yaml`'s `AHEAD`.
 - The rulings behind these are in the plan's ledger and design-notes §276.
+- Final review fixes: `SkillRunner(tick_lock=)` holds a `threading.Lock` while the skill ticks in its thread;
+  `wq.copy_book(book, lock)` and RULEOUT / MISSED take it, so a question never copies a dict the skill is
+  growing. Questions go to `ServeApp._asks` (a queue and its own task per session), so a slow one never holds up
+  a `skill_start`, and one that raises answers `stale`. `RunBook.ask_area(r, pose|None)` keeps an AREA asked
+  before any pose for the next one. `messages.jsonl` stays open for the session.

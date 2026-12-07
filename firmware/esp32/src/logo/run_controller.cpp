@@ -152,6 +152,16 @@ RunOut RunController::onSkillEnd(SkillEnd e, uint32_t, const MoveEnd& mv) {
   return end(kBySkillEnd[static_cast<uint8_t>(e)]);
 }
 
+RunOut RunController::onAskFailed(SkillEnd e, uint32_t now_ms) {
+  RunOut out;
+  if (asking(now_ms) != nullptr) {
+    const uint16_t code = kBySkillEnd[static_cast<uint8_t>(e)];
+    out = end(code != 0 ? code : 7052);  // a question never "succeeds" by failing
+  }
+  m_cur = 0;
+  return out;
+}
+
 // An end the program goes on after, as for any skill: done, caught, a game word's lost / no way, blocked with
 // BLOCKED? (true until the next move ends, as for a move).
 bool RunController::skillGoesOn(SkillEnd e) {
@@ -177,7 +187,9 @@ bool RunController::moveEnded(SkillEnd e, const MoveEnd& mv) {
     default: return false;
   }
   m_ended = w;
-  m_blocked = w == gen::EndWord::kBlocked;  // BLOCKED? keeps one meaning: the sonar's stop
+  // BLOCKED? keeps one meaning for every move: it ended blocked - the bridge's sonar stop or the engine's own
+  // "blocked" (SPIN with no room to turn, a route stuck; Tank Logo LLD §29.3, N11 final review M7)
+  m_blocked = w == gen::EndWord::kBlocked;
   return true;
 }
 

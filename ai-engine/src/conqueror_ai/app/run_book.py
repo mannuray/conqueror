@@ -25,6 +25,7 @@ class RunBook:
         self.run = run
         self.frame: RunFrame | None = None
         self.area: Area | None = None
+        self._area_r: float | None = None  # AREA asked before any pose: centred on the next one
         self.look_for: str | None = None  # the resolved word `LOOKFOR` set (World.goal follows it)
         self.looked = LookedFloor()
         self.edges_reached: set[Cell] = set()
@@ -39,6 +40,8 @@ class RunBook:
         """A pose from the filter: the first one of a run is its origin."""
         if self.run is not None and self.frame is None:
             self.frame = RunFrame(pose)
+        if self.run is not None and self._area_r is not None:
+            self.set_area(self._area_r, pose)
 
     def ready(self, run: int | None) -> bool:
         """A request of this run can be placed: its run is this one, its origin known (else no_frame)."""
@@ -46,7 +49,17 @@ class RunBook:
 
     def set_area(self, r_m: float, pose: Pose) -> None:
         """`AREA r`: r metres round the tank now; 0 clears it."""
+        self._area_r = None
         self.area = None if r_m <= 0 else (pose.x_m, pose.y_m, r_m)
+
+    def ask_area(self, r_m: float, pose: Pose | None) -> None:
+        """`skill_area`: round the pose now, or - none yet - round the next one (final review M4)."""
+        if pose is None and r_m > 0:
+            self.area, self._area_r = None, r_m
+        else:
+            self.area, self._area_r = None, None
+            if pose is not None:
+                self.set_area(r_m, pose)
 
     def maybes_of(self, kind: str) -> Candidates:
         return self.maybes.setdefault(kind, Candidates())

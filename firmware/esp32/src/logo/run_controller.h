@@ -89,6 +89,9 @@ class RunController : private RootVisitor {
   // A skill ended on the laptop. Ignored unless a skill is running (an old end never touches the next word). A new
   // move's ends go to ENDED (m: its end word), LOOKSTILL / CHECK's value is pushed (FALSE when absent).
   RunOut onSkillEnd(SkillEnd e, uint32_t now_ms, const MoveEnd& m = MoveEnd());
+  // The engine could not answer the question out (unknown thing, no frame, stale): the run ends with that
+  // failure's code, as for a word (N11 final review I2). Ignored when no question is out.
+  RunOut onAskFailed(SkillEnd e, uint32_t now_ms);
   static constexpr uint32_t kAskMs = 300;
   static constexpr uint32_t kMapAskMs = 1000;  // the engine words' questions (Tank Logo LLD §29.3); none: 7052
   static constexpr uint32_t kAskGapMs = 100;  // a new question goes out at least this long after the last (~10 Hz)

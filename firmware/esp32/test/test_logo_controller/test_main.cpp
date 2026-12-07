@@ -12,6 +12,7 @@
 #include "../support/wire.h"
 #include "app/logo_controller.h"
 #include "core/skill_hub.h"
+#include "core/wire_list.h"
 #include "fakes/fake_ports.h"
 #include "logo/check_job.h"
 
@@ -28,6 +29,8 @@ app::TelemetryPublisher* tel = nullptr;
 logo::Program g_running, g_checked;
 logo::Vm g_vm, g_launched;
 logo::CheckSpace g_space;
+logo::Cell g_cells[200];
+logo::ListPool g_pool(g_cells, 200);  // Plan N11: list answers (a test gives the controller this pool)
 LogoController* lc = nullptr;
 
 core::Decision g_claim = core::Decision::kSend;
@@ -539,39 +542,126 @@ void test_arc_speed_note() {
 
 // ---- Plan Z2a Task 6: the AI words (bridge LLD R26.4, Tank Logo LLD §24.2) ----
 
-// Review Focus 4: FORWARD 50 then SETXY 0 0 goes back, not on.
-void test_forward_then_setxy_back() {
-  runAi("FORWARD 50  SETXY 0 0");
-  ticks(1);
-  fast(3757, 0, 40);  // 50 cm at 7514 counts per metre
-  done();
-  ticks(1);
-  startedSkill();
-  TEST_ASSERT_EQUAL(3, g_skill_fd);  // the program's phone holds the body
-  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"setxy\",\"to\":{\"fwd_cm\":-50,\"left_cm\":0}"));
-}
-
-// Review Focus 4: after RIGHT 90 the start is on the tank's right (the tank's yaw is + = left).
-void test_right_turn_then_setxy_is_on_the_right() {
-  runAi("FORWARD 50  RIGHT 90  SETXY 0 0");
+// Plan N11 (Tank Logo LLD §29.5): SETXY's spot is the run frame's, whatever the odometry says - the engine turns it.
+void test_setxy_sends_its_run_frame_spot() {
+  runAi("FORWARD 50  RIGHT 90  SETXY 30 50");
   ticks(1);
   fast(3757, 0, 40);
   done();
   ticks(1);
-  fast(3757, 36000 - 9000, 0);  // turned right 90° on the spot
-  done();
-  ticks(1);
-  TEST_ASSERT_TRUE(sent(kServer, "\"to\":{\"fwd_cm\":0,\"left_cm\":-50}"));
-}
-
-void test_area_anchor_sent_relative() {
-  runAi("AREA 2  FORWARD 50  FIND \"ball");
-  ticks(2);  // AREA, then FORWARD
-  fast(3757, 0, 40);
+  fast(3757, 36000 - 9000, 0);
   done();
   ticks(1);
   startedSkill();
-  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"find\",\"thing\":\"ball\",\"area\":{\"r_m\":2,\"fwd_cm\":-50,\"left_cm\":0}"));
+  TEST_ASSERT_TRUE(sent(kServer, "\"run\":1,\"skill\":\"setxy\",\"to\":[30,50]"));
+}
+
+// Every run tells the engine it starts (its next pose is the run's origin); the run number counts up.
+void test_every_run_starts_with_skill_run() {
+  runAi("BEEP");
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_run\",\"run\":1}"));
+  TEST_ASSERT_EQUAL(1, lc->runNumber());
+  lc->onStop(3, 9, g_now);
+  runAi("BEEP");
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_run\",\"run\":2}"));
+  TEST_ASSERT_EQUAL(2, lc->runNumber());
+}
+
+// AREA and LOOKFOR go to the engine when they run; a move carries the LOOKFOR thing until it is cleared.
+void test_area_and_lookfor_go_to_the_engine_at_once() {
+  runAi("AREA 2  LOOKFOR \"ball  GOTO [0 100]  LOOKFOR \"  GOTO [0 0]");
+  ticks(3);
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_area\",\"run\":1,\"r_m\":2}"));
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_look\",\"run\":1,\"thing\":\"ball\"}"));
+  startedSkill();
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"goto\",\"to\":[0,100],\"look_for\":\"ball\"}"));
+  TEST_ASSERT_FALSE(sent(kServer, "\"area\""));
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now);
+  ticks(2);
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_look\",\"run\":1,\"thing\":\"\"}"));
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"goto\",\"to\":[0,0]}"));
+}
+
+// FIND keeps its old message (no run: an engine without the run's frame still does it).
+void test_find_carries_no_run() {
+  runAi("FIND \"ball");
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_start\",\"id\":"));
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"find\",\"thing\":\"ball\"}"));
+  TEST_ASSERT_EQUAL(0, fakes::countTo(kServer, "\"run\":1,\"skill\""));
+}
+
+// A map question carries the run; its list answer comes through the hub as a WireList.
+void test_map_question_and_its_list_answer() {
+  lc->setListPool(&g_pool);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(kServer, "\"run\":1,\"q\":\"maybes\",\"thing\":\"ball\""));
+  const char* json = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[120,40],[-30,200]]}";
+  core::WireList wl;
+  TEST_ASSERT_TRUE(core::parseWireList(json, strlen(json), wl));
+  lc->onSkillList(kServer, lastId(kServer), wl, g_now + 500);  // within its 1 s
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"120 40\""));
+}
+
+// skill_done's "ended" reaches ENDED; no_frame / no_place end the program 7052 / 7068.
+void test_move_ends_reach_ended_and_the_engine_refusals() {
+  runAi("GOTO [10 0]  SAY ENDED  GOTO [10 0]");
+  ticks(1);
+  logo::MoveEnd m;
+  m.ended = logo::gen::EndWord::kNoRoute;
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now, m);
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"no_route\""));
+  ticks(120);  // SAY's pause, then the second GOTO
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kNoFrame, g_now);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7052"));
+  runAi("GOTO \"attic");
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"goto\",\"place\":\"attic\""));
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kNoPlace, g_now);
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7068"));
+}
+
+// STOP during a GOTO: 7040, and the lease ends with skill_end stop.
+void test_stop_during_goto_ends_7040_and_the_lease() {
+  runAi("GOTO [0 100]  BEEP");
+  ticks(1);
+  const int32_t id = g_skill_id;
+  lc->onPrimitiveEnd(skillEnd(core::EndReason::kStop), g_now);
+  lc->onMotionEvent(core::MotionEvent::kStop, g_now);
+  TEST_ASSERT_TRUE(sent(kServer, "\"why\":\"stop\""));
+  TEST_ASSERT_EQUAL(id, lastId(kServer));
+  TEST_ASSERT_EQUAL(-1, g_hub.leaseId());
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7040"));
+}
+
+// Review Focus 1: an answer or end for the ended run's id, after STOP and a new RUN, never reaches the new run.
+void test_late_answer_after_stop_is_dropped() {
+  lc->setListPool(&g_pool);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  const int32_t old = lastId(kServer);
+  lc->onStop(3, 9, g_now);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  const int32_t now_id = lastId(kServer);
+  TEST_ASSERT_TRUE(now_id != old);
+  const char* json = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[7,7]]}";
+  core::WireList wl;
+  TEST_ASSERT_TRUE(core::parseWireList(json, strlen(json), wl));
+  lc->onSkillList(kServer, old, wl, g_now);
+  lc->onSkillEnd(kServer, old, logo::SkillEnd::kNotFound, g_now);
+  ticks(1);
+  TEST_ASSERT_TRUE(lc->running());
+  TEST_ASSERT_FALSE(sent(3, "\"text\":\"7 7\""));
+  const char* mine = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[8,9]]}";
+  TEST_ASSERT_TRUE(core::parseWireList(mine, strlen(mine), wl));
+  lc->onSkillList(kServer, now_id, wl, g_now);
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"8 9\""));
 }
 
 void test_ask_answer_pushes_true() {
@@ -1027,9 +1117,14 @@ int main() {
   RUN_TEST(test_step_mode_holds_a_go_and_step_drives_on);
   RUN_TEST(test_the_program_s_end_stops_a_go);
   RUN_TEST(test_losing_the_drive_during_a_go_never_stops_the_new_driver);
-  RUN_TEST(test_forward_then_setxy_back);
-  RUN_TEST(test_right_turn_then_setxy_is_on_the_right);
-  RUN_TEST(test_area_anchor_sent_relative);
+  RUN_TEST(test_setxy_sends_its_run_frame_spot);
+  RUN_TEST(test_every_run_starts_with_skill_run);
+  RUN_TEST(test_area_and_lookfor_go_to_the_engine_at_once);
+  RUN_TEST(test_find_carries_no_run);
+  RUN_TEST(test_map_question_and_its_list_answer);
+  RUN_TEST(test_move_ends_reach_ended_and_the_engine_refusals);
+  RUN_TEST(test_stop_during_goto_ends_7040_and_the_lease);
+  RUN_TEST(test_late_answer_after_stop_is_dropped);
   RUN_TEST(test_ask_answer_pushes_true);
   RUN_TEST(test_ask_timeout_pushes_false);
   RUN_TEST(test_answer_to_an_old_question_is_dropped);

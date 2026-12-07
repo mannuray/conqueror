@@ -1,6 +1,7 @@
 // RunController: the two parts (Tank Logo LLD §26.4) - turns, the questions' one-at-a-time rule, LAUNCH and what
 // only the main program may do. The rest of the runner is run_controller.cpp.
 #include "logo/generated/words.h"
+#include "logo/list_pool.h"
 #include "logo/run_controller.h"
 
 namespace cq {
@@ -47,7 +48,7 @@ void RunController::slice(const RunTelem& t, uint32_t now_ms, RunOut& out) {
     sendAsk(now_ms, out);
     return;
   }
-  if (!due(now_ms)) return;
+  if (!due(now_ms, out)) return;
   step(t, now_ms, out);
   out.part = m_cur;
 }
@@ -65,24 +66,80 @@ uint32_t RunController::wakeAt() const {
   return w;
 }
 
-// The answer is the asking part's: the one whose question is out (one at a time, LLD §26.4).
-RunOut RunController::onAskAnswer(int32_t value, uint32_t now_ms) {
+// The part whose question is out and still in time (one at a time, LLD §26.4): m_cur is set to it; null when none.
+RunController::Part* RunController::asking(uint32_t now_ms) {
   for (m_cur = 0; m_cur < 2; ++m_cur) {
-    const Part& p = cur();
-    const bool out = p.state == RunState::kAsking && !p.ask_held && static_cast<int32_t>(now_ms - p.ask_deadline) < 0;
-    if (out) {
-      answer(value);
-      break;
-    }
+    Part& p = cur();
+    if (p.state == RunState::kAsking && !p.ask_held && static_cast<int32_t>(now_ms - p.ask_deadline) < 0) return &p;
   }
+  m_cur = 0;
+  return nullptr;
+}
+
+// The answer is the asking part's.
+RunOut RunController::onAskAnswer(int32_t value, uint32_t now_ms) {
+  if (asking(now_ms) != nullptr) answer(value);
   m_cur = 0;
   return RunOut();
 }
 
-// What only the main program may do: move the tank or its camera, set where it may go, a skill (LLD §26.3).
-bool RunController::mainOnly(ActKind k) const {
-  return waitsForMotion(k) || k == ActKind::kGo || k == ActKind::kHold || k == ActKind::kSpeed || k == ActKind::kLook ||
-         k == ActKind::kLookHome || k == ActKind::kSkill || k == ActKind::kArea;
+// A list answer (Tank Logo LLD §29.4): only for a question that gives a list, built in the pool and pushed.
+RunOut RunController::answerList(const core::WireList& wl, uint32_t now_ms) {
+  RunOut out;
+  Part* p = asking(now_ms);
+  const bool gives_list = p != nullptr && isMapAsk(p->ask_q) && p->ask_q != AskQ::kInarea && p->ask_q != AskQ::kFree &&
+                          p->ask_q != AskQ::kRuleout && p->ask_q != AskQ::kMissed;
+  if (gives_list) {
+    Value v = kEmptyList;
+    p->vm->resume(kEmptyList);  // the last answer (a root until replaced) is garbage now: free to collect
+    if (!buildList(wl, v)) out = end(7035);
+    else {
+      p->vm->resume(v);
+      p->state = RunState::kRunning;
+    }
+  }
+  m_cur = 0;
+  return out;
+}
+
+// The tokens into a pool list, from the back (as FPUT builds): every cell it needs is free before the first is
+// taken - one collection if not (the half-built list is never a root to lose).
+bool RunController::buildList(const core::WireList& wl, Value& out) {
+  using K = core::WireList::K;
+  uint32_t cells = 0;
+  for (uint8_t i = 1; i < wl.n; ++i) cells += wl.toks[i].k != K::kClose ? 1u : 0u;  // each item, but the outer [
+  if (m_pool == nullptr) return cells == 0;
+  if (m_pool->freeCells() < cells) m_pool->collect(*this);
+  if (m_pool->freeCells() < cells) return false;
+  Value acc[core::WireList::kMaxDepth + 1];
+  uint8_t d = 0;
+  for (int i = wl.n - 1; i >= 0; --i) {
+    const core::WireList::Tok& t = wl.toks[i];
+    if (t.k == K::kClose) {
+      acc[d++] = kEmptyList;
+      continue;
+    }
+    const Value item = t.k == K::kNum ? Value{VTag::kNum, t.n * 1000} : acc[--d];
+    if (d == 0) {
+      out = item;
+      return true;
+    }
+    acc[d - 1] = poolRef(m_pool->alloc(item, acc[d - 1]));
+  }
+  return true;
+}
+
+// What only the main program may do: move the tank or its camera, set where it may go or what it looks for, a
+// skill, mark the map (LLD §26.3, §29.6).
+bool RunController::mainOnly(const Action& a) const {
+  static constexpr ActKind kMain[] = {ActKind::kGo,   ActKind::kHold,  ActKind::kSpeed, ActKind::kLook,
+                                      ActKind::kLookHome, ActKind::kSkill, ActKind::kArea,  ActKind::kLookFor};
+  if (a.kind == ActKind::kAsk) return a.ask_q == AskQ::kRuleout || a.ask_q == AskQ::kMissed;
+  if (waitsForMotion(a.kind)) return true;
+  for (const ActKind k : kMain) {
+    if (k == a.kind) return true;
+  }
+  return false;
 }
 
 // LAUNCH: the second part starts at the block's entry; one at a time (7058).

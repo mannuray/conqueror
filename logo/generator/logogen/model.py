@@ -264,11 +264,27 @@ SKILL_ENDS = {
     "refused",  # the engine couldn't do the word just then (7064, design-notes §236)
     "stop",  # not the laptop's end: the STOP key (a tank-side ending)
     "caught",  # the bridge's game mode caught the tank: the word ends, no error (Tank Logo LLD §27.1)
+    "no_frame",  # the engine has no frame for this run (Tank Logo LLD §29.5)
+    "no_place",  # GOTO "name: no place of that name on the map (7068)
 }
 
 
+def _wire_list(a: list[Any]) -> str:
+    """A list answer as the engine sends it, without spaces: [[120,40],[-30,200]] (whole numbers, nested lists)."""
+    parts: list[str] = []
+    for x in a:
+        if isinstance(x, list):
+            parts.append(_wire_list(cast(list[Any], x)))
+        elif isinstance(x, int) and not isinstance(x, bool):
+            parts.append(str(x))
+        else:
+            raise TypeError(f"world: list answer item {x!r} is not a whole number or a list")
+    return "[" + ",".join(parts) + "]"
+
+
 def _answers(raw: list[Any]) -> str:
-    """world.answers: true / false / a number of cm / null (no answer in time), one per question asked."""
+    """world.answers: true / false / a number of cm / a list (Tank Logo LLD §29.4) / null (no answer in time), one
+    per question asked."""
     out: list[str] = []
     for a in raw:
         if a is None:
@@ -277,19 +293,34 @@ def _answers(raw: list[Any]) -> str:
             out.append("1" if a else "0")
         elif isinstance(a, int):
             out.append(str(a))
+        elif isinstance(a, list):
+            out.append(_wire_list(cast(list[Any], a)))
         else:
-            raise ValueError(f"world: answer {a!r} is not true, false, a number or null")
+            raise ValueError(f"world: answer {a!r} is not true, false, a number, a list or null")
     return " ".join(out)
 
 
-def _skill_ends(raw: list[Any]) -> str:
+def _skill_ends(raw: list[Any], end_words: list[str]) -> str:
+    """world.skill_ends: a SkillEnd name, {ended: <end word>} (skill_done with "ended") or {value: true / false}
+    (skill_done with "value", LOOKSTILL / CHECK) - Tank Logo LLD §29.3."""
+    out: list[str] = []
     for e in raw:
-        if str(e) not in SKILL_ENDS:
+        if isinstance(e, dict):
+            d = cast(dict[str, Any], e)
+            if "ended" in d and str(d["ended"]) in end_words:
+                out.append(f"ended:{d['ended']}")
+            elif "value" in d and isinstance(d["value"], bool):
+                out.append(f"value:{1 if d['value'] else 0}")
+            else:
+                raise ValueError(f"world: skill end {e!r} is not {{ended: <end word>}} or {{value: true / false}}")
+        elif str(e) in SKILL_ENDS:
+            out.append(str(e))
+        else:
             raise ValueError(f"world: skill end {e!r} is not one of {sorted(SKILL_ENDS)}")
-    return " ".join(str(e) for e in raw)
+    return " ".join(out)
 
 
-def _load_run_cases(path: Path) -> list[RunCase]:
+def _load_run_cases(path: Path, end_words: list[str]) -> list[RunCase]:
     out: list[RunCase] = []
     for c in yaml.safe_load(path.read_text()):
         if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
@@ -305,7 +336,7 @@ def _load_run_cases(path: Path) -> list[RunCase]:
             cut_short=_bits(world.get("cut_short", [])),
             stuck=_bits(world.get("stuck", [])),
             answers=_answers(world.get("answers", [])),
-            skill_ends=_skill_ends(world.get("skill_ends", [])),
+            skill_ends=_skill_ends(world.get("skill_ends", []), end_words),
             caught=bool(world.get("caught", False)),
         )
         if ends != "finished":
@@ -351,7 +382,7 @@ def load(root: Path) -> Spec:
         person_words=[str(w).lower() for w in raw.get("person_words", [])],
         end_words=[str(w) for w in raw.get("end_words", [])],
     )
-    spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml")
+    spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml", spec.end_words)
     _check_preset_data(spec)
     for r in spec.run_cases:
         if r.end_code and r.end_code not in spec.errors:

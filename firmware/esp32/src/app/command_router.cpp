@@ -52,11 +52,18 @@ const CommandRouter::Route CommandRouter::kRoutes[] = {
     // Plan Z2a (bridge LLD R26.2): the skill server
     {K::kSkillThings, [](C& r, int fd, int32_t id, const W& c, uint32_t) { r.onThings(fd, id, c); }},
     {K::kSkillAnswer, [](C& r, int fd, int32_t, const W& c, uint32_t now) {
+       if (c.value_list) return r.onList(fd, c.id, now);  // Plan N11: a list, read from the frame itself (R35.3)
        r.m_logo.onSkillAnswer(fd, c.id, c.value, now);
        if (r.m_game.on_answer != nullptr && r.m_hub != nullptr && fd == r.m_hub->server()) r.m_game.on_answer(c.id, c.value, now);  // R34: back_ok
      }},
     {K::kSkillDrive, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_motion.onSkillDrive(fd, c.id, c.v, c.rate_ddps, now); }},
-    {K::kSkillDone, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_logo.onSkillEnd(fd, c.id, logo::SkillEnd::kDone, now); }},
+    {K::kSkillDone, [](C& r, int fd, int32_t, const W& c, uint32_t now) {
+       logo::MoveEnd m;  // Plan N11 (Tank Logo LLD §29.3): a new move's end word, LOOKSTILL / CHECK's value
+       m.ended = c.ended;
+       m.has_value = c.has_value && c.value_bool;
+       m.value = m.has_value && c.value != 0;
+       r.m_logo.onSkillEnd(fd, c.id, logo::SkillEnd::kDone, now, m);
+     }},
     {K::kSkillFailed, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_logo.onSkillEnd(fd, c.id, c.skill_end, now); }},
     // Plan Z2b-1 (bridge LLD R27.1): around a teach; the hub ignores it from anyone but the server
     {K::kSkillLearning, [](C& r, int fd, int32_t, const W& c, uint32_t) { if (r.m_hub != nullptr) r.m_hub->onLearning(fd, c.on); }},
@@ -95,6 +102,13 @@ void CommandRouter::sendAiAt(int fd) {
 
 // skill_things: one part of the list, parsed from a copy of the message (the views point into it while it is staged:
 // ThingNames::add copies the text). Bad -> BAD_FIELD, over a bound -> TOO_BIG, not the server -> NOT_OWNER.
+// A list answer: the raw frame is read into a WireList on this (the link) task's stack; a bad list is dropped -
+// the question then runs out of time (7052), never half-read (bridge LLD R35.3).
+void CommandRouter::onList(int fd, int32_t id, uint32_t now) {
+  core::WireList wl;
+  if (core::parseWireList(m_text, m_len, wl)) m_logo.onSkillList(fd, id, wl, now);
+}
+
 void CommandRouter::onThings(int fd, int32_t id, const core::WsCommand& c) {
   if (m_hub == nullptr || m_len >= sizeof m_copy) return m_out.nack(fd, id, core::BridgeReason::kTooBig);
   memcpy(m_copy, m_text, m_len);

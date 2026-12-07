@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "core/motion_link.h"
+#include "core/wire_list.h"
 #include "core/motion_service.h"
 #include "logo/effects.h"
 #include "logo/odometry.h"
@@ -38,6 +39,12 @@ enum class RunState : uint8_t { kIdle, kRunning, kMotion, kWaiting, kAsking, kSk
 // How a skill ended on the laptop (Tank Logo LLD §24.2); tank-side endings come through onMotionEvent.
 enum class SkillEnd : uint8_t { kDone, kNotFound, kLost, kOutsideArea, kNoWay, kBlocked, kUnknownThing, kStale, kLearning, kRefused, kCaught, kNoFrame, kNoPlace };
 enum class RunEvent : uint8_t { kLogoStop, kStep, kBatteryLow, kTilt };
+// skill_done's extras (Tank Logo LLD §29.3): a new move's end word, LOOKSTILL / CHECK's value.
+struct MoveEnd {
+  gen::EndWord ended = gen::EndWord::kNone;  // kNone: none sent (a done move is "done")
+  bool has_value = false;
+  bool value = false;
+};
 
 // What the host does now: at most one action, a line event, or the ending.
 struct RunOut {
@@ -72,12 +79,18 @@ class RunController : private RootVisitor {
   RunOut onMotionEvent(core::MotionEvent e);           // STOP, release, page gone … (also between motions)
   RunOut onEvent(RunEvent e);
   RunOut abort(uint16_t code) { return end(code); }  // bridge LLD R34: game mode ends the run (7066 / 7060 / 7061)
-  // The laptop's answer to the question just asked: SEE? 1 / 0, HOWFAR cm (-1 = not seen). Ignored when no question
-  // is waiting or its 300 ms are over (the runner then goes on with FALSE / -1).
+  // The laptop's answer to the question just asked: SEE? / INAREA? / FREE? 1 / 0, HOWFAR cm (-1 = not seen),
+  // RULEOUT / MISSED any (an acknowledgement); a number for a list question is []. Ignored when no question is
+  // waiting or its time is over (SEE? / HOWFAR then go on with FALSE / -1; the map questions have ended 7052).
   RunOut onAskAnswer(int32_t value, uint32_t now_ms);
-  // A skill ended on the laptop. Ignored unless a skill is running (an old end never touches the next word).
-  RunOut onSkillEnd(SkillEnd e, uint32_t now_ms);
+  // A list answer (POS / WHERE / MAYBES … , Tank Logo LLD §29.4), built in the pool for the asking part; a pool too
+  // full even after a collection ends 7035. Ignored as onAskAnswer, and for a question that does not give a list.
+  RunOut answerList(const core::WireList& wl, uint32_t now_ms);
+  // A skill ended on the laptop. Ignored unless a skill is running (an old end never touches the next word). A new
+  // move's ends go to ENDED (m: its end word), LOOKSTILL / CHECK's value is pushed (FALSE when absent).
+  RunOut onSkillEnd(SkillEnd e, uint32_t now_ms, const MoveEnd& m = MoveEnd());
   static constexpr uint32_t kAskMs = 300;
+  static constexpr uint32_t kMapAskMs = 1000;  // the engine words' questions (Tank Logo LLD §29.3); none: 7052
   static constexpr uint32_t kAskGapMs = 100;  // a new question goes out at least this long after the last (~10 Hz)
   RunState state() const { return m_parts[0].state; }  // the main program's
   bool going() const { return m_going; }  // a GO drives on in the background (LLD §22): keep it alive each tick
@@ -93,6 +106,7 @@ class RunController : private RootVisitor {
     }
   }
   bool gameWordGoesOn(SkillEnd e) const;
+  bool skillGoesOn(SkillEnd e);
   // One part's own state (Tank Logo LLD §26.4); moving, skills, GO, SPEED and AREA belong to the main part alone.
   struct Part {
     Vm* vm = nullptr;
@@ -111,7 +125,7 @@ class RunController : private RootVisitor {
   void slice(const RunTelem& t, uint32_t now_ms, RunOut& out);  // the current part's turn
   bool otherAsking() const;      // the other part's question is out (one question at a time)
   bool launch(const Action& a);  // LAUNCH: false = one already runs (7058)
-  bool mainOnly(ActKind k) const;
+  bool mainOnly(const Action& a) const;
   void step(const RunTelem& t, uint32_t now_ms, RunOut& out);
   void effect(const RunTelem& t, uint32_t now_ms, RunOut& out);
   void carry(const Action& a, const RunTelem& t, uint32_t now_ms, RunOut& out);
@@ -121,8 +135,12 @@ class RunController : private RootVisitor {
   RunOut end(uint16_t code);
   RunOut endWith(uint16_t code, uint16_t line, const char* msg);
   bool carryAi(const Action& a, const RunTelem& t, uint32_t now_ms, RunOut& out);  // kAsk / kArea / kSkill
-  bool due(uint32_t now_ms);  // a waiting or asking state is over (an unanswered question gets FALSE / -1)
+  // A waiting or asking state is over (an unanswered SEE? / HOWFAR gets FALSE / -1; a map question ends 7052, out)
+  bool due(uint32_t now_ms, RunOut& out);
   void answer(int32_t value);
+  Part* asking(uint32_t now_ms);  // the part whose question is out and still in time (sets m_cur), or null
+  bool buildList(const core::WireList& wl, Value& out);  // false: the pool is too full (7035)
+  bool moveEnded(SkillEnd e, const MoveEnd& m);  // a new move's end that goes to ENDED: true (the program goes on)
   void sendAsk(uint32_t now_ms, RunOut& out);  // the kAsk goes out now (see kAskGapMs)
   bool active() const { return m_parts[0].state != RunState::kIdle && m_parts[0].state != RunState::kEnded; }
 
@@ -139,10 +157,13 @@ class RunController : private RootVisitor {
   bool m_blocked = false;
   bool m_going = false;  // GO (LLD §22)
   uint32_t m_next_ask = 0;  // the earliest time the next question may go out (both parts)
-  uint8_t m_area_m = 0;   // AREA (0 = none) and where it was set, in the run's frame
-  Pose m_area_at;
-  char m_thing[25] = "";  // the running skill's thing, for 7050 / 7051 / 7053 / 7054
+  char m_thing[25] = "";  // the running skill's thing, for 7050 / 7051 / 7053 / 7054 / 7068
   bool m_game_word = false;  // the running skill is FACE / ESCAPE / FOLLOW: lost / no_way end it, not the program
+  // Plan N11 (Tank Logo LLD §29.3, §29.6)
+  gen::EndWord m_ended = gen::EndWord::kNone;  // ENDED: how the last new move ended ("" before the first)
+  bool m_new_move = false;    // the running skill is GOTO / GOTO.NEAR / GOTO.FOR / APPROACH / SPIN
+  bool m_value_move = false;  // the running skill is LOOKSTILL / CHECK: its end pushes a value
+  char m_look_for[25] = "";   // LOOKFOR's thing, carried by every move ("" = none)
 };
 
 }  // namespace logo

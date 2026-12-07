@@ -48,6 +48,8 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
   if (!m_rc.start(m_prog, cfg, telem(), now)) return m_out.nack(fd, id, core::BridgeReason::kCheckAgain);
   m_running = true;
   m_skill_id = -1;
+  ++m_run;  // the engine's next pose is this run's origin (Tank Logo LLD §29.5) - sent while a server is connected
+  if (m_hub != nullptr) toEngine(core::jsonSkillRun(m_out.buf(), m_out.cap(), m_run));
   m_fd = fd;
   m_wait_ack = m_has_pending = false;
   m_hold_until = m_last_pose = now;

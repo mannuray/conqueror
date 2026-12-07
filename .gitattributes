@@ -22,3 +22,7 @@ docs/protocol/reference.md export-ignore
 protocol/python/conqueror_protocol/generated.py export-ignore
 firmware/esp32/web/generated/words.json export-ignore
 firmware/esp32/src/logo/generated/words.h export-ignore
+# Plan N11 Task 4 (the same rule): the protocol's generated C++ and the help page's protocol table, made by protogen
+# from protocol/defs
+firmware/uno/src/generated/** export-ignore
+firmware/esp32/src/generated/** export-ignore

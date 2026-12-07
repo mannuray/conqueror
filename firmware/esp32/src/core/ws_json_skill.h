@@ -7,13 +7,9 @@
 #include "core/game_mode.h"
 #include "logo/effects.h"
 #include "logo/program.h"
-#include "logo/relative.h"
 
 namespace cq {
 namespace core {
-
-// A place relative to the tank now (cm; forward +, left +): one type with logo::relative()'s result.
-using FwdLeft = logo::FwdLeft;
 
 // Why the lease ended from the tank's side (skill_end "why").
 enum class LeaseEnd : uint8_t { kStop, kDeadman, kPage, kOwner, kEnded, kCaught };  // kCaught: game mode (R34)
@@ -21,14 +17,12 @@ enum class LeaseEnd : uint8_t { kStop, kDeadman, kPage, kOwner, kEnded, kCaught 
 // {"t":"skill_ask","id":n,"q":"see?"|"howfar","thing":"toy"}
 // game: a person question in a game run - `"game":true` (bridge LLD R34.3, the engine answers from PersonWatch)
 size_t jsonSkillAsk(char* out, size_t cap, int32_t id, logo::AskQ q, const char* thing, bool game = false);
-// {"t":"skill_start","id":n,"skill":"find"|"wander"|"explore"|"setxy", find: "thing", wander: "s", setxy: "to" {...},
-//  and, when the action has an AREA, "area":{"r_m","fwd_cm","left_cm"}}. `to` and `area` are relative to the tank now.
-size_t jsonSkillStart(char* out, size_t cap, int32_t id, const logo::Action& a, FwdLeft to, FwdLeft area);
 // Plan N11 (bridge LLD R35.2): an AskQ from the Action; the engine words' questions carry the run and their thing
 // or spot ("at":[x,y]); SEE? / HOWFAR go out as above (no run).
 size_t jsonSkillAsk(char* out, size_t cap, int32_t id, const logo::Action& a, uint16_t run, bool game = false);
-// Plan N11: a skill with its run; the new moves and SETXY place things in the run frame ("to":[x,y]), a move with a
-// LOOKFOR on also "look_for"; the other skills as below (no area: the engine keeps it, skill_area).
+// {"t":"skill_start","id":n,"skill":"find"|"wander"|"explore"|"face"|"escape"|"follow", and its thing / s / cm};
+// the new moves and SETXY with "run" and their spots in the run frame ("to":[x,y]), a move with a LOOKFOR on also
+// "look_for" (Tank Logo LLD §29.5, bridge LLD R35.2). No area: the engine keeps it (skill_area).
 size_t jsonSkillStart(char* out, size_t cap, int32_t id, const logo::Action& a, uint16_t run);
 // {"t":"skill_run","run":n} - a run starts: the engine's next pose is its origin
 size_t jsonSkillRun(char* out, size_t cap, uint16_t run);

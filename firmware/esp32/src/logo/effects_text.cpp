@@ -91,15 +91,7 @@ void move(const Action& a, char* out, size_t cap) {
 
 bool isMove(SkillKind k) { return k >= SkillKind::kGoto && !isGameWord(k); }
 
-// " AREA 2 AT x y" (cm, the run's frame) when an AREA is on.
-void areaText(const Action& a, char* out, size_t cap) {
-  if (!a.has_area) return;
-  const size_t n = strlen(out);
-  snprintf(out + n, cap - n, " AREA %u AT %ld %ld", a.area_m, static_cast<long>(a.area_at.x_mm / 10),
-           static_cast<long>(a.area_at.y_mm / 10));
-}
-
-// FIND ball / WANDER 10 / EXPLORE / SETXY 20 30, then the area; the new moves as move().
+// FIND ball / WANDER 10 / EXPLORE / SETXY 20 30; the new moves as move().
 void skill(const Action& a, char* out, size_t cap) {
   if (isMove(a.skill)) {
     move(a, out, cap);
@@ -115,7 +107,6 @@ void skill(const Action& a, char* out, size_t cap) {
     case SkillKind::kFollow: snprintf(out, cap, "FOLLOW %s %u", a.thing, a.seconds); break;
     default: break;
   }
-  areaText(a, out, cap);
 }
 
 // LOOKFOR ball / LOOKFOR (cleared)

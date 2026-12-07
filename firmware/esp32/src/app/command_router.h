@@ -55,6 +55,7 @@ class CommandRouter {
   void onHello(int fd, const core::WsCommand& c);
   bool registerServer(int fd, const core::WsCommand& c);
   void sendAiAt(int fd);
+  void onList(int fd, int32_t id, uint32_t now);  // skill_answer with a list (Plan N11)
   void onThings(int fd, int32_t id, const core::WsCommand& c);
 
   DriveController& m_drive;

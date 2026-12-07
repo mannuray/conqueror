@@ -97,7 +97,17 @@ def test_world_answers_and_skill_ends_are_carried_and_checked() -> None:
     with pytest.raises(ValueError, match="answer"):
         model._answers(["yes"])  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(ValueError, match="skill end"):
-        model._skill_ends(["gone"])  # pyright: ignore[reportPrivateUsage]
+        model._skill_ends(["gone"], [])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_world_list_answers_end_words_and_values() -> None:  # Plan N11 (Tank Logo LLD §29.3-§29.4)
+    assert model._answers([[[120, 40], [-30, 200]], []]) == "[[120,40],[-30,200]] []"  # pyright: ignore[reportPrivateUsage]
+    ends = model._skill_ends([{"ended": "seen"}, {"value": False}, "no_place"], ["seen"])  # pyright: ignore[reportPrivateUsage]
+    assert ends == "ended:seen value:0 no_place"
+    with pytest.raises(ValueError, match="skill end"):
+        model._skill_ends([{"ended": "gone"}], ["seen"])  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(TypeError, match="list answer"):
+        model._answers([[1.5]])  # pyright: ignore[reportPrivateUsage]
 
 
 def test_every_word_has_a_colour_group() -> None:

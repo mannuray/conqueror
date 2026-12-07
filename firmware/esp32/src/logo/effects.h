@@ -46,8 +46,8 @@ struct Action {
   uint8_t n_notes = 0;                 // kTone
   Note notes[NoteReader::kMaxNotes];
   char text[128] = "";                 // kSay
-  // The AI words (Tank Logo LLD §24.2). Places are in the run's own frame (x right, y ahead, as Odometry reports);
-  // the host turns them into the tank's frame.
+  // The AI words (Tank Logo LLD §24.2, §29). Spots are in the run's frame (x right, y ahead of where it started),
+  // the engine's (Tank Logo LLD §29.5).
   AskQ ask_q = AskQ::kSee;             // kAsk
   SkillKind skill = SkillKind::kFind;  // kSkill
   char thing[25] = "";                 // kAsk / kSkill FIND, FACE, ESCAPE, FOLLOW: the thing's / person's word, lower case
@@ -58,9 +58,7 @@ struct Action {
   bool by_place = false;               // kSkill GOTO: to the place named in `thing`, not to x / y
   char look_for[25] = "";              // kSkill (a move) / kLookFor: the LOOKFOR thing, "" = none
   int16_t spin_deg = 0;                // kSkill SPIN: right +
-  bool has_area = false;               // kSkill: an AREA is on - the next three are valid
-  uint8_t area_m = 0;                  // kArea: the new radius (0 = none); kSkill: the radius that is on
-  Pose area_at;                        // kSkill: where the AREA was set
+  uint8_t area_m = 0;                  // kArea: the new radius (0 = none); the engine keeps it (skill_area)
 };
 
 struct MapState {

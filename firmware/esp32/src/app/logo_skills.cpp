@@ -1,9 +1,8 @@
-// LogoController: the AI words (Plan Z2a, bridge LLD R26.4, Tank Logo LLD §24.2) - questions and skills through the
-// SkillHub, places relative to the tank, and every end of the drive lease. Every end of a live lease goes through
+// LogoController: the AI words (Plan Z2a, bridge LLD R26.4, Tank Logo LLD §24.2, §29) - questions and skills through
+// the SkillHub, AREA / LOOKFOR to the engine, and every end of the drive lease. Every end of a live lease goes through
 // endLease() once: the hub forgets it, skill_end tells the server why (unless it ended the skill itself or is gone),
 // the skill's drive stops and the holder loses the camera. Stale answers / ends are the hub's to spot (by id + fd).
 #include "app/logo_controller.h"
-#include "logo/relative.h"
 #include "logo/words.h"
 
 namespace cq {
@@ -50,20 +49,28 @@ static_assert(sizeof kBySkillDrive / sizeof kBySkillDrive[0] == static_cast<size
 void LogoController::carryAi(const logo::Action& a, uint32_t now) {
   if (a.kind == logo::ActKind::kAsk) return ask(a, now);
   if (a.kind == logo::ActKind::kSkill) return startSkill(a, now);
-  speedWhileGoing(a, now);  // SPEED while a GO drives on; WAIT / WAIT UNTIL / AREA: nothing to do here
+  if (a.kind == logo::ActKind::kArea) return toEngine(core::jsonSkillArea(m_out.buf(), m_out.cap(), m_run, a.area_m));
+  if (a.kind == logo::ActKind::kLookFor) {
+    return toEngine(core::jsonSkillLook(m_out.buf(), m_out.cap(), m_run, a.look_for));
+  }
+  speedWhileGoing(a, now);  // SPEED while a GO drives on; WAIT / WAIT UNTIL: nothing to do here
 }
 
-// SEE? / HOWFAR: the question goes to the server (none: the runner's 300 ms give FALSE / -1).
+// The message just built in m_out goes to the skill server, if one is connected (none: the engine starts afresh).
+void LogoController::toEngine(size_t len) {
+  if (m_hub != nullptr && m_hub->server() >= 0) m_out.to(m_hub->server(), len);
+}
+
+// A question goes to the server (none: SEE? / HOWFAR's 300 ms give FALSE / -1; a map question's 1 s ends 7052).
 void LogoController::ask(const logo::Action& a, uint32_t now) {
   if (m_hub == nullptr) return;
   const int32_t id = m_hub->ask(a.ask_q, a.thing, now);
   const bool game = m_prog.game && logo::isPersonWord(a.thing);  // the engine answers from PersonWatch (§27)
-  if (id >= 0) m_out.to(m_hub->server(), core::jsonSkillAsk(m_out.buf(), m_out.cap(), id, a.ask_q, a.thing, game));
+  if (id >= 0) m_out.to(m_hub->server(), core::jsonSkillAsk(m_out.buf(), m_out.cap(), id, a, m_run, game));
 }
 
-// FIND / WANDER / EXPLORE / SETXY: a GO is held first (startSkill replaces a primitive without its end; HOLD does
-// nothing when no GO drives), the drive primitive starts, then the lease goes to the server with skill_start - its
-// places (SETXY's point, the AREA's anchor) turned from the run's frame into the tank's now.
+// A skill: a GO is held first (startSkill replaces a primitive without its end; HOLD does nothing when no GO drives),
+// the drive primitive starts, then the lease goes to the server with skill_start (spots in the run's frame).
 void LogoController::startSkill(const logo::Action& a, uint32_t now) {
   if (m_hub == nullptr || m_hub->server() < 0) return handle(m_rc.onSkillEnd(logo::SkillEnd::kStale, now), now);
   logo::Action hold;
@@ -79,10 +86,7 @@ void LogoController::startSkill(const logo::Action& a, uint32_t now) {
   }
   m_skill_id = id;
   if (a.skill == logo::SkillKind::kEscape && m_h.game_escaping != nullptr) m_h.game_escaping(true);  // R34.16
-  const logo::Pose p = m_odo.pose();
-  const logo::FwdLeft to = logo::relative(p, a.x_cm * 10, a.y_cm * 10);
-  const logo::FwdLeft area = a.has_area ? logo::relative(p, a.area_at.x_mm, a.area_at.y_mm) : logo::FwdLeft();
-  m_out.to(m_hub->server(), core::jsonSkillStart(m_out.buf(), m_out.cap(), id, a, to, area));
+  m_out.to(m_hub->server(), core::jsonSkillStart(m_out.buf(), m_out.cap(), id, a, m_run));
 }
 
 // The one way a live lease ends. tell: send skill_end (false when the server ended the skill or is gone).
@@ -104,11 +108,18 @@ void LogoController::onSkillAnswer(int fd, int32_t id, int32_t value, uint32_t n
   handle(m_rc.onAskAnswer(value, now), now);
 }
 
-void LogoController::onSkillEnd(int fd, int32_t id, logo::SkillEnd e, uint32_t now) {
+// A list answer (Tank Logo LLD §29.4): the hub checks it is the question out, the runner builds it in the pool.
+void LogoController::onSkillList(int fd, int32_t id, const core::WireList& wl, uint32_t now) {
+  if (!m_running || m_hub == nullptr || !m_hub->answerFor(fd, id, now)) return;  // late, old, or not the server's
+  m_hub->clearAsk();
+  handle(m_rc.answerList(wl, now), now);
+}
+
+void LogoController::onSkillEnd(int fd, int32_t id, logo::SkillEnd e, uint32_t now, const logo::MoveEnd& m) {
   if (!m_running || m_hub == nullptr || id != m_skill_id || !m_hub->endFor(fd, id)) return;
   endLease(false, core::LeaseEnd::kEnded,
            e == logo::SkillEnd::kDone ? core::EndReason::kDone : core::EndReason::kCancelled, now);
-  handle(m_rc.onSkillEnd(e, now), now);
+  handle(m_rc.onSkillEnd(e, now, m), now);
 }
 
 void LogoController::onClientClose(int fd, uint32_t now) {

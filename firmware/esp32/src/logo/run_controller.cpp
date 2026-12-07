@@ -96,31 +96,40 @@ bool RunController::start(const Program& p, const RunConfig& cfg, const RunTelem
   m_speed = 40;
   m_blocked = false;
   m_going = false;
-  m_area_m = 0;
-  m_area_at = Pose();
   m_thing[0] = '\0';
+  m_ended = gen::EndWord::kNone;
+  m_new_move = m_value_move = false;
+  m_look_for[0] = '\0';
   m_next_ask = now_ms;
   return true;
 }
 
-bool RunController::due(uint32_t now_ms) {
+bool RunController::due(uint32_t now_ms, RunOut& out) {
   Part& p = cur();
   if (p.state == RunState::kWaiting) {
     if (static_cast<int32_t>(now_ms - p.wake) < 0) return false;
     p.state = RunState::kRunning;
   } else if (p.state == RunState::kAsking) {
     if (static_cast<int32_t>(now_ms - p.ask_deadline) < 0) return false;
+    if (isMapAsk(p.ask_q)) {  // a made-up empty answer could make a program give up (Tank Logo LLD §29.3)
+      out = end(7052);
+      return false;
+    }
     answer(p.ask_q == AskQ::kSee ? 0 : -1);  // no answer in time: FALSE / -1
   }
   return true;
 }
 
-// The value the kResume after the question pushes: SEE? a boolean, HOWFAR a number of cm.
+// The value the kResume after the question pushes: SEE? / INAREA? / FREE? a boolean, HOWFAR a number of cm, a list
+// question [] (its list comes through answerList); RULEOUT / MISSED have no kResume (an acknowledgement).
 void RunController::answer(int32_t value) {
   constexpr int32_t kMaxCm = 1000000;  // far beyond any room; keeps value * 1000 in range
   Part& p = cur();
   value = value > kMaxCm ? kMaxCm : (value < -kMaxCm ? -kMaxCm : value);
-  p.vm->resume(p.ask_q == AskQ::kSee ? Value{VTag::kBool, value != 0 ? 1 : 0} : Value{VTag::kNum, value * 1000});
+  const bool yes_no = p.ask_q == AskQ::kSee || p.ask_q == AskQ::kInarea || p.ask_q == AskQ::kFree;
+  if (yes_no) p.vm->resume(Value{VTag::kBool, value != 0 ? 1 : 0});
+  else if (p.ask_q == AskQ::kHowfar) p.vm->resume(Value{VTag::kNum, value * 1000});
+  else p.vm->resume(kEmptyList);
   p.state = RunState::kRunning;
 }
 
@@ -130,23 +139,46 @@ void RunController::sendAsk(uint32_t now_ms, RunOut& out) {
   p.ask_held = false;
   out.act = true;
   out.action = p.ask_action;
-  p.ask_deadline = now_ms + kAskMs;
+  p.ask_deadline = now_ms + (isMapAsk(p.ask_q) ? kMapAskMs : kAskMs);
   m_next_ask = now_ms + kAskGapMs;
 }
 
-RunOut RunController::onSkillEnd(SkillEnd e, uint32_t) {
+RunOut RunController::onSkillEnd(SkillEnd e, uint32_t, const MoveEnd& mv) {
   Part& m = m_parts[0];  // a skill is always the main part's
   if (m.state != RunState::kSkill) return RunOut();
   m.state = RunState::kRunning;
+  if (m_value_move) m.vm->resume(Value{VTag::kBool, e == SkillEnd::kDone && mv.has_value && mv.value ? 1 : 0});
+  if ((m_new_move && moveEnded(e, mv)) || skillGoesOn(e)) return RunOut();
+  return end(kBySkillEnd[static_cast<uint8_t>(e)]);
+}
+
+// An end the program goes on after, as for any skill: done, caught, a game word's lost / no way, blocked with
+// BLOCKED? (true until the next move ends, as for a move).
+bool RunController::skillGoesOn(SkillEnd e) {
   if (e == SkillEnd::kDone || e == SkillEnd::kCaught || gameWordGoesOn(e)) {
     m_blocked = false;
-    return RunOut();
+    return true;
   }
-  if (e == SkillEnd::kBlocked && m_p->handles_obstacles) {
-    m_blocked = true;  // BLOCKED? is true until the next move ends, as for a move
-    return RunOut();
+  m_blocked = e == SkillEnd::kBlocked && m_p->handles_obstacles;
+  return m_blocked;
+}
+
+// A new move never ends the program for not getting there (Tank Logo LLD §29.3): its end goes to ENDED - the
+// engine's word, the bridge's sonar stop "blocked (BLOCKED? too), the engine's failures by their meaning. The
+// engine's other failures (stale, no frame, no place …) end the program as for any word.
+bool RunController::moveEnded(SkillEnd e, const MoveEnd& mv) {
+  gen::EndWord w = gen::EndWord::kNone;
+  switch (e) {  // VARIANT POINT: a new move's ends
+    case SkillEnd::kDone: w = mv.ended == gen::EndWord::kNone ? gen::EndWord::kDone : mv.ended; break;
+    case SkillEnd::kBlocked: w = gen::EndWord::kBlocked; break;
+    case SkillEnd::kOutsideArea: w = gen::EndWord::kOutsideArea; break;
+    case SkillEnd::kNoWay: w = gen::EndWord::kNoRoute; break;
+    case SkillEnd::kLost: w = gen::EndWord::kLost; break;
+    default: return false;
   }
-  return end(kBySkillEnd[static_cast<uint8_t>(e)]);
+  m_ended = w;
+  m_blocked = w == gen::EndWord::kBlocked;  // BLOCKED? keeps one meaning: the sonar's stop
+  return true;
 }
 
 // A game word that lost the person or found no way just ends: the program decides (look, wait - Tank Logo LLD §27.1).
@@ -198,7 +230,7 @@ void RunController::effect(const RunTelem& t, uint32_t now_ms, RunOut& out) {
     out.line_no = e.line;
     out.round = p.vm->round();
   }
-  if (m_cur == 1 && mainOnly(a.kind)) {  // the checker refuses it first (7057); this is the guard (LLD §26.4)
+  if (m_cur == 1 && mainOnly(a)) {  // the checker refuses it first (7057); this is the guard (LLD §26.4)
     out = end(7057);
   } else if (a.kind == ActKind::kLaunch) {  // nothing for the host: the second part starts (7058: one runs)
     if (!launch(a)) out = end(7058);
@@ -235,9 +267,10 @@ void RunController::carry(const Action& a, const RunTelem& t, uint32_t now_ms, R
   // LED, BEEP, SOUND, LOOK, SAY: sent, the program goes on
 }
 
-// SEE? / HOWFAR wait for the laptop (300 ms at most); AREA is a setting; a skill is like a motion, but it runs on
-// the laptop and carries the AREA that is on. Each of them takes over from a GO (a question does not).
-bool RunController::carryAi(const Action& a, const RunTelem& t, uint32_t now_ms, RunOut& out) {
+// A question waits for the laptop (SEE? / HOWFAR 300 ms, the map questions 1 s); AREA and LOOKFOR are settings the
+// engine keeps; a skill is like a motion, but it runs on the laptop (a move carries the LOOKFOR thing). A skill
+// takes over from a GO (a question does not).
+bool RunController::carryAi(const Action& a, const RunTelem&, uint32_t now_ms, RunOut& out) {
   if (a.kind == ActKind::kAsk) {
     Part& p = cur();
     p.ask_q = a.ask_q;
@@ -251,18 +284,18 @@ bool RunController::carryAi(const Action& a, const RunTelem& t, uint32_t now_ms,
     }
     return true;
   }
-  if (a.kind == ActKind::kArea) {
-    m_area_m = a.area_m;  // 0 clears it
-    m_area_at = t.pose;
+  if (a.kind == ActKind::kArea) return true;  // the host sends it to the engine (skill_area), which keeps it
+  if (a.kind == ActKind::kLookFor) {          // the host sends it (skill_look); every move carries it
+    snprintf(m_look_for, sizeof m_look_for, "%s", a.look_for);
     return true;
   }
   if (a.kind != ActKind::kSkill) return false;
   m_going = false;
   snprintf(m_thing, sizeof m_thing, "%s", a.thing);
   m_game_word = isGameWord(a.skill);
-  out.action.has_area = m_area_m != 0;
-  out.action.area_m = m_area_m;
-  out.action.area_at = m_area_at;
+  m_new_move = isNewMove(a.skill);
+  m_value_move = a.skill == SkillKind::kLookStill || a.skill == SkillKind::kCheck;
+  if (a.skill >= SkillKind::kGoto && !m_game_word) snprintf(out.action.look_for, sizeof out.action.look_for, "%s", m_look_for);
   cur().state = RunState::kSkill;
   return true;
 }
@@ -277,6 +310,7 @@ Sensors RunController::sensors(const RunTelem& t, uint32_t now_ms) const {
   s.battery_milli = static_cast<int32_t>(t.battery_pct) * 1000;
   s.timer_milli = static_cast<int32_t>(now_ms - m_start);
   s.caught = t.caught;
+  s.ended = m_ended;
   return s;
 }
 

@@ -284,7 +284,7 @@
 - name: FIND outside the play area
   source: AREA 2  FIND "ball  BEEP
   world: {skill_ends: [outside_area]}
-  does: [AREA 2, FIND ball AREA 2 AT 0 0]
+  does: [AREA 2, FIND ball]
   ends: {error: 7054, line: 1}
   message_has: "outside the play area"
 
@@ -349,16 +349,16 @@
   does: [GO, WAIT-UNTIL, "SEE? ball", "SEE? ball", "SEE? ball", HOLD, FIND ball]
   ends: finished
 
-- name: AREA is kept where it was set, whatever the tank does next
+- name: AREA goes to the engine when it runs; a skill does not carry it (Tank Logo LLD §29.5)
   source: AREA 2  RIGHT 90  FORWARD 30  WANDER 10
   world: {skill_ends: [done]}
-  does: [AREA 2, RIGHT 90, FORWARD 30, WANDER 10 AREA 2 AT 0 0]
+  does: [AREA 2, RIGHT 90, FORWARD 30, WANDER 10]
   ends: finished
 
-- name: AREA set after a move is anchored there
+- name: AREA set after a move
   source: FORWARD 30  AREA 2  EXPLORE
   world: {skill_ends: [done]}
-  does: [FORWARD 30, AREA 2, EXPLORE AREA 2 AT 0 30]
+  does: [FORWARD 30, AREA 2, EXPLORE]
   ends: finished
 
 - name: AREA 0 clears it
@@ -445,7 +445,7 @@
     AREA 2
     WANDER 120
   world: {answers: [120, 80, 30]}
-  does: [HOWFAR ball, AREA 2, BEEP, "WANDER 120 AREA 2 AT 0 0", WAIT 0.6, HOWFAR ball, BEEP, WAIT 0.4, HOWFAR ball, SOUND SUCCESS, SAY found you]
+  does: [HOWFAR ball, AREA 2, BEEP, WANDER 120, WAIT 0.6, HOWFAR ball, BEEP, WAIT 0.4, HOWFAR ball, SOUND SUCCESS, SAY found you]
   ends: finished
 
 - name: a LAUNCH inside a word of your own sees the word's inputs as they were (final review I1)
@@ -647,3 +647,149 @@
     SAY MEMBER? DEEP 300 [ ] LIST DEEP 300 [ ] 1
   does: [SAY TRUE, SAY FALSE, SAY FALSE]
   ends: finished
+
+# ---- The engine words (Plan N11, Tank Logo LLD §29). The world's lists take more:
+#   answers:     also a list - the engine's answer to POS / WHERE / MAYBES / GLIMPSES / UNSEEN / EDGES / WANDERSPOT /
+#                REMEMBER, e.g. [[120, 40], [-30, 200]]; null = no answer in time (a map question: 7052).
+#   skill_ends:  also {ended: <end word>} (skill_done with "ended", a new move) and {value: true / false} (skill_done
+#                with "value", LOOKSTILL / CHECK); blocked is the bridge's own sonar stop; no_frame / no_place.
+
+- name: GOTO stopped by the sonar goes on, ENDED blocked, BLOCKED? TRUE - no 7024
+  version: v1.1
+  source: GOTO [100 0]  SAY ENDED  IF BLOCKED? [ BEEP ]
+  world: {skill_ends: [blocked]}
+  does: [GOTO 100 0, SAY blocked, BEEP]
+  ends: finished
+
+- name: GOTO with no route goes on, ENDED no_route
+  version: v1.1
+  source: GOTO [100 0]  SAY ENDED  IF ENDED = "no_route [ BEEP ]
+  world: {skill_ends: [{ended: no_route}]}
+  does: [GOTO 100 0, SAY no_route, BEEP]
+  ends: finished
+
+- name: GOTO stopped for a person, BLOCKED? stays the sonar's
+  version: v1.1
+  source: GOTO [100 0]  SAY ENDED  IF BLOCKED? [ BEEP ]
+  world: {skill_ends: [{ended: person}]}
+  does: [GOTO 100 0, SAY person]
+  ends: finished
+
+- name: a move done without a word is done
+  version: v1.1
+  source: SPIN 90  SAY ENDED
+  world: {skill_ends: [done]}
+  does: [SPIN 90, SAY done]
+  ends: finished
+
+- name: SETXY stopped by the sonar still ends 7024
+  version: v1.1
+  source: SETXY 100 0  BEEP
+  world: {skill_ends: [blocked]}
+  does: [SETXY 100 0]
+  ends: {error: 7024, line: 1}
+
+- name: FIND not found still ends 7050, ENDED untouched
+  version: v1.1
+  source: FIND "ball  BEEP
+  world: {skill_ends: [not_found]}
+  does: [FIND ball]
+  ends: {error: 7050, line: 1}
+
+- name: ENDED before any move is the empty word
+  version: v1.1
+  source: SAY ENDED  SAY ( ENDED = " )  SAY WORD? ENDED  SAY COUNT ENDED
+  does: ["SAY ", SAY TRUE, SAY TRUE, SAY 0]
+  ends: finished
+
+- name: an old word's end leaves ENDED as it was
+  version: v1.1
+  source: GOTO [10 0]  FIND "ball  SAY ENDED
+  world: {skill_ends: [{ended: seen}, done]}
+  does: [GOTO 10 0, FIND ball, SAY seen]
+  ends: finished
+
+- name: MAYBES gives the engine's list
+  version: v1.1
+  source: SAY FIRST MAYBES "ball  SAY COUNT MAYBES "ball
+  world: {answers: [[[120, 40], [-30, 200]], [[120, 40], [-30, 200]]]}
+  does: [MAYBES ball, SAY 120 40, MAYBES ball, SAY 2]
+  ends: finished
+
+- name: GLIMPSES and an empty answer
+  version: v1.1
+  source: SAY ITEM 2 FIRST GLIMPSES "ball  SAY EMPTY? WHERE "ball
+  world: {answers: [[[[100, 50], -10, 20]], []]}
+  does: [GLIMPSES ball, SAY -10, WHERE ball, SAY TRUE]
+  ends: finished
+
+- name: a map question with no answer ends 7052
+  version: v1.1
+  source: SAY POS  BEEP
+  world: {answers: [null]}
+  does: [POS]
+  ends: {error: 7052, line: 1}
+
+- name: FREE? and INAREA? answer true or false
+  version: v1.1
+  source: IF FREE? [0 50] [ BEEP ]  IF INAREA? [0 50] [ BEEP ]
+  world: {answers: [true, false]}
+  does: ["FREE? 0 50", BEEP, "INAREA? 0 50"]
+  ends: finished
+
+- name: RULEOUT and MISSED wait for the engine and go on
+  version: v1.1
+  source: RULEOUT [10 20]  MISSED [30 40]  BEEP
+  world: {answers: [true, true]}
+  does: [RULEOUT 10 20, MISSED 30 40, BEEP]
+  ends: finished
+
+- name: RULEOUT with no answer ends 7052
+  version: v1.1
+  source: RULEOUT [10 20]  BEEP
+  world: {answers: [null]}
+  does: [RULEOUT 10 20]
+  ends: {error: 7052, line: 1}
+
+- name: SEE? with no answer is still FALSE
+  version: v1.1
+  source: IF SEE? "ball [ BEEP ]
+  world: {answers: [null]}
+  does: ["SEE? ball"]
+  ends: finished
+
+- name: LOOKSTILL gives the engine's value
+  version: v1.1
+  source: IF LOOKSTILL 45 1 [ BEEP ]  IF LOOKSTILL 45 1 [ BEEP ]  IF CHECK "ball [10 10] [ BEEP ]
+  world: {skill_ends: [{value: true}, done, {value: true}]}
+  does: [LOOKSTILL 45 1000, BEEP, LOOKSTILL 45 1000, CHECK ball 10 10, BEEP]
+  ends: finished
+
+- name: LOOKFOR goes with every move until cleared
+  version: v1.1
+  source: LOOKFOR "ball  GOTO [0 100]  LOOKFOR "  GOTO [0 0]
+  world: {skill_ends: [done, done]}
+  does: [LOOKFOR ball, GOTO 0 100 LOOKFOR ball, LOOKFOR, GOTO 0 0]
+  ends: finished
+
+- name: GOTO to a place the map has no name for ends 7068
+  version: v1.1
+  source: GOTO "attic  BEEP
+  world: {skill_ends: [no_place]}
+  does: [GOTO attic]
+  ends: {error: 7068, line: 1}
+  message_has: "I don't know a place called attic."
+
+- name: an engine without this run's frame ends a GOTO 7052
+  version: v1.1
+  source: GOTO [10 0]  BEEP
+  world: {skill_ends: [no_frame]}
+  does: [GOTO 10 0]
+  ends: {error: 7052, line: 1}
+
+- name: STOP during a GOTO
+  version: v1.1
+  source: GOTO [10 0]  BEEP
+  world: {skill_ends: [stop]}
+  does: [GOTO 10 0]
+  ends: {error: 7040, line: 1}

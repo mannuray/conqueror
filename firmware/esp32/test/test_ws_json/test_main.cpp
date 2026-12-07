@@ -595,16 +595,16 @@ void test_skill_start_the_game_words() {
   a.kind = cq::logo::ActKind::kSkill;
   snprintf(a.thing, sizeof a.thing, "baby");
   a.skill = cq::logo::SkillKind::kFace;
-  jsonSkillStart(buf, sizeof(buf), 12, a, FwdLeft(), FwdLeft());
+  jsonSkillStart(buf, sizeof(buf), 12, a, 3);
   TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":12,\"skill\":\"face\",\"thing\":\"baby\"}", buf);
   a.skill = cq::logo::SkillKind::kEscape;
   a.cm = 40;
-  jsonSkillStart(buf, sizeof(buf), 13, a, FwdLeft(), FwdLeft());
+  jsonSkillStart(buf, sizeof(buf), 13, a, 3);
   TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":13,\"skill\":\"escape\",\"thing\":\"baby\",\"cm\":40}", buf);
   a.skill = cq::logo::SkillKind::kFollow;
   a.seconds = 60;
   snprintf(a.thing, sizeof a.thing, "person");
-  const size_t n = jsonSkillStart(buf, sizeof(buf), 2147483647, a, FwdLeft(), FwdLeft());
+  const size_t n = jsonSkillStart(buf, sizeof(buf), 2147483647, a, 3);
   TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":2147483647,\"skill\":\"follow\",\"thing\":\"person\",\"s\":60}",
                            buf);
   TEST_ASSERT_TRUE(n < 200);  // the WS path's 200-byte messages (R26.2)
@@ -622,30 +622,21 @@ void test_skill_start_each_skill() {
   a.kind = cq::logo::ActKind::kSkill;
   a.skill = cq::logo::SkillKind::kFind;
   snprintf(a.thing, sizeof a.thing, "toy");
-  jsonSkillStart(buf, sizeof(buf), 7, a, FwdLeft(), FwdLeft());
+  jsonSkillStart(buf, sizeof(buf), 7, a, 3);
   TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":7,\"skill\":\"find\",\"thing\":\"toy\"}", buf);
   a.skill = cq::logo::SkillKind::kWander;
   a.seconds = 30;
-  jsonSkillStart(buf, sizeof(buf), 8, a, FwdLeft(), FwdLeft());
+  jsonSkillStart(buf, sizeof(buf), 8, a, 3);
   TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":8,\"skill\":\"wander\",\"s\":30}", buf);
   a.skill = cq::logo::SkillKind::kExplore;
-  jsonSkillStart(buf, sizeof(buf), 9, a, FwdLeft(), FwdLeft());
+  jsonSkillStart(buf, sizeof(buf), 9, a, 3);
   TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":9,\"skill\":\"explore\"}", buf);
-  a.skill = cq::logo::SkillKind::kSetxy;
-  jsonSkillStart(buf, sizeof(buf), 10, a, FwdLeft{-50, 0}, FwdLeft());
-  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":10,\"skill\":\"setxy\",\"to\":{\"fwd_cm\":-50,\"left_cm\":0}}", buf);
-  a.has_area = true;
-  a.area_m = 2;
-  jsonSkillStart(buf, sizeof(buf), 11, a, FwdLeft{-50, 20}, FwdLeft{-30, 0});
-  TEST_ASSERT_EQUAL_STRING(
-      "{\"t\":\"skill_start\",\"id\":11,\"skill\":\"setxy\",\"to\":{\"fwd_cm\":-50,\"left_cm\":20},"
-      "\"area\":{\"r_m\":2,\"fwd_cm\":-30,\"left_cm\":0}}",
-      buf);
-  a.skill = cq::logo::SkillKind::kExplore;
-  jsonSkillStart(buf, sizeof(buf), 12, a, FwdLeft(), FwdLeft{0, 5});
-  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":12,\"skill\":\"explore\",\"area\":{\"r_m\":2,\"fwd_cm\":0,\"left_cm\":5}}", buf);
+  a.skill = cq::logo::SkillKind::kSetxy;  // the run frame's spot (Tank Logo LLD §29.5); no area: skill_area
+  a.x_cm = -50;
+  a.y_cm = 20;
+  jsonSkillStart(buf, sizeof(buf), 10, a, 3);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_start\",\"id\":10,\"run\":3,\"skill\":\"setxy\",\"to\":[-50,20]}", buf);
 }
-
 
 // ---- Plan N11 (bridge LLD R35.2): the engine words' messages
 void test_json_skill_run_look_area() {

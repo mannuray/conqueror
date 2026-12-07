@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unity.h>
 
+#include "core/wire_list.h"
 #include "logo/checker.h"
 #include "logo/compiler.h"
 #include "logo/list_pool.h"
@@ -569,6 +570,98 @@ void test_stop_during_map_then_a_new_run_starts_with_an_empty_pool() {  // Revie
   TEST_ASSERT_EQUAL_UINT32(g_lists.size(), g_lists.freeCells());
 }
 
+// ---- Plan N11 Task 4 (Tank Logo LLD §29.3-§29.4): list answers in the pool, a map question's 1 s
+
+namespace {
+cq::core::WireList wire(const char* list) {
+  char json[400];
+  snprintf(json, sizeof json, "{\"t\":\"skill_answer\",\"value\":%s}", list);
+  cq::core::WireList wl;
+  TEST_ASSERT_TRUE(cq::core::parseWireList(json, strlen(json), wl));
+  return wl;
+}
+const char* kEight = "[[1,2],[3,4],[5,6],[7,8],[9,10],[11,12],[13,14],[15,16]]";  // 24 cells
+// Until the main part's question goes out (ticks every 2 ms; a question may wait for the 100 ms gap); false when
+// the run ended first.
+bool untilAsking() {
+  for (int i = 0; i < 100000; ++i) {
+    g_last = g_rc.tick(g_tel, g_now);
+    note(g_last);
+    if (g_last.ended) return false;
+    if (g_last.act && g_last.action.kind == ActKind::kAsk) return true;
+    g_now += 2;
+  }
+  return false;
+}
+}  // namespace
+
+// An 8-spot answer while the pool is nearly full of garbage collects first; a pool too small for it ends 7035.
+void test_answer_list_built_in_pool() {
+  static Cell cells[40];
+  static ListPool pool(cells, 40);
+  TEST_ASSERT_TRUE(load("SAY COUNT MAP [ ? + 1 ] [ 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 "
+                        "28 29 30 ]  SAY COUNT MAYBES \"ball  SAY ITEM 8 MAYBES \"ball"));
+  g_rc.setPool(&pool);
+  g_rc.start(g_prog, RunConfig(), g_tel, g_now);
+  TEST_ASSERT_TRUE(untilAsking());
+  TEST_ASSERT_TRUE(pool.freeCells() < 24);  // the MAP's 30 cells are garbage, not yet collected
+  TEST_ASSERT_FALSE(g_rc.answerList(wire(kEight), g_now).ended);
+  TEST_ASSERT_TRUE(untilAsking());
+  TEST_ASSERT_FALSE(g_rc.answerList(wire(kEight), g_now).ended);
+  drive();
+  TEST_ASSERT_EQUAL_STRING("SAY 30 | MAYBES ball | SAY 8 | MAYBES ball | SAY 15 16", g_trace);
+  TEST_ASSERT_EQUAL(0, g_last.code);
+
+  static Cell few[20];
+  static ListPool small(few, 20);
+  TEST_ASSERT_TRUE(load("SAY COUNT MAYBES \"ball"));
+  g_rc.setPool(&small);
+  g_rc.start(g_prog, RunConfig(), g_tel, g_now);
+  TEST_ASSERT_TRUE(untilAsking());
+  const RunOut o = g_rc.answerList(wire(kEight), g_now);
+  TEST_ASSERT_TRUE(o.ended);
+  TEST_ASSERT_EQUAL(7035, o.code);
+  g_rc.setPool(&g_lists);
+}
+
+// A map question waits 1 s (an answer at 600 ms is taken); no answer in 1 s ends 7052; SEE? keeps its 300 ms.
+void test_map_question_waits_one_second() {
+  TEST_ASSERT_TRUE(load("SAY FIRST POS"));
+  TEST_ASSERT_TRUE(untilAsking());
+  g_now += 600;
+  g_last = g_rc.tick(g_tel, g_now);
+  TEST_ASSERT_FALSE(g_last.ended);
+  TEST_ASSERT_FALSE(g_rc.answerList(wire("[30,50]"), g_now).ended);
+  drive();
+  TEST_ASSERT_EQUAL_STRING("POS | SAY 30", g_trace);
+  TEST_ASSERT_EQUAL(0, g_last.code);
+
+  TEST_ASSERT_TRUE(load("SAY POS  BEEP"));
+  TEST_ASSERT_TRUE(untilAsking());
+  g_now += 1001;
+  g_last = g_rc.tick(g_tel, g_now);
+  TEST_ASSERT_TRUE(g_last.ended);
+  TEST_ASSERT_EQUAL(7052, g_last.code);
+  TEST_ASSERT_FALSE(g_rc.answerList(wire("[30,50]"), g_now).ended);  // after the end: nothing
+
+  TEST_ASSERT_TRUE(load("IF FREE? [0 10] [ BEEP ]  BEEP"));
+  TEST_ASSERT_TRUE(untilAsking());
+  TEST_ASSERT_FALSE(g_rc.answerList(wire("[1,2]"), g_now).ended);  // a list for a yes / no question: not its answer
+  TEST_ASSERT_FALSE(g_rc.onAskAnswer(1, g_now + 900).ended);
+  drive();
+  TEST_ASSERT_EQUAL_STRING("FREE? 0 10 | BEEP | BEEP", g_trace);
+}
+
+// LOOKSTILL / CHECK give the engine's value; a blocked or caught one gives FALSE and the program goes on.
+void test_value_moves_always_give_a_value() {
+  TEST_ASSERT_TRUE(load("IF LOOKSTILL 0 1 [ BEEP ]\nIF BLOCKED? [ SAY ENDED ]\nSAY 5"));
+  until(RunState::kSkill);
+  TEST_ASSERT_FALSE(g_rc.onSkillEnd(SkillEnd::kBlocked, g_now).ended);
+  drive();
+  TEST_ASSERT_EQUAL_STRING("LOOKSTILL 0 1000 | SAY  | SAY 5", g_trace);
+  TEST_ASSERT_EQUAL(0, g_last.code);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_square_finishes);
@@ -606,5 +699,8 @@ int main(int, char**) {
   RUN_TEST(test_a_live_list_bigger_than_the_pool_ends_7035);
   RUN_TEST(test_launch_and_main_keep_their_lists_through_a_collection);
   RUN_TEST(test_stop_during_map_then_a_new_run_starts_with_an_empty_pool);
+  RUN_TEST(test_answer_list_built_in_pool);
+  RUN_TEST(test_map_question_waits_one_second);
+  RUN_TEST(test_value_moves_always_give_a_value);
   return UNITY_END();
 }

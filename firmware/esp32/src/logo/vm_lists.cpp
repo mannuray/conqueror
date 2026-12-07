@@ -128,7 +128,7 @@ bool VmOps::listItem(Vm& vm, const In& in, Value& out) {
 bool VmOps::listCount(Vm& vm, const In& in, Value& out) {
   if (in.x.tag == VTag::kWord) {
     uint16_t len = 0;
-    vm.m_p->wordText(static_cast<uint16_t>(in.x.n), len);
+    vm.m_p->wordText(in.x.n, len);
     out = num(len * 1000);
     return true;
   }

@@ -66,6 +66,10 @@ class Simulator : private RootVisitor {
   bool effect(SimResult& r);
   void apply(const Action& a, SimResult& r);
   void ai(const Action& a, SimResult& r);  // the AI words: a preview never assumes a thing (LLD §24.2)
+  static Value answer(AskQ q);
+  void area(const Action& a, SimResult& r);
+  static bool toSpot(const Action& a);
+  static uint32_t skillMs(const Action& a);
   void setxy(const Action& a);
   bool moves(const Action& a);
   void move(int32_t cm);

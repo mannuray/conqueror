@@ -24,9 +24,10 @@ Value list(std::initializer_list<int32_t> milli) {
   for (int32_t m : milli) items[n++] = num(m);
   return Value{VTag::kList, g_p.addList(items, n)};
 }
-bool map(EffectKind k, std::initializer_list<Value> args) {
+bool map(EffectKind k, std::initializer_list<Value> args, uint8_t sub = 0) {
   Effect e;
   e.kind = k;
+  e.sub = sub;
   e.line = 7;
   for (const Value& v : args) e.args[e.n++] = v;
   g_err = RunError();
@@ -144,6 +145,95 @@ void test_play_wait_say_speed() {
   TEST_ASSERT_EQUAL(7025, g_err.code);
 }
 
+
+// ---------------------------------------------------------------- Plan N11 Task 3: the engine words (LLD §29.2)
+
+bool mapSkill(SkillKind k, std::initializer_list<Value> args) { return map(EffectKind::kSkill, args, static_cast<uint8_t>(k)); }
+bool mapAsk(AskQ q, std::initializer_list<Value> args) { return map(EffectKind::kAsk, args, static_cast<uint8_t>(q)); }
+
+void test_goto_is_not_a_game_word() {
+  TEST_ASSERT_FALSE(isGameWord(SkillKind::kGoto));
+  TEST_ASSERT_FALSE(isGameWord(SkillKind::kCheck));
+  TEST_ASSERT_TRUE(isGameWord(SkillKind::kFace));
+  TEST_ASSERT_TRUE(isGameWord(SkillKind::kFollow));
+}
+
+// A spot is rounded to whole cm as SETXY rounds (Tank Logo LLD §29.2).
+void test_mapper_spot_rounds_like_setxy() {
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kGoto, {list({10600, -3400})}));
+  TEST_ASSERT_EQUAL(ActKind::kSkill, g_a.kind);
+  TEST_ASSERT_EQUAL(11, g_a.x_cm);
+  TEST_ASSERT_EQUAL(-3, g_a.y_cm);
+  TEST_ASSERT_FALSE(g_a.by_place);
+  TEST_ASSERT_EQUAL_STRING("GOTO 11 -3", text());
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kSetxy, {num(10600), num(-3400)}));
+  TEST_ASSERT_EQUAL(11, g_a.x_cm);
+  TEST_ASSERT_EQUAL(-3, g_a.y_cm);
+}
+
+void test_mapper_spot_out_of_range_7067() {
+  TEST_ASSERT_FALSE(mapSkill(SkillKind::kGotoNear, {list({10000, 2000000}), num(50000)}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+  TEST_ASSERT_EQUAL(7, g_err.line);
+  TEST_ASSERT_EQUAL_STRING("GOTO.NEAR needs a spot - two numbers like [30 50].", g_err.msg);
+  TEST_ASSERT_FALSE(mapSkill(SkillKind::kGotoNear, {list({1000, 2000, 3000}), num(50000)}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+  TEST_ASSERT_FALSE(mapSkill(SkillKind::kGotoNear, {kEmptyList, num(50000)}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+  TEST_ASSERT_FALSE(mapSkill(SkillKind::kGotoNear, {word("a"), num(50000)}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+  TEST_ASSERT_FALSE(mapAsk(AskQ::kFree, {list({1000})}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+  const Value mixed[] = {num(1000), word("x")};
+  TEST_ASSERT_FALSE(mapAsk(AskQ::kInarea, {Value{VTag::kList, g_p.addList(mixed, 2)}}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+}
+
+// GOTO takes a place name too; an empty word is not one (7067, a spot is wanted).
+void test_mapper_goto_place_and_each_move() {
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kGoto, {word("Door")}));
+  TEST_ASSERT_TRUE(g_a.by_place);
+  TEST_ASSERT_EQUAL_STRING("door", g_a.thing);
+  TEST_ASSERT_EQUAL_STRING("GOTO door", text());
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kGotoNear, {list({100000, 50000}), num(50000)}));
+  TEST_ASSERT_EQUAL_STRING("GOTO.NEAR 100 50 50", text());
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kGotoFor, {list({0, 100000}), num(10000)}));
+  TEST_ASSERT_EQUAL_STRING("GOTO.FOR 0 100 10", text());
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kApproach, {word("ball"), num(30000)}));
+  TEST_ASSERT_EQUAL_STRING("APPROACH ball 30", text());
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kSpin, {num(-90000)}));
+  TEST_ASSERT_EQUAL_STRING("SPIN -90", text());
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kLookStill, {num(45000), num(1500)}));
+  TEST_ASSERT_EQUAL_STRING("LOOKSTILL 45 1500", text());
+  TEST_ASSERT_TRUE(mapSkill(SkillKind::kCheck, {word("ball"), list({100000, 50000})}));
+  TEST_ASSERT_EQUAL_STRING("CHECK ball 100 50", text());
+  TEST_ASSERT_FALSE(mapSkill(SkillKind::kApproach, {word("baby"), num(30000)}));
+  TEST_ASSERT_EQUAL(7053, g_err.code);  // a person is never a thing (Spec 10 S4)
+  TEST_ASSERT_FALSE(mapSkill(SkillKind::kGoto, {word("")}));
+  TEST_ASSERT_EQUAL(7067, g_err.code);
+}
+
+void test_mapper_questions_and_lookfor() {
+  TEST_ASSERT_TRUE(mapAsk(AskQ::kPos, {}));
+  TEST_ASSERT_EQUAL(ActKind::kAsk, g_a.kind);
+  TEST_ASSERT_EQUAL_STRING("POS", text());
+  TEST_ASSERT_TRUE(mapAsk(AskQ::kMaybes, {word("Ball")}));
+  TEST_ASSERT_EQUAL_STRING("MAYBES ball", text());
+  TEST_ASSERT_TRUE(mapAsk(AskQ::kRuleout, {list({20000, 30000})}));
+  TEST_ASSERT_EQUAL_STRING("RULEOUT 20 30", text());
+  TEST_ASSERT_FALSE(mapAsk(AskQ::kWhere, {word("baby")}));
+  TEST_ASSERT_EQUAL(7053, g_err.code);
+  TEST_ASSERT_TRUE(map(EffectKind::kLookFor, {word("Ball")}));
+  TEST_ASSERT_EQUAL(ActKind::kLookFor, g_a.kind);
+  TEST_ASSERT_EQUAL_STRING("ball", g_a.look_for);
+  TEST_ASSERT_EQUAL_STRING("LOOKFOR ball", text());
+  TEST_ASSERT_TRUE(map(EffectKind::kLookFor, {word("")}));  // clears it
+  TEST_ASSERT_EQUAL_STRING("", g_a.look_for);
+  TEST_ASSERT_EQUAL_STRING("LOOKFOR", text());
+  TEST_ASSERT_FALSE(map(EffectKind::kLookFor, {word("baby")}));
+  TEST_ASSERT_EQUAL(7053, g_err.code);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_moves_round_to_whole_cm_and_back_is_negative);
@@ -153,5 +243,10 @@ int main(int, char**) {
   RUN_TEST(test_led_colours);
   RUN_TEST(test_sound_look_beep_home);
   RUN_TEST(test_play_wait_say_speed);
+  RUN_TEST(test_goto_is_not_a_game_word);
+  RUN_TEST(test_mapper_spot_rounds_like_setxy);
+  RUN_TEST(test_mapper_spot_out_of_range_7067);
+  RUN_TEST(test_mapper_goto_place_and_each_move);
+  RUN_TEST(test_mapper_questions_and_lookfor);
   return UNITY_END();
 }

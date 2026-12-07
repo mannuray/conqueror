@@ -22,6 +22,10 @@ constexpr int32_t kEmptyN = kPoolBase - 1;
 constexpr Value kEmptyList{VTag::kList, kEmptyN};
 inline bool isPool(Value v) { return v.tag == VTag::kList && v.n >= kPoolBase; }
 inline bool isEmptyList(Value v) { return v.tag == VTag::kList && v.n == kEmptyN; }
+// A kWord's n (Tank Logo LLD §29.3): below kEndWordBase a word constant, kEndWordBase + i the generated end word i
+// (ENDED's "done", "seen" …), read through Program::wordText like any word.
+constexpr int32_t kEndWordBase = 0x30000000;
+constexpr Value endWordValue(gen::EndWord w) { return Value{VTag::kWord, kEndWordBase + static_cast<int32_t>(w)}; }
 
 enum class OpCode : uint8_t {
   kHalt, kLine, kPushN, kPushB, kPushC, kArg, kOp, kSensor, kCallB, kJmp, kJz, kJnz,
@@ -30,7 +34,7 @@ enum class OpCode : uint8_t {
   kIterBegin, kIterNext, kIterPut, kItem,  // MAP / FILTER / REDUCE / FOREACH (Tank Logo LLD §28.4)
   kCount
 };
-enum class Sensor : uint8_t { kDistance, kObstacle, kBlocked, kHeading, kTilted, kBattery, kTimer, kCaught };
+enum class Sensor : uint8_t { kDistance, kObstacle, kBlocked, kHeading, kTilted, kBattery, kTimer, kCaught, kEnded };
 enum class Builtin : uint8_t {
   kRandom, kRemainder, kAbs, kRound, kRepcount,
   // v1.1 lists (Tank Logo LLD §28.5), run by VmLists
@@ -45,6 +49,7 @@ enum class EffectKind : uint8_t {
   kArc, kPivot, kPlay, kSay, kUntilStart, kTick, kGo, kHold,  // GO / HOLD: Spec 5 Revision 3
   kAsk, kSkill, kArea,  // the AI words (Tank Logo LLD §24.2); kAsk / kSkill carry AskQ / SkillKind in Effect::sub
   kLaunch,              // LAUNCH (Tank Logo LLD §26): Effect::entry is where its block's code starts
+  kLookFor,             // LOOKFOR: a setting, like AREA (Tank Logo LLD §29.6)
   kCount
 };
 // SEE? / HOWFAR, then the engine words' questions (Tank Logo LLD §29.2); kMapFirst on: a 1 s answer, a list or an ack
@@ -114,7 +119,7 @@ struct Program {
   void clear();
   int16_t addWord(const char* s, uint16_t len);  // -1 when full
   int16_t addList(const Value* items, uint16_t n);  // -1 when full
-  const char* wordText(uint16_t c, uint16_t& len) const;
+  const char* wordText(int32_t c, uint16_t& len) const;  // a word constant or an end word (kEndWordBase)
 };
 
 // Values as text: numbers like the reads printer (2.5, -30), words as written, lists in [ ] (the outer brackets

@@ -86,26 +86,49 @@ bool Simulator::effect(SimResult& r) {
 void Simulator::apply(const Action& a, SimResult& r) {
   if (moves(a)) return;
   if (a.kind == ActKind::kAsk || a.kind == ActKind::kSkill || a.kind == ActKind::kArea) return ai(a, r);
+  if (a.kind == ActKind::kLookFor) return;  // a setting: nothing to draw
   if (a.kind == ActKind::kSpeed) m_speed = a.speed_pct;
   if (a.kind == ActKind::kWait || a.kind == ActKind::kTone) m_ms += a.ms;
   if (a.kind == ActKind::kTick) m_ms += kTickMs;
 }
 
-// SEE? is FALSE and HOWFAR -1 (a preview never assumes a thing). SETXY draws a dashed straight line to its point;
-// FIND / WANDER / EXPLORE end at an unknown place, so the rest of the path is a guess; AREA draws its circle.
+// A preview never assumes a thing (Tank Logo LLD §24.2, §29.6): SEE? and the yes / no questions are FALSE, HOWFAR
+// -1, the other questions []. SETXY and GOTO* to a literal spot draw a dashed straight line to it; a place name and
+// the other skills end at an unknown place, so the rest of the path is a guess; LOOKSTILL / CHECK are FALSE; AREA
+// draws its circle.
 void Simulator::ai(const Action& a, SimResult& r) {
-  if (a.kind == ActKind::kAsk) {
-    m_vm.resume(a.ask_q == AskQ::kSee ? Value{VTag::kBool, 0} : Value{VTag::kNum, -1000});
-  } else if (a.kind == ActKind::kArea) {
-    if (a.area_m != 0 && r.n_areas < SimResult::kMaxAreas) {
-      r.areas[r.n_areas++] = PlanArea{static_cast<int32_t>(lround(m_pose.x)), static_cast<int32_t>(lround(m_pose.y)), a.area_m};
-    }
-  } else if (a.skill == SkillKind::kSetxy) {
-    setxy(a);
-  } else {
-    m_guess = true;
-    if (a.skill == SkillKind::kWander || a.skill == SkillKind::kFollow) m_ms += a.seconds * 1000u;
+  if (a.kind == ActKind::kAsk) return m_vm.resume(answer(a.ask_q));
+  if (a.kind == ActKind::kArea) return area(a, r);
+  if (toSpot(a)) setxy(a);
+  else m_guess = true;
+  m_ms += skillMs(a);
+  if (a.skill == SkillKind::kLookStill || a.skill == SkillKind::kCheck) m_vm.resume(Value{VTag::kBool, 0});
+}
+
+void Simulator::area(const Action& a, SimResult& r) {
+  if (a.area_m == 0 || r.n_areas >= SimResult::kMaxAreas) return;
+  r.areas[r.n_areas++] = PlanArea{static_cast<int32_t>(lround(m_pose.x)), static_cast<int32_t>(lround(m_pose.y)), a.area_m};
+}
+
+// SETXY and GOTO / GOTO.NEAR / GOTO.FOR to a spot (not a place name): a known end, drawn as a line.
+bool Simulator::toSpot(const Action& a) {
+  if (a.skill == SkillKind::kGoto) return !a.by_place;
+  return a.skill == SkillKind::kSetxy || a.skill == SkillKind::kGotoNear || a.skill == SkillKind::kGotoFor;
+}
+
+// The time a skill may take beyond its driving: WANDER / FOLLOW / GOTO.FOR their seconds, LOOKSTILL its look.
+uint32_t Simulator::skillMs(const Action& a) {
+  if (a.skill == SkillKind::kWander || a.skill == SkillKind::kFollow || a.skill == SkillKind::kGotoFor) {
+    return a.seconds * 1000u;
   }
+  return a.skill == SkillKind::kLookStill ? a.ms : 0;
+}
+
+// The preview's answer to a question: FALSE for the yes / no ones, -1 for HOWFAR, [] for the rest (no spot known).
+Value Simulator::answer(AskQ q) {
+  if (q == AskQ::kSee || q == AskQ::kInarea || q == AskQ::kFree) return Value{VTag::kBool, 0};
+  if (q == AskQ::kHowfar) return Value{VTag::kNum, -1000};
+  return kEmptyList;  // RULEOUT / MISSED: nothing pushes it
 }
 
 // A straight line to the point (x right, y ahead of the start): drawn dashed.
@@ -184,6 +207,7 @@ Sensors Simulator::sensors() const {
   Sensors s;
   s.heading_milli = static_cast<int32_t>(lround(wrap180(m_pose.h) * 1000.0));
   s.timer_milli = static_cast<int32_t>(m_ms);
+  s.ended = gen::EndWord::kDone;  // a preview's moves all get there (Tank Logo LLD §29.6)
   return s;
 }
 

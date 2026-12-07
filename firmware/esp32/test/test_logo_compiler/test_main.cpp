@@ -24,7 +24,7 @@ int g_effects;
 void record(const Effect& e) {
   if (e.kind == EffectKind::kTick) return;
   char one[128], v[96];
-  snprintf(one, sizeof one, "%s%s", g_trace[0] != '\0' ? " | " : "", effectWord(e.kind));
+  snprintf(one, sizeof one, "%s%s", g_trace[0] != '\0' ? " | " : "", effectWord(e.kind, e.sub));
   for (uint8_t i = 0; i < e.n; ++i) {
     valueText(g_prog, e.args[i], true, v, sizeof v);
     strncat(one, " ", sizeof one - strlen(one) - 1);
@@ -37,6 +37,7 @@ void record(const Effect& e) {
 // The host's side of an effect: FORWARD brings the wall 10 cm closer; each WAIT UNTIL tick lets 20 s pass.
 void host(const Effect& e, Sensors& s, int& ticks) {
   if (e.kind == EffectKind::kForward) s.distance_milli -= 10000;
+  if (e.kind == EffectKind::kAsk || e.kind == EffectKind::kSkill) g_vm.resume(Value{VTag::kBool, 1});
   if (e.kind == EffectKind::kTick) {
     s.timer_milli += 20000;
     ++ticks;
@@ -44,7 +45,7 @@ void host(const Effect& e, Sensors& s, int& ticks) {
 }
 
 // False when the program was refused before running (Diagnostics has why).
-bool run(const char* src, int32_t distance_cm = 999, bool stepping = false) {
+bool run(const char* src, int32_t distance_cm = 999, bool stepping = false, bool ai = false) {
   static NodePool pool(g_nodes, 4096);
   static Parser p(pool, g_d);
   g_d.clear();
@@ -54,7 +55,9 @@ bool run(const char* src, int32_t distance_cm = 999, bool stepping = false) {
   lex(src, static_cast<uint16_t>(strlen(src)), g_t, g_d);
   Node* prog = p.parse(src, g_t);
   Checker k(p, src, g_t, g_d);
-  const CheckResult r = k.check(prog, Caps());
+  Caps caps;
+  caps.ai = ai;
+  const CheckResult r = k.check(prog, caps);
   if (!r.ok || !Compiler(p, src, g_t, g_d).compile(prog, r.handles_obstacles, g_prog)) return false;
   g_vm.load(g_prog, 1);
   g_vm.setStepping(stepping);
@@ -261,6 +264,23 @@ void test_the_launched_part_runs_its_block_from_its_entry_and_ends() {
   TEST_ASSERT_EQUAL(VmStatus::kHalt, st);
 }
 
+
+// Plan N11 Task 3 (Tank Logo LLD §29.6): a question gives a value, RULEOUT / MISSED are commands (nothing pushed),
+// LOOKSTILL / CHECK are moves that give a value, LOOKFOR its own effect, ENDED a reporter.
+void test_engine_words_compile_to_their_effects() {
+  TEST_ASSERT_TRUE(run("LOOKFOR \"ball GOTO [10 20] RULEOUT [1 2] SAY LOOKSTILL 45 1 SAY CHECK \"ball [5 5] SAY POS", 999,
+                       false, true));
+  TEST_ASSERT_EQUAL_STRING(
+      "LOOKFOR ball | GOTO [10 20] | RULEOUT [1 2] | LOOKSTILL 45 1 | SAY TRUE | CHECK ball [5 5] | SAY TRUE | POS | "
+      "SAY TRUE",
+      g_trace);
+  TEST_ASSERT_EQUAL(VmStatus::kHalt, g_end);
+  TEST_ASSERT_TRUE(run("MISSED [1 2] SPIN 90 GOTO.NEAR [1 2] 30 GOTO.FOR [1 2] 5 APPROACH \"ball 30 SAY ENDED", 999, false, true));
+  TEST_ASSERT_EQUAL_STRING("MISSED [1 2] | SPIN 90 | GOTO.NEAR [1 2] 30 | GOTO.FOR [1 2] 5 | APPROACH ball 30 | SAY ",
+                           g_trace);
+  TEST_ASSERT_EQUAL(VmStatus::kHalt, g_end);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_effects_in_order_with_their_values);
@@ -287,5 +307,6 @@ int main(int, char**) {
   RUN_TEST(test_program_ok_flag);
   RUN_TEST(test_launch_is_an_effect_and_the_main_part_jumps_over_its_block);
   RUN_TEST(test_the_launched_part_runs_its_block_from_its_entry_and_ends);
+  RUN_TEST(test_engine_words_compile_to_their_effects);
   return UNITY_END();
 }

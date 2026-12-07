@@ -12,7 +12,8 @@ namespace {
 constexpr const char* kEffectWords[] = {"FORWARD", "BACK",  "RIGHT", "LEFT", "SPEED", "WAIT",       "LED",       "BEEP",
                                         "SOUND",   "LOOK",  "HOME",  "ARC",  "PIVOT", "PLAY",       "SAY",
                                         "WAIT UNTIL", "WAIT UNTIL", "GO", "HOLD", "SEE?", "FIND", "AREA",
-                                        "LAUNCH"};
+                                        "LAUNCH", "LOOKFOR"};
+static_assert(sizeof kEffectWords / sizeof kEffectWords[0] == static_cast<size_t>(EffectKind::kCount), "one per kind");
 constexpr const char* kAskWords[] = {"SEE?",    "HOWFAR",   "POS",      "WHERE",  "INAREA?", "REMEMBER", "MAYBES",
                                      "GLIMPSES", "UNSEEN",  "EDGES",    "FREE?",  "WANDERSPOT", "RULEOUT", "MISSED"};
 static_assert(sizeof kAskWords / sizeof kAskWords[0] == static_cast<size_t>(AskQ::kMissed) + 1, "one per AskQ");
@@ -51,7 +52,7 @@ void putItem(const Program& p, Value v, Text& t) {
     case VTag::kNum: formatMilli(v.n, buf, sizeof buf); t.put(buf); return;
     case VTag::kBool: t.put(v.n != 0 ? "TRUE" : "FALSE"); return;
     case VTag::kWord: {
-      const char* s = p.wordText(static_cast<uint16_t>(v.n), len);
+      const char* s = p.wordText(v.n, len);
       t.put(s, len);
       return;
     }
@@ -61,8 +62,8 @@ void putItem(const Program& p, Value v, Text& t) {
 
 bool sameWord(const Program& p, int32_t a, int32_t b) {
   uint16_t la = 0, lb = 0;
-  const char* sa = p.wordText(static_cast<uint16_t>(a), la);
-  const char* sb = p.wordText(static_cast<uint16_t>(b), lb);
+  const char* sa = p.wordText(a, la);
+  const char* sb = p.wordText(b, lb);
   if (la != lb) return false;
   for (uint16_t i = 0; i < la; ++i) {
     if (upper(sa[i]) != upper(sb[i])) return false;
@@ -108,7 +109,13 @@ int16_t Program::addList(const Value* v, uint16_t n) {
   return static_cast<int16_t>(n_consts++);
 }
 
-const char* Program::wordText(uint16_t c, uint16_t& len) const {
+const char* Program::wordText(int32_t c, uint16_t& len) const {
+  if (c >= kEndWordBase) {
+    const uint32_t i = static_cast<uint32_t>(c - kEndWordBase);
+    const char* w = i < gen::kEndWordCount ? gen::kEndWords[i] : "";
+    len = static_cast<uint16_t>(strlen(w));
+    return w;
+  }
   len = consts[c].len;
   return text + consts[c].start;
 }

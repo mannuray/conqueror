@@ -22,8 +22,13 @@ bool Compiler::stepCall(Work& w) {
   uint8_t arg = 0;
   const WordRole r = role(w.n->ref, arg);
   if (r == WordRole::kEffect) return stepEffect(w, arg);
-  if (r == WordRole::kSkill) return stepEffect(w, static_cast<uint8_t>(EffectKind::kSkill), arg);
-  if (r == WordRole::kAsk) return stepAsk(w, arg);
+  if (r == WordRole::kSkill || r == WordRole::kAsk) {
+    // A word that gives a value (SEE? / POS … / LOOKSTILL / CHECK) resumes with it; a command (FIND / GOTO … /
+    // RULEOUT / MISSED) does not (Tank Logo LLD §29.6)
+    const uint8_t kind = static_cast<uint8_t>(r == WordRole::kSkill ? EffectKind::kSkill : EffectKind::kAsk);
+    if (gen::kWords[w.n->ref].kind == gen::WordKind::kReporter) return stepAsk(w, kind, arg);
+    return stepEffect(w, kind, arg);
+  }
   if (r == WordRole::kIter) return stepIter(w, arg);
   if (r == WordRole::kSensor || r == WordRole::kBuiltin) return stepReporter(w, r, arg);
   if (r == WordRole::kNone) {
@@ -42,10 +47,11 @@ bool Compiler::stepEffect(Work& w, uint8_t kind, uint8_t sub) {
   return true;
 }
 
-// A question for the laptop (a value): the thing, EFFECT(ask), RESUME - the answer is pushed when it comes.
-bool Compiler::stepAsk(Work& w, uint8_t sub) {
+// A value from the laptop (a question, or LOOKSTILL / CHECK): the inputs, EFFECT, RESUME - the answer is pushed
+// when it comes.
+bool Compiler::stepAsk(Work& w, uint8_t kind, uint8_t sub) {
   if (child(w)) return false;
-  emit(OpCode::kEffect, static_cast<uint8_t>(EffectKind::kAsk), w.n->count | (static_cast<int32_t>(sub) << 8));
+  emit(OpCode::kEffect, kind, w.n->count | (static_cast<int32_t>(sub) << 8));
   emit(OpCode::kResume);
   return true;
 }

@@ -339,6 +339,33 @@ void test_a_built_list_survives_a_collection_on_the_stack() {
   g_p.pool = nullptr;
 }
 
+
+// An end word (Tank Logo LLD §29.3) is a word like any other: =, SAY, WORD?, COUNT; ENDED reads the runner's.
+void test_end_word_value_equals_word() {
+  const Value v = endWordValue(cq::logo::gen::EndWord::kSeen);
+  TEST_ASSERT_EQUAL(VTag::kWord, v.tag);
+  const int16_t seen = g_p.addWord("SEEN", 4);
+  TEST_ASSERT_TRUE(sameValue(g_p, v, Value{VTag::kWord, seen}));
+  TEST_ASSERT_FALSE(sameValue(g_p, v, endWordValue(cq::logo::gen::EndWord::kDone)));
+  char out[16];
+  valueText(g_p, v, true, out, sizeof out);
+  TEST_ASSERT_EQUAL_STRING("seen", out);
+  valueText(g_p, endWordValue(cq::logo::gen::EndWord::kNone), true, out, sizeof out);
+  TEST_ASSERT_EQUAL_STRING("", out);
+  g_s.ended = cq::logo::gen::EndWord::kSeen;
+  emit(OpCode::kSensor, static_cast<uint8_t>(Sensor::kEnded));
+  emit(OpCode::kSensor, static_cast<uint8_t>(Sensor::kEnded));
+  emit(OpCode::kCallB, static_cast<uint8_t>(Builtin::kWordP));
+  emit(OpCode::kSensor, static_cast<uint8_t>(Sensor::kEnded));
+  emit(OpCode::kCallB, static_cast<uint8_t>(Builtin::kCount));
+  fx(EffectKind::kArc, 3);
+  TEST_ASSERT_EQUAL(VmStatus::kEffect, start());
+  TEST_ASSERT_TRUE(sameValue(g_p, g_vm.effect().args[0], Value{VTag::kWord, seen}));
+  TEST_ASSERT_EQUAL(VTag::kBool, g_vm.effect().args[1].tag);
+  TEST_ASSERT_EQUAL(1, g_vm.effect().args[1].n);
+  TEST_ASSERT_EQUAL(4000, g_vm.effect().args[2].n);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_vm_arithmetic_and_effect);
@@ -360,5 +387,6 @@ int main(int, char**) {
   RUN_TEST(test_value_text_nested_lists);
   RUN_TEST(test_vm_empty_stack_is_7014_not_a_crash);
   RUN_TEST(test_a_built_list_survives_a_collection_on_the_stack);
+  RUN_TEST(test_end_word_value_equals_word);
   return UNITY_END();
 }

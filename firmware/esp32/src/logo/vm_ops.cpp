@@ -125,6 +125,7 @@ void VmOps::sensor(Vm& vm, const Instr& in) {
     case Sensor::kBattery: vm.push(num(s.battery_milli)); return;
     case Sensor::kTimer: vm.push(num(s.timer_milli)); return;
     case Sensor::kCaught: vm.push(boolean(s.caught)); return;
+    case Sensor::kEnded: vm.push(endWordValue(s.ended)); return;
   }
 }
 

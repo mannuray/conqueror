@@ -42,6 +42,11 @@ class Mapper {
   bool thing(uint8_t i, bool ask = false);
   bool person(uint8_t i);
   bool gameSkill();  // FACE / ESCAPE / FOLLOW
+  bool moveSkill();  // GOTO / GOTO.NEAR / GOTO.FOR / APPROACH / SPIN / LOOKSTILL / CHECK (Tank Logo LLD §29.2)
+  bool inputs(int32_t* milli);  // by words.yaml's types: thing / spot / place / number (milli[i])
+  bool spot(uint8_t i);   // [x y] into x_cm / y_cm, else 7067
+  bool place(uint8_t i);  // GOTO's input: a spot, or a place name into thing (by_place)
+  bool lookFor();         // LOOKFOR thing / LOOKFOR "
   bool word(uint8_t i, const char* type);
   bool number(uint8_t i, int32_t& milli);
   bool preset(uint8_t i, gen::InType place, const char* const* names, uint8_t n, uint8_t& idx);

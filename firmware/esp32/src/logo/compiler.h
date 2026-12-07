@@ -16,8 +16,8 @@ namespace logo {
 // What a built-in word compiles to.
 enum class WordRole : uint8_t {
   kNone, kEffect, kRepeat, kForever, kIf, kIfElse, kWhile, kWaitUntil, kStop, kOutput, kLaunch, kSensor, kBuiltin,
-  kAsk,    // SEE? / HOWFAR: a question the laptop answers (arg = AskQ)
-  kSkill,  // FIND / WANDER / EXPLORE / SETXY, the game words FACE / ESCAPE / FOLLOW (arg = SkillKind)
+  kAsk,    // SEE? / HOWFAR / POS … / RULEOUT / MISSED: a question the laptop answers (arg = AskQ)
+  kSkill,  // FIND / WANDER / EXPLORE / SETXY, the moves GOTO … CHECK, the game words FACE / ESCAPE / FOLLOW (arg = SkillKind)
   kIter    // MAP / FILTER / REDUCE / FOREACH (arg = IterKind, LLD §28.4)
 };
 
@@ -65,7 +65,7 @@ class Compiler {
   // compiler_stmt.cpp
   bool stepCall(Work& w);
   bool stepEffect(Work& w, uint8_t kind, uint8_t sub = 0);
-  bool stepAsk(Work& w, uint8_t sub);
+  bool stepAsk(Work& w, uint8_t kind, uint8_t sub);
   bool stepRepeat(Work& w);
   bool stepForever(Work& w);
   bool stepLaunch(Work& w);

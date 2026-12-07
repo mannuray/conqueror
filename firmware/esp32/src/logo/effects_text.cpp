@@ -118,10 +118,15 @@ void skill(const Action& a, char* out, size_t cap) {
   areaText(a, out, cap);
 }
 
+// LOOKFOR ball / LOOKFOR (cleared)
+void lookFor(const Action& a, char* out, size_t cap) {
+  snprintf(out, cap, a.look_for[0] != '\0' ? "LOOKFOR %s" : "LOOKFOR", a.look_for);
+}
+
 using TextFn = void (*)(const Action&, char*, size_t);
-constexpr TextFn kText[] = {none, motion, motion, motion, motion, home,     speed, wait,       led,
-                            beep, sound,  tone,   look,   lookHome, say,    untilStart, none,  go, hold, ask, skill, area};
-static_assert(sizeof kText / sizeof kText[0] == static_cast<size_t>(ActKind::kArea) + 1, "one per ActKind");
+constexpr TextFn kText[] = {none, motion, motion, motion, motion, home,  speed, wait, led, beep, sound,
+                            tone, look,   lookHome, say, untilStart, none, go, hold, ask, skill, area, none, lookFor};
+static_assert(sizeof kText / sizeof kText[0] == static_cast<size_t>(ActKind::kLookFor) + 1, "one per ActKind");
 
 }  // namespace
 

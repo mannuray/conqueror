@@ -33,7 +33,7 @@ bool Mapper::run() {
                                 &Mapper::wait,   &Mapper::led,   &Mapper::simple, &Mapper::sound, &Mapper::look,
                                 &Mapper::simple, &Mapper::arc,   &Mapper::pivot, &Mapper::play,   &Mapper::say,
                                 &Mapper::simple, &Mapper::simple, &Mapper::goHold, &Mapper::goHold, &Mapper::ask,
-                                &Mapper::skill,  &Mapper::area,  &Mapper::launch};
+                                &Mapper::skill,  &Mapper::area,  &Mapper::launch, &Mapper::lookFor};
   static_assert(sizeof kMap / sizeof kMap[0] == static_cast<size_t>(EffectKind::kCount), "one per EffectKind");
   m_out = Action();
   m_out.line = m_e.line;
@@ -72,7 +72,7 @@ bool Mapper::number(uint8_t i, int32_t& milli) {
 // A preset place given a word: its index in the preset list (7029 when it is not one of them).
 bool Mapper::preset(uint8_t i, gen::InType place, const char* const* names, uint8_t n, uint8_t& idx) {
   uint16_t len = 0;
-  const char* s = m_p.wordText(static_cast<uint16_t>(m_e.args[i].n), len);
+  const char* s = m_p.wordText(m_e.args[i].n, len);
   for (idx = 0; idx < n; ++idx) {
     if (sameText(s, len, names[idx])) return true;
   }
@@ -249,7 +249,7 @@ bool Mapper::play() {
   for (uint16_t k = 0; k < c.len; ++k) {
     const Value item = m_p.items[c.start + k];
     uint16_t len = 0;
-    const char* s = item.tag == VTag::kWord ? m_p.wordText(static_cast<uint16_t>(item.n), len) : "";
+    const char* s = item.tag == VTag::kWord ? m_p.wordText(item.n, len) : "";
     const NoteReader::Err e = item.tag == VTag::kNum ? rd.number(item.n) : rd.word(s, len);
     if (e != NoteReader::Err::kNone) return typeError(0, "notes like C4 E4 2 G4");
   }

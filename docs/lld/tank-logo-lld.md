@@ -2029,7 +2029,7 @@ frame belongs to the engine (§29.5).
 - `LOOKSTILL` and `CHECK` are reporters that move: like `FIND?` (Spec 11 §5) the simulator, LAUNCH and `IF` treat
   them as moves. `RULEOUT` / `MISSED` are commands: the engine's `true` is an acknowledgement, never pushed (no 7004).
 - `LOOK AHEAD`'s 15° is fixed in `words.yaml` like the other presets; the engine's driving tilt
-  (`calibration.yaml`) must equal it - one engine test reads both (AI engine LLD §29.7).
+  (`DRIVE_TILT_DEG`) must equal it - one engine test reads both (AI engine LLD §29.7).
 - **New reserved names** (`POS WHERE INAREA? REMEMBER MAYBES GLIMPSES UNSEEN EDGES FREE? WANDERSPOT ENDED LOOKFOR GOTO
   GOTO.NEAR GOTO.FOR APPROACH SPIN LOOKSTILL CHECK RULEOUT MISSED AHEAD`): a saved program that defines one of them
   stops checking (7xxx "reserved"). The plan lists the tank's saved programs before flashing and tells the owner of

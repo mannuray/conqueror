@@ -4482,3 +4482,8 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
    rule outside the games, as today's FIND.)
 5. **Approved (owner 2026-12-07, "yes approved"):** Tank Logo LLD §29, bridge LLD R35, AI engine LLD §29. The plan
    (Plan N11, the engine words) comes next, on branch `plan-s11-engine-words`.
+6. **Plan N11 drafted** (`docs/superpowers/plans/2026-12-07-plan-n11-engine-words.md`, branch `plan-s11-engine-words`):
+   10 tasks - the words and the checker, the bridge's wire, compiling, running (`ENDED`, settings, list answers, the
+   run frame), the engine's run frame and `RunBook`, the search memory moved, the questions, the moves (two tasks),
+   then timing under load, the saved programs' names and the tank checks. The driving tilt's one home is the engine's
+   `DRIVE_TILT_DEG` (not `calibration.yaml`, LLD corrected). Waiting for the owner's review.

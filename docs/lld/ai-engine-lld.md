@@ -4339,7 +4339,7 @@ Each answer is in the run frame, whole cm, only reachable spots inside the area,
   of a person seen by `PersonWatch` (fed in every mode, `world.py:245-256`) and end `person`. A false sighting only
   stops the tank, so no seeing test is needed for this. The bridge's keep-out (R34) stays under it in game mode.
 - **The camera** belongs to the move (Spec 11 §4.1): along the route for `GotoMove`, on the spot for `goto_near` /
-  `CheckMove`; `LOOK AHEAD` is the driving tilt in `calibration.yaml`, which must equal `words.yaml`'s `AHEAD` preset.
+  `CheckMove`; `LOOK AHEAD` is the engine's driving tilt (`DRIVE_TILT_DEG`, -15°), which must equal `words.yaml`'s `AHEAD` preset.
 - Old ends unchanged: `stale` → bridge 7064 (`wire_reason`; its comment that says 7052 is corrected),
   `unknown_thing`.
 - **Replay:** `word_log` / `call_of` record `skill_run` / `skill_look` / `skill_area`, every question and its answer,
@@ -4427,7 +4427,7 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   for a much nearer maybe; `no_route` boxed in; `time` for `goto_for`; `person` with a person 40 cm ahead (§275);
   `SpinMove` `no_room` beside a wall; `CheckMove` found on 2 close pictures; `ApproachMove` `lost` leaves a maybe.
 - A question during a move: `skill_drive` gaps stay under 300 ms while 10 `edges` questions run.
-- The driving tilt in `calibration.yaml` equals the `AHEAD` preset in `logo/spec/words.yaml`.
+- The engine's driving tilt equals the `AHEAD` preset in `logo/spec/words.yaml`.
 - `RoamSkill` unchanged on its own tests while it reads the `RunBook` (the replay of today's floor runs gives the same
   results); old `setxy` with `skill_run` lands where it did.
 - `ServeApp`: an ask with an old `run` → `no_frame`; `skill_look ""` clears; the replay log holds the new messages.

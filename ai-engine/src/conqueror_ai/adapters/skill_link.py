@@ -24,7 +24,7 @@ from conqueror_ai.adapters.drive_link import drive_msg
 from conqueror_ai.adapters.feed_server import PROTO as PAGE_PROTO
 from conqueror_ai.domain.drive.curves import Command
 
-FRAME_MAX = 190  # the bridge's WS path holds 200-byte messages (R26.2)
+FRAME_MAX = 190  # the bridge's WS path holds 200-byte messages (R26.2); list answers too (LLD §29.4)
 PARTS_MAX = 48
 THING_MAX_BYTES = 24  # skill_failed's thing, as the bridge bounds it
 PING_S = 1.0
@@ -366,8 +366,15 @@ class SkillLink:
             await ws.close()
 
     async def answer(self, id: int, value: AnswerValue) -> None:
-        """A question's answer: true / false, a whole number, or a list (bridge LLD R35.3)."""
-        await self._send({"t": "skill_answer", "id": id, "value": value})
+        """A question's answer: true / false, a whole number, or a list (bridge LLD R35.3). A list is trimmed
+        from its end (the farthest spots, the oldest glimpses) until the frame fits FRAME_MAX."""
+        m: dict[str, Any] = {"t": "skill_answer", "id": id, "value": value}
+        raw = json.dumps(m, separators=(",", ":"))
+        while isinstance(value, list) and value and len(raw.encode()) > FRAME_MAX:
+            value = value[:-1]
+            m["value"] = value
+            raw = json.dumps(m, separators=(",", ":"))
+        await self._send_raw(raw)
 
     async def learning(self, on: bool) -> None:
         """Around a teach (§22.4): the bridge's checker gives 7056 for AI words while it is on."""

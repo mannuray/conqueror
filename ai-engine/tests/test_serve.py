@@ -961,3 +961,38 @@ def test_a_find_word_starting_from_the_runs_memory_replays_identically(tmp_path:
     log.close()
     text = replay_text(folder)
     assert "identical" in text, text
+
+
+async def test_map_questions_answered_in_the_run_frame(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LLD §29.4: a map question is answered from a snapshot (in a worker thread); a person or an unknown
+    thing is unknown_thing; RULEOUT / MISSED change the run's memory and answer true."""
+    w = world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    s = await serving(bridge, w=w)
+    try:
+        await bridge.to_skill_server({"t": "skill_run", "run": 1})
+        await until(lambda: s.app.book.ready(1))
+        s.app.book.maybes_of("toy").add((1.0, 0.0))
+        asks: list[dict[str, Any]] = [
+            {"q": "pos"},
+            {"q": "inarea?", "at": [0, 50]},
+            {"q": "maybes", "thing": "man"},
+            {"q": "maybes", "thing": "dragon"},
+            {"q": "ruleout", "at": [0, 105]},
+            {"q": "missed", "at": [0, 105]},
+            {"q": "free?"},  # no spot
+        ]
+        for i, a in enumerate(asks, start=1):
+            await bridge.to_skill_server({"t": "skill_ask", "id": i, "run": 1, **a})
+        await until(
+            lambda: len(msgs(bridge, "skill_answer")) + len(msgs(bridge, "skill_failed")) == len(asks)
+        )
+        answers = {m["id"]: m["value"] for m in msgs(bridge, "skill_answer")}
+        failed = {m["id"]: m["reason"] for m in msgs(bridge, "skill_failed")}
+        assert answers == {1: [0, 0], 2: True, 5: True, 6: True}
+        assert failed == {3: "unknown_thing", 4: "unknown_thing", 7: "stale"}
+        assert s.app.book.maybes_of("toy").pending() == []  # ruled out at (1.05, 0)
+    finally:
+        await s.close()

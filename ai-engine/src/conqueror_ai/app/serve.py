@@ -29,7 +29,6 @@ from conqueror_ai.adapters.feed_server import FeedServer
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.adapters.lease_driver import LeaseDriver, wire_reason
 from conqueror_ai.adapters.skill_link import (
-    AnswerValue,
     Area,
     Ask,
     End,
@@ -42,6 +41,7 @@ from conqueror_ai.adapters.skill_link import (
     ThingsRefused,
 )
 from conqueror_ai.adapters.taught_words import TaughtWords
+from conqueror_ai.app import word_questions as wq
 from conqueror_ai.app.feed import FeedPublisher, TickFan, make_feed
 from conqueror_ai.app.game_serve import (
     GAME_SKILLS,
@@ -520,7 +520,7 @@ class ServeApp:
             if not self.book.ready(ev.run):
                 await self._send(self.link.failed(ev.id, "no_frame", ev.thing))
                 return
-            await self._send(self.link.answer(ev.id, self._map_answer(ev)))
+            await self._map_answer(ev)
             return
         word, now = self.names.resolve(ev.thing), self.perception.bridge_now_s()
         value: bool | int
@@ -538,9 +538,37 @@ class ServeApp:
             value = word is not None and now is not None and self.questions.see(self.world, word, now)
         await self._send(self.link.answer(ev.id, value))
 
-    def _map_answer(self, ev: Ask) -> AnswerValue:
-        """A map question's answer (LLD §29.4); the questions come with WordQuestions."""
-        return []
+    async def _map_answer(self, ev: Ask) -> None:
+        """A map question (LLD §29.4): RULEOUT / MISSED change the run's memory here, on the loop; the rest
+        are answered in a worker thread from a snapshot, so a planner pass never holds up a word's drive
+        frames (the bridge's 300 ms deadman)."""
+        frame = self.book.frame
+        if frame is None or ev.q not in wq.QUESTIONS:
+            await self._send(self.link.failed(ev.id, "stale", ev.thing))
+            return
+        arg: wq.Arg = None
+        if ev.q in wq.SPOT_QUESTIONS:
+            if ev.at is None:
+                await self._send(self.link.failed(ev.id, "stale", ""))
+                return
+            arg = ev.at
+        elif ev.q in wq.THING_QUESTIONS:
+            arg = wq.resolve_thing(self.names, ev.thing)
+            if arg is None:
+                await self._send(self.link.failed(ev.id, "unknown_thing", ev.thing))
+                return
+        if ev.q in ("ruleout", "missed"):
+            spot = frame.to_map(ev.at or (0.0, 0.0))
+            if ev.q == "ruleout":
+                wq.rule_out(self.book, self.world.memory, spot)
+            else:
+                wq.missed(self.book, spot)
+            await self._send(self.link.answer(ev.id, True))
+            return
+        now = self.perception.bridge_now_s()
+        snap = wq.snapshot_of(self.world, now, time.monotonic() - self.perception.t0)
+        value = await asyncio.to_thread(wq.answer, ev.q, arg, snap, wq.copy_book(self.book))
+        await self._send(self.link.answer(ev.id, value))
 
     async def _on_start(self, ev: Start) -> None:
         if self.teacher is not None and self.teacher.learning is not None:  # checked before the teach (7056)

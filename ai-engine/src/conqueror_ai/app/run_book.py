@@ -31,6 +31,9 @@ class RunBook:
         self.maybes: dict[str, Candidates] = {}
         self.glimpses: dict[str, GlimpseBook] = {}
         self.visited = VisitLog()
+        self.ruled: dict[
+            Cell, int
+        ] = {}  # RULEOUTs per spot (a remembered thing is marked gone twice at most)
 
     def on_pose(self, pose: Pose) -> None:
         """A pose from the filter: the first one of a run is its origin."""

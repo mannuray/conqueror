@@ -468,3 +468,23 @@ async def test_link_done_ended_value(bridge: FakeBridge) -> None:
         ]
     finally:
         await link.close()
+
+
+async def test_answer_fits_190_bytes(bridge: FakeBridge) -> None:
+    """AI engine LLD §29.4: the bridge reads frames under 200 B; a list answer is trimmed (its last items: the
+    farthest spots, the oldest glimpses) until the frame is at most 190 B."""
+    link = SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", THINGS)
+    await link.connect()
+    try:
+        spots = [[-1000, -1000]] * 8
+        glimpses = [[[-1000, -1000], -180, -180]] * 6
+        await link.answer(99999, spots)
+        await link.answer(99998, glimpses)
+        await until(lambda: len(skill_msgs(bridge, "skill_answer")) == 2)
+        a, b = skill_msgs(bridge, "skill_answer")
+        assert a["value"] == spots  # 8 spots at ±1000 cm always fit
+        assert b["value"] == glimpses[:5]  # 6 glimpses at ±1000 / ±180 lose one
+        for m in (a, b):
+            assert len(json.dumps(m, separators=(",", ":")).encode()) <= 190
+    finally:
+        await link.close()

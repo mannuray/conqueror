@@ -1007,3 +1007,22 @@ def test_a_sure_sighting_in_the_look_round_is_still_chased() -> None:
 def test_roam_keeps_its_planner_untrusted_when_asked() -> None:  # design-notes §263: ESCAPE's run
     s = RoamSkill(Planner(Limits()), "wander", rng=random.Random(1), slow_untrusted=False)
     assert max(o.cmd.v_cms for o in moving(s, open_snap(trusted=False), 10.0)) > 18.0
+
+
+def test_roam_shares_book_with_questions() -> None:
+    """LLD §29.3: a find works in the run's memory - floor looked at before it and a maybe left by an earlier
+    word are its own from the start; what it looks at and the glimpses it looks at again go back there."""
+    from conqueror_ai.domain.drive.search_book import SearchBook
+
+    book = SearchBook()
+    book.looked.mark(AT, 0.0, 0.0)  # an earlier LOOK straight ahead
+    book.candidates.add((1.5, 0.5))
+    s = RoamSkill(Planner(Limits()), "find", rng=random.Random(1), kind=lambda c: c == "toy", book=book)
+    assert s.search.looked((0.6, 0.0)) and not s.search.looked((-0.6, 0.0))
+    assert s.candidates is book.candidates and [c.spot for c in s.candidates.pending()] == [(1.5, 0.5)]
+    assert s.wander.visited is book.visited
+    rt(s, 0.0, AT, open_snap(), None, None, True, maybes=[(0.0, 1.2)], fresh=True)
+    assert [c.spot for c in book.candidates.pending()] == [(1.5, 0.5), (0.0, 1.2)]
+    turning = Glimpse("toy", (0.0, 0.0), 2.0, 2.2, 1)
+    rt(s, 0.1, AT, open_snap(), None, None, True, glimpses=[turning])
+    assert book.glimpses.glimpses == [turning]  # kept for the GLIMPSES question

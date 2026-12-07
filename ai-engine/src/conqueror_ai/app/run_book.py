@@ -6,36 +6,14 @@ not in it: they outlive a run."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
 
 from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.places import XY, RunFrame
+from conqueror_ai.domain.drive.search_book import Cell, GlimpseBook, LookedFloor, SearchBook, VisitLog
 from conqueror_ai.domain.types import Pose
 
 Area = tuple[float, float, float]  # the play area: centre x, y and radius, metres, in the map frame
-Cell = tuple[int, int]
 RULE_M = 0.30  # RULEOUT / MISSED act on every maybe this near the spot (LLD §29.3)
-
-
-@dataclass
-class LookedFloor:
-    """Floor the camera has looked at from near, in `goals.LOOKED_M` cells."""
-
-    cells: set[Cell] = field(default_factory=set[Cell])
-
-
-@dataclass
-class GlimpseBook:
-    """One thing's glimpses from turning pictures: (when, where the tank was, the bearings lo..hi)."""
-
-    items: list[tuple[float, XY, float, float]] = field(default_factory=list[tuple[float, XY, float, float]])
-
-
-@dataclass
-class VisitLog:
-    """Where the tank has been (wander's novelty): a visit cell -> when it was last there."""
-
-    visits: dict[Cell, float] = field(default_factory=dict[Cell, float])
 
 
 class RunBook:
@@ -72,6 +50,14 @@ class RunBook:
 
     def glimpses_of(self, kind: str) -> GlimpseBook:
         return self.glimpses.setdefault(kind, GlimpseBook())
+
+    def search_book(self, word: str | None) -> SearchBook:
+        """A skill's view of the run's memory: the thing's maybes and glimpses (none: its own)."""
+        if word is None:
+            return SearchBook(self.looked, self.edges_reached, visited=self.visited)
+        return SearchBook(
+            self.looked, self.edges_reached, self.maybes_of(word), self.glimpses_of(word), self.visited
+        )
 
     def ruleout(self, spot: XY) -> None:
         """`RULEOUT`: every thing's maybes near the spot are ruled out."""

@@ -5,6 +5,7 @@ objects; World adds the goal, the memory of things, the play area and the per-pi
 from __future__ import annotations
 
 import json
+import math
 from collections import deque
 from collections.abc import Callable, Sequence
 
@@ -170,6 +171,9 @@ class World:
         self.map_run = MapRun(cal, cfg, depth, p=ObjectPipeline(cal, floor), lim=lim, room=room)
         self.memory = memory if memory is not None else ThingMemory()
         self.book = RunBook()  # the run's memory (LLD §29.3); `skill_run` starts a new one
+        # a word's skill writes the book from its own (logged) inputs - one writer, so a replay sees it all;
+        # between words the World writes it (LLD §29.6)
+        self.word_running = False
         self._goal = None if kind is None else Goal(kind)  # cq-drive's thing, before any LOOKFOR
         self._goal_word: str | None = None  # the look_for the goal was made for
         self.cfg, self.lim, self.sizes = cfg, lim, sizes
@@ -260,8 +264,12 @@ class World:
             self._sightings.append((t, list(self.map_run.p.maybes())))
         while self._sightings and t - self._sightings[0][0] > SIGHTINGS_KEEP_US:
             self._sightings.popleft()
-        if self.goal is not None:
-            self._glimpses += [g for g in self.map_run.p.glimpses() if self.goal.kind(g.cls)]
+        goal = self.goal
+        if goal is not None:
+            self._glimpses += [g for g in self.map_run.p.glimpses() if goal.kind(g.cls)]
+        between = self.book.run is not None and not self.word_running
+        if between and goal is not None and self.book.look_for is not None:
+            self._into_book(self.book.look_for, goal)
         self.last_frame = f
         self._cam_still = used != "camera moving"
         if isinstance(used, str):
@@ -282,6 +290,9 @@ class World:
                     self._person_us = t
             return used
         self._used = True
+        if between and self._cam_still:  # a still picture: the floor it looked at (LLD §29.6)
+            left = self.map_run.camera_pan_left_deg()
+            self.book.looked.mark(taken_at(used), 0.0 if left is None else -left, self.lim.cam_x_m)
         self.person.update([d.box for d in dets if d.cls == "person"], used, self.sonar_m, t, taken_at(used))
         self._person_us = t
         self._by_size = size_positions(dets, self.sizes, used)
@@ -291,6 +302,17 @@ class World:
         if inv is not None:
             self.apply(self.see(used, inv, f.cap_us), f.cap_us)
         return used
+
+    def _into_book(self, word: str, goal: Goal) -> None:
+        """Between words: this picture's glimpses of the thing sought, and its maybes inside the play area
+        (as a find's own sightings, RoamSkill._sighting)."""
+        p = self.map_run.p
+        self.book.glimpses_of(word).add([g for g in p.glimpses() if goal.kind(g.cls)])
+        if p.fresh():
+            a = self.book.area
+            for spot in maybes_of(p.maybes(), goal.kind):
+                if a is None or math.dist(spot, a[:2]) <= a[2]:
+                    self.book.maybes_of(word).add(spot)
 
     def recent_sightings(self, now_us: int) -> list[Located]:
         """Every class's single sightings captured in the 0.5 s before `now_us` (SEE? / HOWFAR, §25.9)."""

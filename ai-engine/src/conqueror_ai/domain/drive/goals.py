@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import random
+from dataclasses import dataclass, field
 from typing import Protocol, cast, runtime_checkable
 
 import cv2
@@ -20,7 +21,7 @@ from conqueror_ai.domain.drive.curves import XYTh
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import bearing_deg
 from conqueror_ai.domain.drive.route import GRID_M, XY, RoutePlanner
-from conqueror_ai.domain.reach import SURE_REACH_M
+from conqueror_ai.domain.drive.search_book import Cell, LookedFloor, VisitLog, looked_key
 
 REACHED_M = 0.4  # a destination this near counts as reached
 
@@ -41,11 +42,6 @@ EXPLORE_NEW_S = 3.0
 UNSEEN_MIN_CELLS = 9  # unseen bits smaller than 30 x 30 cm are ignored (spec 9 §4.1)
 FRONTIER_MIN_CELLS = 3  # a stretch of frontier shorter than 30 cm is ignored
 VISITED_M = 0.30  # reached frontiers are remembered in cells this big
-# find's search (owner: option A, design-notes §188): a spot is searched once the camera looked at it from
-# this near - z6 runs g4 / g5 / f1 / f3: a toy in view named in 58-68 % of pictures under 1 m, 16 % at
-# 1-1.5 m, under 3 % beyond
-LOOK_HALF_DEG = 35.0  # within this of the camera's axis (the lens sees ~41 deg each side)
-LOOKED_M = 0.30  # looked-at floor remembered in cells this big
 
 
 @runtime_checkable
@@ -75,30 +71,53 @@ class PointGoal:
 
 
 class WanderGoal:
-    def __init__(self, rng: random.Random, lim: Limits | None = None) -> None:
+    def __init__(
+        self, rng: random.Random, lim: Limits | None = None, visited: VisitLog | None = None
+    ) -> None:
+        """visited: where the tank has been - the run's (LLD §29.3), or its own."""
         self.done = False  # wander never runs out
         self.rng = rng
         self._sweep_r_m = (lim or Limits()).sweep_r_m
         self._dest: XY | None = None
         self._picked_s = 0.0
-        self._visits: dict[tuple[int, int], float] = {}  # visit cell -> when the tank was last in it
+        self.visited = visited if visited is not None else VisitLog()  # visit cell -> when last in it
 
     def drop(self) -> None:
         """The current destination has no route: pick another next time."""
         self._dest = None
 
     def destination(self, now_s: float, at: XYTh, cost: CostMap, planner: RoutePlanner) -> XY | None:
-        self._visits[self._visit_key(at[:2])] = now_s
+        """The skill's: the visit, then the pick with its own random numbers, then kept."""
+        self.visited.visits[self._visit_key(at[:2])] = now_s
+        d, kept = self._choose(now_s, at, cost, planner, self.rng)
+        if not kept:
+            self.commit(d, now_s)
+        return d
+
+    def pick(
+        self, now_s: float, at: XYTh, cost: CostMap, planner: RoutePlanner, rng: random.Random
+    ) -> XY | None:
+        """Where wander would go now (WANDERSPOT, LLD §29.4): nothing changes - no visit, no destination
+        kept; the random numbers are drawn from `rng`."""
+        return self._choose(now_s, at, cost, planner, rng)[0]
+
+    def commit(self, spot: XY | None, now_s: float) -> None:
+        """The spot is the destination now (kept for WANDER_NEW_S or until reached)."""
+        self._dest, self._picked_s = spot, now_s
+
+    def _choose(
+        self, now_s: float, at: XYTh, cost: CostMap, planner: RoutePlanner, rng: random.Random
+    ) -> tuple[XY | None, bool]:
+        """The destination, and whether it is the one kept from before."""
         d = self._dest
         if d is not None and math.dist(d, at[:2]) > REACHED_M and now_s - self._picked_s < WANDER_NEW_S:
-            return d
+            return d, True
         reach = planner.costs(cost, (at[0], at[1]))  # spots behind a wall are skipped, not tried and dropped
         best: tuple[float, XY] | None = None
         for radii in (WANDER_RADII_M, WANDER_NEAR_RADII_M):
             if best is None:
-                best = self._best(now_s, at, cost, planner, reach, radii)
-        self._dest, self._picked_s = (None if best is None else best[1]), now_s
-        return self._dest
+                best = self._best(now_s, at, cost, planner, reach, radii, rng)
+        return (None if best is None else best[1]), False
 
     def _best(
         self,
@@ -108,6 +127,7 @@ class WanderGoal:
         planner: RoutePlanner,
         reach: FloatArray,
         radii: tuple[float, ...],
+        rng: random.Random,
     ) -> tuple[float, XY] | None:
         """The best-scoring open, seen, reachable spot on these circles round the tank, or None."""
         open_m = self._sweep_r_m + cost.settings.keep_out_m  # a spot it can stand and turn on (~25 cm)
@@ -120,7 +140,7 @@ class WanderGoal:
                 if room < open_m or not cost.seen_at(*p) or reach[planner.grid_of(*p)] == math.inf:
                     continue
                 score = math.cos(math.radians(bearing_deg(at, p))) + ROOM_W * min(room, 1.0)
-                score += NOVEL_W * self._novelty(p, now_s) + self.rng.gauss(0.0, WANDER_NOISE)
+                score += NOVEL_W * self._novelty(p, now_s) + rng.gauss(0.0, WANDER_NOISE)
                 if best is None or score > best[0]:
                     best = (score, p)
         return best
@@ -138,7 +158,7 @@ class WanderGoal:
                 t
                 for i in range(i0 - n, i0 + n + 1)
                 for j in range(j0 - n, j0 + n + 1)
-                if (t := self._visits.get((i, j))) is not None
+                if (t := self.visited.visits.get((i, j))) is not None
                 and math.dist(p, ((i + 0.5) * VISIT_CELL_M, (j + 0.5) * VISIT_CELL_M)) <= VISIT_NEAR_M
             ),
             default=None,
@@ -209,82 +229,100 @@ def _big_parts(mask: NDArray[np.bool_], min_cells: int) -> NDArray[np.bool_]:
     return keep[labels]
 
 
+@dataclass
+class SearchPick:
+    """One choice of find's search, and the cells it found looked at or reached on the way (the floor under
+    the tank, the destination reached) - marked only when the skill commits it."""
+
+    dest: XY | None
+    edge: bool = False  # the destination is an edge of the unseen
+    kept: bool = False  # the destination from before, still wanted
+    looked: set[Cell] = field(default_factory=set[Cell])
+    reached: set[Cell] = field(default_factory=set[Cell])
+
+
 class SearchGoal:
     """Find's search (design-notes §188-§189): the nearest reachable seen floor not yet looked at from within
     SURE_REACH_M, or edge of unseen floor not yet reached (explore's frontier: floor hidden behind things gets
-    seen, floor run c2); None (and done) when neither is left."""
+    seen, floor run c2); None (and done) when neither is left. The looked-at floor and the edges reached are
+    the run's (LLD §29.3) when handed in."""
 
-    def __init__(self) -> None:
+    def __init__(self, looked: LookedFloor | None = None, edges_reached: set[Cell] | None = None) -> None:
         self.done = False
         self._dest: XY | None = None
         self._picked_s = 0.0
-        self._looked: set[tuple[int, int]] = set()
-        self._edges_reached: set[tuple[int, int]] = set()  # frontier spots the tank has been to
+        self._looked = looked if looked is not None else LookedFloor()
+        self._edges_reached = edges_reached if edges_reached is not None else set[Cell]()  # frontiers been to
         self._dest_edge = False  # the destination is an edge of the unseen
 
     def drop(self) -> None:
         """The current target has no route: pick again next time."""
         self._dest = None
 
-    @staticmethod
-    def _key(p: XY) -> tuple[int, int]:
-        return math.floor(p[0] / LOOKED_M), math.floor(p[1] / LOOKED_M)
-
     def looked_cells(self) -> list[XY]:
         """The centres of the looked-at cells (for the viewer)."""
-        return [((i + 0.5) * LOOKED_M, (j + 0.5) * LOOKED_M) for i, j in sorted(self._looked)]
+        return self._looked.centres()
 
     def looked(self, p: XY) -> bool:
-        return self._key(p) in self._looked
+        return self._looked.has(p)
 
     def look(self, at: XYTh, pan_deg: float, cam_x_m: float) -> None:
         """One still picture: the camera at the lens (cam_x_m ahead of the tank's centre), its axis pan_deg
         from the tank's heading (pan = -bearing); its near view is searched."""
-        cx, cy = at[0] + cam_x_m * math.cos(at[2]), at[1] + cam_x_m * math.sin(at[2])
-        axis = at[2] - math.radians(pan_deg)
-        half = math.radians(LOOK_HALF_DEG)
-        n = math.ceil(SURE_REACH_M / LOOKED_M) + 1
-        i0, j0 = self._key((cx, cy))
-        for i in range(i0 - n, i0 + n + 1):
-            for j in range(j0 - n, j0 + n + 1):
-                x, y = (i + 0.5) * LOOKED_M, (j + 0.5) * LOOKED_M
-                if math.dist((x, y), (cx, cy)) > SURE_REACH_M:
-                    continue
-                off = (math.atan2(y - cy, x - cx) - axis + math.pi) % (2 * math.pi) - math.pi
-                if abs(off) <= half:
-                    self._looked.add((i, j))
+        self._looked.mark(at, pan_deg, cam_x_m)
 
     def destination(self, now_s: float, at: XYTh, cost: CostMap, planner: RoutePlanner) -> XY | None:
+        c = self.choose(now_s, at, cost, planner)
+        self.commit(c, now_s)
+        return c.dest
+
+    def pick(self, now_s: float, at: XYTh, cost: CostMap, planner: RoutePlanner) -> XY | None:
+        """Where the search would go now (UNSEEN, LLD §29.4): nothing is marked, nothing kept."""
+        return self.choose(now_s, at, cost, planner).dest
+
+    def commit(self, c: SearchPick, now_s: float) -> None:
+        """The skill takes the choice: the cells it found looked at / reached are marked, the destination
+        kept."""
+        self._looked.cells |= c.looked
+        self._edges_reached |= c.reached
+        if not c.kept:
+            self._dest, self._picked_s, self._dest_edge = c.dest, now_s, c.edge
+            self.done = c.dest is None
+
+    def choose(self, now_s: float, at: XYTh, cost: CostMap, planner: RoutePlanner) -> SearchPick:
+        """The choice, without side effects (`commit` applies it)."""
+        looked, reached = self._looked.cells, self._edges_reached
+        new = SearchPick(None)
         d = self._dest
         if d is not None and math.dist(d, at[:2]) <= REACHED_M:  # there: its spot counts (the tank is on it)
-            self._looked.add(self._key(d))
-            self._edges_reached.add(self._key(d))
+            new.looked.add(looked_key(d))
+            new.reached.add(looked_key(d))
             d = None
         if d is not None and now_s - self._picked_s < EXPLORE_NEW_S and self._still_wanted(d):
-            return d
+            new.dest, new.kept, new.edge = d, True, self._dest_edge
+            return new
         frontier = ExploreGoal._frontier(cost, planner.half_w)  # pyright: ignore[reportPrivateUsage]
 
         def accept(i: int, j: int) -> bool:  # seen floor not looked at, or an unreached edge of the unseen
             p = planner.grid_centre(i, j)
             if not cost.seen_at(*p):
                 return False
-            k = self._key(p)
-            edge = bool(frontier[i, j]) and k not in self._edges_reached
-            if k in self._looked and not edge:
+            k = looked_key(p)
+            edge = bool(frontier[i, j]) and k not in reached and k not in new.reached
+            if (k in looked or k in new.looked) and not edge:
                 return False
             if math.dist(p, at[:2]) <= REACHED_M:  # at the tank: looked at, and reached
-                self._looked.add(k)
-                self._edges_reached.add(k)
+                new.looked.add(k)
+                new.reached.add(k)
                 return False
             return True
 
         ij = planner.nearest(cost, (at[0], at[1]), accept)
-        self._dest, self._picked_s = (None if ij is None else planner.grid_centre(*ij)), now_s
-        self._dest_edge = ij is not None and bool(frontier[ij])
-        self.done = ij is None
-        return self._dest
+        new.dest = None if ij is None else planner.grid_centre(*ij)
+        new.edge = ij is not None and bool(frontier[ij])
+        return new
 
     def _still_wanted(self, d: XY) -> bool:
         """An edge until reached; other floor until looked at."""
-        k = self._key(d)
-        return k not in self._edges_reached if self._dest_edge else k not in self._looked
+        k = looked_key(d)
+        return k not in self._edges_reached if self._dest_edge else k not in self._looked.cells

@@ -60,6 +60,14 @@ class Candidates:
             if self._near((r.x_m, r.y_m)) is None:
                 self._all.append(Candidate(r.x_m, r.y_m, remembered=r))
 
+    def all(self) -> list[Candidate]:
+        """Every candidate, ruled out ones too, in the order they came (for the decisions log)."""
+        return list(self._all)
+
+    def restore(self, c: Candidate) -> None:
+        """A candidate as the log kept it (a replay's start)."""
+        self._all.append(c)
+
     def pending(self) -> list[Candidate]:
         return [c for c in self._all if c.state == "pending"]
 

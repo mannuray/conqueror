@@ -65,6 +65,7 @@ from conqueror_ai.domain.drive.goal import kind_of
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
+from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.skill import Result, Skill
 from conqueror_ai.domain.home import Home
 from conqueror_ai.domain.memory import ThingMemory
@@ -125,9 +126,17 @@ def skill_call(ev: Start, book: RunBook, names: Names) -> SkillCall | str:
     return SkillCall(ev.skill, word, ev.seconds, point, area_m, centre, back_m, stop_m)
 
 
-def word_skill(call: SkillCall, lim: Limits, cost: CostSettings, memory: ThingMemory, seed: int) -> Skill:
+def word_skill(
+    call: SkillCall,
+    lim: Limits,
+    cost: CostSettings,
+    memory: ThingMemory,
+    seed: int,
+    book: SearchBook | None = None,
+) -> Skill:
     """The skill for a word (LLD §21.2, the game words §28.3), from what the decisions log keeps (so a
-    replay builds the same one); seed: wander's random choices."""
+    replay builds the same one); seed: wander's random choices; book: the run's memory for the word's thing
+    (LLD §29.3)."""
     if call.skill in GAME_SKILLS:
         return game_skill(call.skill, lim, call.back_m, call.seconds, call.stop_m)
     planner, rng = Planner(lim), random.Random(seed)
@@ -135,37 +144,69 @@ def word_skill(call: SkillCall, lim: Limits, cost: CostSettings, memory: ThingMe
     if call.skill == "find":
         kind = kind_of(call.word or "")
         return RoamSkill(
-            planner, "find", rng=rng, cost=cost, area_m=area_m, centre=centre, memory=memory, kind=kind
+            planner,
+            "find",
+            rng=rng,
+            cost=cost,
+            area_m=area_m,
+            centre=centre,
+            memory=memory,
+            kind=kind,
+            book=book,
         )
     if call.skill == "setxy":
-        return RoamSkill(planner, "point", rng=rng, cost=cost, area_m=area_m, centre=centre, point=call.point)
+        return RoamSkill(
+            planner, "point", rng=rng, cost=cost, area_m=area_m, centre=centre, point=call.point, book=book
+        )
     mode = "wander" if call.skill == "wander" else "explore"
-    return RoamSkill(planner, mode, seconds=call.seconds, rng=rng, cost=cost, area_m=area_m, centre=centre)
+    return RoamSkill(
+        planner, mode, seconds=call.seconds, rng=rng, cost=cost, area_m=area_m, centre=centre, book=book
+    )
+
+
+def book_for(call: SkillCall, world: World) -> SearchBook:
+    """The run's memory for a word: find's own thing, the others the LOOKFOR thing's (LLD §29.3)."""
+    return world.book.search_book(call.word if call.skill == "find" else world.book.look_for)
 
 
 def make_word_skill(call: SkillCall, world: World, seed: int) -> Skill:
-    return word_skill(call, world.lim, world.cfg.cost, world.memory, seed)
+    return word_skill(call, world.lim, world.cfg.cost, world.memory, seed, book_for(call, world))
 
 
 def word_log(
-    folder: Path, call: SkillCall, seed: int, lim: Limits, cost: CostSettings, memory: ThingMemory
+    folder: Path,
+    call: SkillCall,
+    seed: int,
+    lim: Limits,
+    cost: CostSettings,
+    memory: ThingMemory,
+    book: SearchBook | None = None,
 ) -> DecisionLog:
-    """A word's decisions log: the mission, the limits, cost settings and memory, and the word's point and
-    area centre - all `cq-drive --replay` needs to rebuild the skill (`call_of`)."""
+    """A word's decisions log: the mission, the limits, cost settings and memory, the word's point and area
+    centre, and the run's memory it starts from - all `cq-drive --replay` needs to rebuild the skill
+    (`call_of`, `book_of`)."""
     folder.mkdir(parents=True, exist_ok=True)
     mission = {"action": call.skill, "thing": call.word, "seconds": call.seconds, "area_m": call.area_m}
     log = DecisionLog(folder / "decisions.jsonl", mission, seed)
-    remembered = [asdict(r) for r in memory.things()]
+    things = memory.things()
     log.head(
         limits=asdict(lim),
         cost=asdict(cost),
-        remembered=remembered,
+        remembered=[asdict(r) for r in things],
         point=call.point,
         centre=call.centre,
         back_m=call.back_m,
         stop_m=call.stop_m,
+        book=None if book is None else book.to_json(things),
     )
     return log
+
+
+def book_of(head: dict[str, Any], memory: ThingMemory) -> SearchBook | None:
+    """The run's memory a serve word started from, from its log's first line (None: an older log - a fresh
+    one, as the word had then)."""
+    d = head.get("book")
+    return None if d is None else SearchBook.from_json(d, memory.things())
 
 
 def call_of(head: dict[str, Any]) -> SkillCall | None:
@@ -590,6 +631,7 @@ class ServeApp:
         try:
             if call.word is not None:
                 self.book.look_for = call.word
+            self.world.word_running = True  # the skill writes the run's memory now (one writer)
             skill = self.skills(call, self.world, seed)
             await w.driver.cam(self._first_pan(call), self.world.lim.drive_tilt_deg)
             views = [v for v in (self.view, self.publisher) if v is not None]
@@ -605,6 +647,7 @@ class ServeApp:
                 print(f"word {w.id} {call.skill}: {result} - {detail}")
             return result
         finally:
+            self.world.word_running = False
             if call.word is not None:
                 self.book.look_for = looking
             w.keep.set()
@@ -618,7 +661,8 @@ class ServeApp:
             return None
         self._seq += 1  # the session's own number first: a restarted bridge reuses skill ids
         w = self.world
-        return word_log(self.record / f"word-{self._seq}-{id}", call, seed, w.lim, w.cfg.cost, w.memory)
+        folder = self.record / f"word-{self._seq}-{id}"
+        return word_log(folder, call, seed, w.lim, w.cfg.cost, w.memory, book_for(call, w))
 
     # ---- between words
     async def _pump(self, stop: asyncio.Event) -> None:

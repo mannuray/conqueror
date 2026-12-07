@@ -9,6 +9,7 @@ import pytest
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.domain.drive.places import RunFrame
 from conqueror_ai.domain.memory import ThingMemory
+from conqueror_ai.domain.objects import Glimpse
 from conqueror_ai.domain.types import Pose
 from tests.test_world import world
 
@@ -52,7 +53,7 @@ def test_run_book_start_clears_all_but_memory() -> None:
     b.looked.cells.add((1, 1))
     b.edges_reached.add((2, 2))
     b.maybes_of("toy").add((1.0, 1.0))
-    b.glimpses_of("toy").items.append((0.0, (1.0, 1.0), -10.0, 10.0))
+    b.glimpses_of("toy").glimpses.append(Glimpse("toy", (1.0, 1.0), -0.2, 0.2, 1))
     b.visited.visits[(0, 0)] = 1.0
     b.start(2)
     assert (b.run, b.frame, b.area, b.look_for) == (2, None, None, None)
@@ -100,3 +101,12 @@ def test_ruleout_and_missed_act_on_every_things_maybes_within_30_cm() -> None:
     assert sorted(c.tries for c in ball.pending()) == [0, 1]
     b.ruleout((1.1, 0.0))
     assert toy.pending() == [] and [c.spot for c in ball.pending()] == [(3.0, 0.0)]
+
+
+def test_a_things_search_book_shares_the_runs_memory() -> None:
+    b = RunBook()
+    b.start(1)
+    sb = b.search_book("toy")
+    assert sb.looked is b.looked and sb.edges_reached is b.edges_reached and sb.visited is b.visited
+    assert sb.candidates is b.maybes_of("toy") and sb.glimpses is b.glimpses_of("toy")
+    assert b.search_book(None).candidates is not b.search_book(None).candidates  # no thing: its own

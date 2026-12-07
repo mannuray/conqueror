@@ -922,3 +922,42 @@ async def test_old_find_puts_look_for_back(bridge: FakeBridge, monkeypatch: pyte
         assert w.goal is None
     finally:
         await s.close()
+
+
+def test_a_find_word_starting_from_the_runs_memory_replays_identically(tmp_path: Path) -> None:
+    """LLD §29.3: a find shares the run's memory, so its log keeps the memory it started from - a replay
+    rebuilds it (floor looked at before, a maybe left by an earlier word, a remembered thing)."""
+    from conqueror_ai.app.drive import replay_text
+    from conqueror_ai.domain.drive.costmap import CostSettings
+    from conqueror_ai.domain.drive.limits import Limits
+    from conqueror_ai.domain.drive.search_book import SearchBook
+    from conqueror_ai.domain.drive.sim import SimRoom, SimTank
+    from conqueror_ai.domain.drive.skill import make_input
+    from conqueror_ai.domain.memory import Remembered, ThingMemory
+    from conqueror_ai.domain.room_map import RoomMap
+
+    lim, cost = Limits(), CostSettings()
+    memory = ThingMemory([Remembered("toy", 1.2, -0.8, 0.0, "r1")])
+    book = SearchBook()
+    book.looked.mark((0.0, 0.0, 0.0), 0.0, lim.cam_x_m)  # LOOK ahead before the find
+    book.candidates.add((-0.6, 0.9))
+    book.candidates.seed(memory.of_kind(lambda c: c == "toy"))
+    book.visited.visits[(0, 0)] = 0.5
+    call = SkillCall("find", "toy", None, None, None, None)
+    folder = tmp_path / "word-1-5"
+    log = serve.word_log(folder, call, 4, lim, cost, memory, book)
+    skill = serve.word_skill(call, lim, cost, memory, 4, book)
+    sim, room, tank = SimRoom([], walls_m=2.5), RoomMap(), SimTank()
+    for k in range(200):
+        at, t_us = tank.at, k * 100_000
+        room.update_picture(sim.marks(at), t_us)
+        snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
+        inp = make_input(at=at, snap=snap, map_ok=True, settings=cost, sonar_m=sim.sonar(at), used=True)
+        out = skill.tick(k * 0.1, inp)
+        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        tank.step(out.cmd, 0.1)
+        if out.result is not None:
+            break
+    log.close()
+    text = replay_text(folder)
+    assert "identical" in text, text

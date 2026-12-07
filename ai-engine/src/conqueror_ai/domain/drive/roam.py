@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from conqueror_ai.domain.drive.candidates import Candidate, Candidates
+from conqueror_ai.domain.drive.candidates import Candidate
 from conqueror_ai.domain.drive.chase import (
     LOST_AFTER_S,
     MAX_TICK_S,
@@ -35,6 +35,7 @@ from conqueror_ai.domain.drive.goals import DestinationGoal, ExploreGoal, PointG
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
+from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.objects import Glimpse
@@ -126,6 +127,7 @@ class RoamSkill:
         stand_s: float = START_STAND_S,
         slow_at_point: bool = True,
         slow_untrusted: bool = True,
+        book: SearchBook | None = None,
     ) -> None:
         """area_m: stay within this many metres of where the run starts (None: anywhere it can reach). Find:
         memory = the things confirmed so far (its spots of `kind` are checked first; one not there is marked
@@ -135,7 +137,8 @@ class RoamSkill:
         POINT_SLOW_M at the slow speed (setxy's exact stop); False for FOLLOW, which stops by the person and
         must keep curving (design-notes §252). slow_untrusted: False - keep the given planner while the camera
         angle is not trusted or there is no depth (ESCAPE's run: the camera looks back at the person, LLD
-        §28.26)."""
+        §28.26). book: the run's memory for the thing (LLD §29.3: looked-at floor, edges reached, maybes,
+        glimpses, visits - shared with the questions and the next word); None: its own."""
         if mode == "point" and point is None:
             raise ValueError("mode 'point' needs a point")
         self.planner = planner
@@ -152,10 +155,11 @@ class RoamSkill:
         self.mode = mode
         self.find = mode == "find"
         self.routes = RoutePlanner(self.lim)
-        self.wander = WanderGoal(rng or random.Random(), self.lim)
+        self.book = book if book is not None else SearchBook()
+        self.wander = WanderGoal(rng or random.Random(), self.lim, self.book.visited)
         self.seconds = seconds
         self.explore = ExploreGoal()
-        self.search = SearchGoal()
+        self.search = SearchGoal(self.book.looked, self.book.edges_reached)
         self.point = point
         goals: dict[str, DestinationGoal] = {
             "wander": self.wander,
@@ -190,7 +194,7 @@ class RoamSkill:
         self._best_m = math.inf  # point: the nearest it has been, as of the last progress ...
         self._best_t = 0.0  # ... and when
         self._check: _Check | None = None
-        self.candidates = Candidates()
+        self.candidates = self.book.candidates
         self.memory = memory
         self.kind = kind
         self._seeded = False
@@ -203,7 +207,7 @@ class RoamSkill:
         self._used = False  # ... and whether its picture is new
         self._glimpses: Sequence[Glimpse] = ()  # this tick's, while the camera moved (§25 A2)
         self._second: _SecondLook | None = None
-        self._looked: list[tuple[XY, float, float]] = []  # second looks: where from, the bearing, when
+        self._looks = self.book.glimpses.looks  # second looks: where from, the bearing, when
         self._second_s = -math.inf  # the last second look's start
 
     def _sighting(self, spot: XY) -> None:
@@ -296,6 +300,7 @@ class RoamSkill:
         if c is not None and c.area == self._area and c.settings == self.settings:
             self._costs = inp.costs
         self._maybes, self._used, self._glimpses = maybes, used, inp.glimpses
+        self.book.glimpses.add(inp.glimpses)  # for the GLIMPSES question (LLD §29.4)
         if fix is not None:  # the tracker's own fix always wins over one made from maybes
             self._maybe_fix = None
         elif (m := self._maybe_fix) is not None:  # each maybe at it moves it there, seen now (§24.5)
@@ -588,7 +593,7 @@ class RoamSkill:
         """The newest glimpse not looked at already: its bearings to look at, or None."""
         if now_s - self._second_s < SECOND_LOOK_GAP_S - 1e-9:
             return None
-        self._looked = [e for e in self._looked if now_s - e[2] < GLIMPSE_FORGET_S]
+        self._looks[:] = [e for e in self._looks if now_s - e[2] < GLIMPSE_FORGET_S]
         for g in reversed(self._glimpses):
             mid = (g.lo_rad + g.hi_rad) / 2
             if self._known(g):
@@ -596,10 +601,10 @@ class RoamSkill:
             if any(
                 math.dist(at[:2], p) <= SAME_SPOT_M
                 and abs(math.degrees(math.remainder(mid - b, math.tau))) <= GLIMPSE_SAME_DEG
-                for p, b, _ in self._looked
+                for p, b, _ in self._looks
             ):
                 continue
-            self._looked.append((at[:2], mid, now_s))
+            self._looks.append((at[:2], mid, now_s))
             if math.degrees(g.hi_rad - g.lo_rad) <= ONE_LOOK_DEG:
                 return [mid]
             return [g.lo_rad, g.hi_rad]

@@ -160,3 +160,60 @@ def test_sightings_stay_bounded_and_a_restart_clears_them(monkeypatch: pytest.Mo
     fresh[0] = True
     w.on_picture(Frame(seq=100, cap_us=200_000, recv_s=1.0, jpeg=GREY_JPEG), small, [])  # restarted
     assert len(w._sightings) == 1  # pyright: ignore[reportPrivateUsage]
+
+
+# ---- the run's memory between words (AI engine LLD §29.3, §29.6)
+def _still_picture(w: World, folder: Path) -> None:
+    """The recording's telemetry, then its last picture (a still one, used by the map)."""
+    events = list(replay(folder))
+    for e in events:
+        if e.text is not None:
+            w.on_text(e.text)
+    frame = [e.frame for e in events if e.frame is not None][-1]
+    rgb = decode(frame)
+    assert rgb is not None
+    assert not isinstance(w.on_picture(frame, rgb, []), str)
+
+
+def test_looked_floor_marked_by_any_still_picture(tmp_path: Path) -> None:
+    """No word running, a run live: a still picture marks the floor the camera looked at (LLD §29.6)."""
+    session(tmp_path / "s")
+    w = world()
+    _still_picture(w, tmp_path / "s")
+    assert not w.book.looked.cells  # no run: nothing is kept
+    w = world()
+    w.book.start(1)
+    w.word_running = True  # a word's skill marks its own looks (one writer: the replay sees them)
+    _still_picture(w, tmp_path / "s")
+    assert not w.book.looked.cells
+    w = world()
+    w.book.start(1)
+    _still_picture(w, tmp_path / "s")
+    pose = w.map_run.p.pose()
+    assert pose is not None and w.book.looked.has((pose.x_m + 0.6, pose.y_m))  # ahead of the lens
+
+
+def test_glimpses_gathered_between_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    """After LOOKFOR, a turning picture's glimpse of the thing lands in the run's book, a maybe of it too
+    (inside the play area only); another thing's not."""
+    from conqueror_ai.domain.objects import Glimpse, Located
+
+    w = world()
+    w.book.start(1)
+    w.book.look_for = "toy"
+    shown = [Glimpse("toy", (0.0, 0.0), 0.1, 0.2, 1), Glimpse("chair", (0.0, 0.0), 0.3, 0.4, 1)]
+    box = (0.0, 0.0, 1.0, 1.0)
+    seen = [
+        Located("toy", 1.0, 0.5, 0.1, box),
+        Located("toy", 9.0, 0.0, 0.1, box),
+        Located("chair", 1.0, 0.0, 0.1, box),
+    ]
+    monkeypatch.setattr(w.map_run.p, "glimpses", lambda: shown)
+    monkeypatch.setattr(w.map_run.p, "maybes", lambda: seen)
+    monkeypatch.setattr(w.map_run.p, "fresh", lambda: True)
+    w.book.area = (0.0, 0.0, 3.0)
+    small = np.zeros((10, 10, 3), np.uint8)
+    w.on_picture(Frame(seq=1, cap_us=1_000_000, recv_s=1.0, jpeg=GREY_JPEG), small, [])
+    assert w.book.glimpses_of("toy").glimpses == [shown[0]]
+    assert [c.spot for c in w.book.maybes_of("toy").pending()] == [(1.0, 0.5)]
+    assert "chair" not in w.book.glimpses and "chair" not in w.book.maybes

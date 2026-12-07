@@ -96,7 +96,7 @@ Every word below runs in the engine through the skill server (Spec 8 §4.4), `ne
   the engine); every spot word answers and takes spots in it; the bridge passes them through. `SETXY` uses the same
   frame (today it goes from the bridge's odometry - the plan moves it).
 - **The doing words block like `FIND` today**; STOP, caught and a lost engine end them as today (7040 / 7052); the
-  sonar's stop (7024) and a map gone stale for 2 s (7052) stay on every move.
+  sonar's stop and a map gone stale for 2 s stay on every move (a new move reports the sonar's stop in `ENDED` as `"blocked`; a stale map ends 7064, as built - design-notes §274).
 - **The camera while moving belongs to the engine** (review I8): along the route for `GOTO`, on the spot for
   `GOTO.NEAR` and `CHECK`, back to `LOOK AHEAD` at the end; looked-at floor is marked from every still picture by
   the engine.

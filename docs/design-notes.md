@@ -4461,6 +4461,6 @@ Two questions the LLD could not settle alone (Tank Logo has no optional inputs, 
    input. (B was: the thing always required, `"` for none.)
 3. **My calls (the owner may object):** the engine keeps the run's start (the frame); `SETXY` and `AREA` go through it,
    the bridge passes run-frame spots through unchanged; list answers stay within the 200-byte message (at most 8 spots
-   from `MAYBES` / `EDGES`, 5 glimpses); a map question gets 1 s, and no answer ends the program 7052 (a made-up empty
+   from `MAYBES` / `EDGES`, 6 glimpses); a map question gets 1 s, and no answer ends the program 7052 (a made-up empty
    answer could make FIND give up wrongly).
 Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD R35 (drafts next).

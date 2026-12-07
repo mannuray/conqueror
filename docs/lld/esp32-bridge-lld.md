@@ -4277,3 +4277,68 @@ classDiagram
 
 **Tests:** a lone 15 cm sighting lets a blind turn pass (sonar clear); a 2-picture one holds; a message without
 `pics` holds (confirmed); the codec reads `pics` and refuses out-of-range values.
+
+## R35. The engine words on the wire (Spec 11 Part 2; design-notes §274; Tank Logo LLD §29, AI engine LLD §29 — draft for review)
+
+The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3. This section is the wire and
+the bridge's part: it passes run-frame spots through, parses list answers, and keeps the R26 lease unchanged.
+
+### R35.1 What changes
+- Two new bridge → engine messages: `skill_run` (a run's frame starts) and `skill_look` (the `LOOKFOR` thing).
+- `skill_ask` gains new questions with an argument; `skill_answer.value` may be a list.
+- `skill_start` gains new skills; places are **run-frame spots** `[x, y]` in cm, passed through (no `relative()`).
+- `skill_done` may carry `ended` (a new move's end) and `value` (`LOOKSTILL` / `CHECK`).
+- **Unchanged:** the lease (R26.1: one server, its `id`, `skill_drive` every 300 ms, ends on STOP / page / owner /
+  deadman / server gone), `cam_set` only from the lease holder (so `LOOKSTILL` and `CHECK` take a lease - they move
+  the camera), game mode (R34), the Uno.
+
+### R35.2 Messages (additions to R26.2)
+| Direction | Message | Meaning |
+|---|---|---|
+| bridge → engine | `{"t":"skill_run","run":n}` | a program with an engine word started; the engine's pose now is the run's origin. `n` counts runs (wraps at 65535) |
+| bridge → engine | `{"t":"skill_look","run":n,"thing":"ball"}` | `LOOKFOR`; `"thing":""` clears it |
+| bridge → engine | `{"t":"skill_ask","id":i,"run":n,"q":q,…}` | `q`: `pos`, `where` / `remember` / `maybes` / `glimpses` (`"thing"`), `inarea?` / `free?` / `ruleout` / `missed` (`"at":[x,y]`), `unseen`, `edges`, `wanderspot` |
+| engine → bridge | `{"t":"skill_answer","id":i,"value":v}` | `v`: true / false / a whole number / a list (R35.3); `ruleout` / `missed` answer `true` |
+| bridge → engine | `{"t":"skill_start","id":i,"run":n,"skill":s,…}` | `goto` (`"to":[x,y]` or `"place":"door"`), `goto_near` (`to`, `"cm"`), `goto_for` (`to`, `"s"`), `approach` (`"thing"`, `"cm"`), `spin` (`"deg"`), `lookstill` (`"pan"`, `"ms"`), `check` (`"thing"`, `"at"`); any: `"look_for":"ball"`, `"area":{"r_m":2,"at":[x,y]}`; `setxy` now `"to":[x,y]` |
+| engine → bridge | `{"t":"skill_done","id":i,"ended":e,"value":b}` | `ended` one of Tank Logo LLD §29.3's end words (new moves only); `value` for `lookstill` / `check` |
+| engine → bridge | `{"t":"skill_failed","id":i,"reason":r,…}` | new `r`: `no_frame` (the run is not the engine's current one → 7052), `no_place` (→ 7068); the rest as R26.2 (`stale` → 7064 as built) |
+
+- Every message stays ≤ 190 B (R26.2's frame rule). The engine keeps list answers within it (≤ 8 spots, ≤ 6
+  glimpses; AI engine LLD §29.4); a longer frame is refused by the WS path as today.
+- `run` on asks and starts: an engine that restarted mid-run (no `skill_run` for it) answers `no_frame`, so a
+  spot is never read in a frame the engine does not have.
+
+### R35.3 Parsing a list answer
+- **`WireList`** (`core/wire_list.h`, pure): `Tok {kind: open|num|close; int32 n}` × 32, `n` used, depth ≤ 3.
+- `ws_codec_keys` reads `value`: a bool, a whole number (as today), or `[` … `]` into a `WireList`. Over 32 tokens,
+  deeper than 3, a non-whole number or a string → `nack BAD_FIELD`, and the ask times out (7052 for a map
+  question) - a bad answer is never half-read.
+- `SkillHub::onAnswer` hands `Answer {kind, n, WireList}` to `LogoController`, which passes it by value to the Logo
+  worker's queue (≈ 260 B, the existing answer slot grows); the worker builds the pool list (Tank Logo LLD §29.4).
+
+```mermaid
+classDiagram
+  class WireList { <<core, pure>> +Tok toks[32] +uint8 n +push(kind, n) bool +depthOk() bool }
+  class Answer { +kind: bool|num|list|ack +int32 n +WireList list }
+  class SkillHub {
+    +ask(id, run, q, arg) Json
+    +start(SkillCall, id, run, now) Json
+    +look(run, thing) Json
+    +runStart(run) Json
+    +onAnswer(fd, id, Answer) Answer?
+    +onEnd(fd, id, SkillEnd) SkillEnd?
+  }
+  class SkillEnd { +done +reason +ended: EndWord +value: bool? }
+  SkillHub ..> Answer
+  SkillHub ..> SkillEnd
+  Answer --> WireList
+```
+
+### R35.4 Tests (host, C++)
+- `WireList`: `[[120,40],[-30,200]]` → 11 tokens; `[]` → 2; 33 tokens, depth 4, `1.5`, `"a"` → refused.
+- The codec: `skill_answer` with a list value; `skill_done` with `ended:"seen"` and with `value:true`; an unknown
+  `ended` word → `BAD_FIELD`.
+- `ws_json_skill`: `skill_start goto` with `to`, `look_for` and `area.at`, each ≤ 190 B at the largest values;
+  `skill_run`, `skill_look` (and the empty thing).
+- `SkillHub`: an answer to the wrong id is dropped; `lookstill` takes and gives back the lease like `find`; STOP
+  during `goto` ends the lease with `skill_end stop`.

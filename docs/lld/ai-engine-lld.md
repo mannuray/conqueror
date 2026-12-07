@@ -4431,3 +4431,26 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
 - `RoamSkill` unchanged on its own tests while it reads the `RunBook` (the replay of today's floor runs gives the same
   results); old `setxy` with `skill_run` lands where it did.
 - `ServeApp`: an ask with an old `run` → `no_frame`; `skill_look ""` clears; the replay log holds the new messages.
+
+### 29.8 As built (Plan N11, 2026-12-07; tank checks pending)
+- **Files:** `app/run_book.py` (`RunBook`: run, frame, area, LOOKFOR, per-thing maybes / glimpses, `ruled`),
+  `domain/drive/places.py` (`RunFrame`), `domain/drive/search_book.py` (`LookedFloor`, `GlimpseBook` with
+  `looked_again`, `VisitLog`, `SearchBook`, `glimpse_known`), `app/word_questions.py`, `domain/drive/moves.py`
+  (`GotoMove`, `ApproachMove`, `SpinMove`, `LookStillMove`, `CheckMove`, `person_too_close`), `tools/smoke/ask_time.py`.
+- **One writer:** during a word only its skill writes the run's memory (from its logged inputs); between words the
+  World does (`World.word_running`). A word's decisions log head carries the memory it started from (`book`).
+- **Moves:** `GotoMove` wraps `RoamSkill`'s point mode (no start stand; `near_m` lets the way end beside a thing's
+  marks); the shared rules are functions (`nearer_candidate`, `glimpse_known`, `GlimpseBook.looked_again`). Every
+  end is `Result.DONE` with `SkillOut.ended` / `value`; stale and cancelled stay failures (7064). `SPIN` is done
+  within 5°, `blocked` if not round in |deg|/65 + 3 s. `LOOKSTILL` / `CHECK` give up after their time + 3 s of
+  unsettled pictures. `CHECK` does not drive: hits count only within 0.55 m (else FALSE); what it finds is
+  remembered by the serve (`ThingMemory.remember`). `APPROACH` is the chase with `stop_range` = cm: in the
+  simulator it stops up to ~12 cm short when it curves in (the chase's own stop).
+- **The person rule** (§275.4): seen, or out of sight for less than the estimate's `sure` seconds, in the front
+  half, within 30 cm + speed × 0.3 s of the front edge → `GOTO` / `APPROACH` end `person`; the decisions log now
+  keeps `SkillInput.person`.
+- **Serve:** places resolve to their GO THERE spot (`no_place` before any frame); a move's LOOKFOR is its start's
+  `look_for`; the home is saved after a move at most every 10 s (`HOME_SAVE_S`); `record/messages.jsonl` keeps
+  `skill_run` / `skill_look` / `skill_area` and every question with its answer. One `DRIVE_TILT_DEG` (limits.py)
+  for the moves, `RoamSkill` and `person_walk.py`, tested against `words.yaml`'s `AHEAD`.
+- The rulings behind these are in the plan's ledger and design-notes §276.

@@ -4488,3 +4488,19 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
    then timing under load, the saved programs' names and the tank checks. The driving tilt's one home is the engine's
    `DRIVE_TILT_DEG` (not `calibration.yaml`, LLD corrected). Waiting for the owner's review.
 7. **Plan N11 approved (owner 2026-12-07, "yes"):** native execution, one Opus final review.
+
+## 276. Plan N11 built: the engine words (2026-12-07; tank checks pending)
+1. **Built** on `plan-s11-engine-words` (Tasks 1-9, the timing tool of Task 10): the words and checker, the wire,
+   compiling and running (`ENDED`, `LOOKFOR`, list answers, the run frame), the engine's `RunBook`, the questions,
+   and the moves `GOTO` / `GOTO.NEAR` / `GOTO.FOR` / `APPROACH` / `SPIN` / `LOOKSTILL` / `CHECK` with the person rule.
+   As built: Tank Logo LLD §29.9, bridge LLD R35.5, AI engine LLD §29.8. Engine suite 1209 passed; bridge host tests
+   1134+ passed.
+2. **For the owner to know:**
+   - `APPROACH` stops where the chase stops: up to ~12 cm short when it curves in (simulator). The floor check measures it.
+   - `CHECK` does not drive and says TRUE only within ~55 cm, so a program uses `GOTO.NEAR spot 50` first.
+   - With one memory per run, a second `FIND ball` in the same run may end 7050 sooner (it starts from what the first
+     looked at).
+   - `RULEOUT` marks a remembered thing gone the first two times at a spot, not from the third (our reading of Z9).
+   - `EMPTY?` of a word is still 7012: "no move yet" is `ENDED = "`.
+3. **Still to do, one by one with the owner:** the saved programs' names against the new reserved words, OTA flash,
+   `ask_time.py` (quiet and busy laptop), the stand check, the owner's floor checks; then the merge question.

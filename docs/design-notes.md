@@ -4487,3 +4487,4 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
    run frame), the engine's run frame and `RunBook`, the search memory moved, the questions, the moves (two tasks),
    then timing under load, the saved programs' names and the tank checks. The driving tilt's one home is the engine's
    `DRIVE_TILT_DEG` (not `calibration.yaml`, LLD corrected). Waiting for the owner's review.
+7. **Plan N11 approved (owner 2026-12-07, "yes"):** native execution, one Opus final review.

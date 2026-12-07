@@ -296,3 +296,12 @@
   source: LAUNCH [ BEEP WAIT 1 ]  FD 10
   expect: ok
   reads: (LAUNCH [ (BEEP) (WAIT 1) ]) (FORWARD 10)
+
+# ---- a dot inside a name (Plan N11: GOTO.NEAR, GOTO.FOR; Tank Logo LLD §29.2)
+- name: a word of your own with a dot inside its name
+  source: |
+    TO MY.STEP FD 10 END
+    MY.STEP
+  expect: ok
+  reads: (TO MY.STEP () [ (FORWARD 10) ]) (MY.STEP)
+  version: v1.1

@@ -27,6 +27,8 @@ TYPES = {
     "block",
     "template",
     "template-block",
+    "spot",  # [x y] in cm, two numbers -1000..1000 (Tank Logo LLD §29.2, 7067)
+    "place",  # a spot, or a word naming a place on the map (GOTO)
 }
 WHAT = {  # how a missing input is named in messages ("FORWARD needs a distance, like FORWARD 50.")
     "times": "how many times",
@@ -124,6 +126,7 @@ class Spec:
     look_deg: dict[str, tuple[int, int]] = field(default_factory=dict[str, tuple[int, int]])
     run_cases: list[RunCase] = field(default_factory=list[RunCase])
     person_words: list[str] = field(default_factory=list[str])  # the game's person (Tank Logo LLD §27.1)
+    end_words: list[str] = field(default_factory=list[str])  # ENDED's words (Tank Logo LLD §29.3)
 
     def word(self, name: str) -> Word:
         return next(w for w in self.words if w.name == name)
@@ -346,6 +349,7 @@ def load(root: Path) -> Spec:
         },
         look_deg={str(k): (int(v[0]), int(v[1])) for k, v in raw["look_deg"].items()},
         person_words=[str(w).lower() for w in raw.get("person_words", [])],
+        end_words=[str(w) for w in raw.get("end_words", [])],
     )
     spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml")
     _check_preset_data(spec)

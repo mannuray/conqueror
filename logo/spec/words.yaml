@@ -33,7 +33,7 @@ limits:
 presets:
   side: [LEFT, RIGHT]
   colour: [RED, GREEN, BLUE, YELLOW, PURPLE, WHITE, ORANGE, "OFF"]   # quoted: YAML would read OFF as false
-  look: [LEFT, RIGHT, UP, DOWN, HOME]
+  look: [LEFT, RIGHT, UP, DOWN, HOME, AHEAD]
   # the tank's sound catalogue (protocol SoundId 1-24, spec 02 §A9, design-notes §75)
   sound: [STARTUP, READY, SELFTEST_FAIL, CHIRP_UP, CHIRP_DOWN, BLIP, TICK, JINGLE, THINKING, OUCH, ERROR, SUCCESS,
           FANFARE, SAD, SAFETY_CHIRP, ACK_BLIP, FAIL, CONFIRM, QUESTION, OK_CHIRP, GRUMBLE, SCAN, GOODBYE, HORN]
@@ -43,7 +43,8 @@ presets:
 # centre, pan right = +, tilt up = + (HOME is the camera's own home position).
 colour_rgb: {RED: [255, 0, 0], GREEN: [0, 255, 0], BLUE: [0, 0, 255], YELLOW: [255, 200, 0], PURPLE: [160, 0, 255],
              WHITE: [255, 255, 255], ORANGE: [255, 100, 0], "OFF": [0, 0, 0]}
-look_deg: {LEFT: [-60, 0], RIGHT: [60, 0], UP: [0, 30], DOWN: [0, -30]}
+# AHEAD: the driving tilt; the AI engine's DRIVE_TILT_DEG must equal it (Tank Logo LLD §29.2, one engine test reads both)
+look_deg: {LEFT: [-60, 0], RIGHT: [60, 0], UP: [0, 30], DOWN: [0, -30], AHEAD: [0, -15]}
 
 words:
   # ---------------------------------------------------------------- level 1: Starter
@@ -614,6 +615,192 @@ words:
     needs: [ai]
     gives: how many of the thing the camera sees (renamed from COUNT, which now counts list items)
 
+  # ---------------------------------------------------------------- the engine words (Spec 11 Part 2, Tank Logo
+  # LLD §29): a spot is [x y] in cm, x right and y ahead of where the program started; the moves end in ENDED
+  - name: POS
+    level: 3
+    kind: reporter
+    group: sense
+    needs: [ai]
+    gives: the tank's spot [x y] in cm
+    help: where am I
+    example: SAY POS
+  - name: WHERE
+    level: 3
+    kind: reporter
+    group: sense
+    inputs: [{name: thing, type: thing}]
+    needs: [ai]
+    gives: the thing's spot if it is seen now, else []
+    help: where is the thing
+    example: SAY WHERE "ball
+  - name: INAREA?
+    level: 3
+    kind: reporter
+    group: sense
+    inputs: [{name: spot, type: spot}]
+    needs: [ai]
+    gives: TRUE when the spot is inside AREA (TRUE when there is no area)
+    help: is that spot in the play area
+    example: IF INAREA? [100 0] [ GOTO [100 0] ]
+  - name: REMEMBER
+    level: 3
+    kind: reporter
+    group: sense
+    inputs: [{name: thing, type: thing}]
+    needs: [ai]
+    gives: where the thing was last seen (this run or the home's memory), else []
+    help: where did I see it
+    example: SAY REMEMBER "ball
+  - name: MAYBES
+    level: 3
+    kind: reporter
+    group: sense
+    inputs: [{name: thing, type: thing}]
+    needs: [ai]
+    gives: up to 8 spots where the thing might be, nearest by route first
+    help: where might the thing be
+    example: SAY MAYBES "ball
+  - name: GLIMPSES
+    level: 3
+    kind: reporter
+    group: sense
+    inputs: [{name: thing, type: thing}]
+    needs: [ai]
+    gives: up to 6 glimpses not looked at again, each [[x y] lo hi] - the spot it was seen from and its bearings
+    help: where did I half see it
+    example: SAY GLIMPSES "ball
+  - name: UNSEEN
+    level: 3
+    kind: reporter
+    group: sense
+    needs: [ai]
+    gives: the nearest floor I can reach and have not looked at, else []
+    help: the nearest floor not looked at
+    example: GOTO UNSEEN
+  - name: EDGES
+    level: 3
+    kind: reporter
+    group: sense
+    needs: [ai]
+    gives: up to 8 spots on the edges of the floor not seen yet, nearest first
+    help: where the unseen floor starts
+    example: SAY EDGES
+  - name: FREE?
+    level: 3
+    kind: reporter
+    group: sense
+    inputs: [{name: spot, type: spot}]
+    needs: [ai]
+    gives: TRUE when the tank can stand at the spot
+    help: is there room for me there
+    example: IF FREE? [0 100] [ GOTO [0 100] ]
+  - name: WANDERSPOT
+    level: 3
+    kind: reporter
+    group: sense
+    needs: [ai]
+    gives: a free spot in the area, away from floor visited lately, else []
+    help: somewhere new to go
+    example: GOTO WANDERSPOT
+  - name: ENDED
+    level: 3
+    kind: reporter
+    group: sense
+    gives: how the last move ended - done, seen, glimpse, nearer, blocked, person, outside_area, no_route, time, no_room or lost
+    help: how did the last move end
+    example: IF ENDED = "seen [ APPROACH "ball 30 ]
+  - name: LOOKFOR
+    level: 3
+    kind: command
+    group: move
+    inputs: [{name: thing, type: thing}]
+    needs: [ai]
+    does: a setting like AREA - the next moves end early when they see the thing; LOOKFOR " clears it
+    help: watch for a thing while moving
+    example: LOOKFOR "ball
+  - name: GOTO
+    level: 3
+    kind: command
+    group: move
+    inputs: [{name: spot, type: place}]
+    needs: [ai, encoders]
+    does: goes to the spot (or the named place) by a safe route; ENDED tells how it went
+    help: go to a spot
+    example: GOTO [0 100]
+  - name: GOTO.NEAR
+    level: 3
+    kind: command
+    group: move
+    inputs: [{name: spot, type: spot}, {name: cm, type: number, unit: cm, range: [20, 150]}]
+    needs: [ai, encoders]
+    does: as GOTO, stopping when the camera is that far from the spot, looking at it
+    help: go near a spot and look at it
+    example: GOTO.NEAR [100 50] 50
+  - name: GOTO.FOR
+    level: 3
+    kind: command
+    group: move
+    inputs: [{name: spot, type: spot}, {name: seconds, type: number, unit: s, range: [1, 600]}]
+    needs: [ai, encoders]
+    does: as GOTO, but for at most that many seconds (ENDED gives time)
+    help: go towards a spot for a while
+    example: GOTO.FOR WANDERSPOT 10
+  - name: APPROACH
+    level: 3
+    kind: command
+    group: move
+    inputs: [{name: thing, type: thing}, {name: cm, type: number, unit: cm, range: [28, 100]}]
+    needs: [ai, encoders]
+    does: drives up to a thing it can see until the camera is that far from it; ENDED gives done or lost
+    help: drive up to a thing I can see
+    example: APPROACH "ball 30
+  - name: SPIN
+    level: 3
+    kind: command
+    group: turn
+    inputs: [{name: angle, type: number, unit: deg, range: [-360, 360]}]
+    needs: [ai, encoders]
+    does: turns on the spot, right +, where the map shows room; ENDED gives done or no_room
+    help: turn on the spot if there is room
+    example: SPIN 90
+  - name: LOOKSTILL
+    level: 3
+    kind: reporter
+    group: move
+    inputs: [{name: pan, type: number, unit: deg, range: [-90, 90]}, {name: seconds, type: number, unit: s, range: [0.2, 5]}]
+    needs: [ai]
+    gives: TRUE when the LOOKFOR thing is seen in a still picture with the camera turned to pan
+    help: look that way and keep still
+    example: IF LOOKSTILL 45 1 [ BEEP ]
+  - name: CHECK
+    level: 3
+    kind: reporter
+    group: move
+    inputs: [{name: thing, type: thing}, {name: spot, type: spot}]
+    needs: [ai]
+    gives: TRUE when the thing is at the spot (looked at from here, close pictures); it is then remembered
+    help: is the thing there
+    example: IF CHECK "ball [100 50] [ BEEP ]
+  - name: RULEOUT
+    level: 3
+    kind: command
+    group: move
+    inputs: [{name: spot, type: spot}]
+    needs: [ai]
+    does: the spot was looked at from near and nothing is there - its maybes are crossed off
+    help: nothing there
+    example: RULEOUT [100 50]
+  - name: MISSED
+    level: 3
+    kind: command
+    group: move
+    inputs: [{name: spot, type: spot}]
+    needs: [ai]
+    does: could not get near the spot - counts a try at its maybes
+    help: could not get there
+    example: MISSED [100 50]
+
 # Reserved words (cannot name your own word): every name and alias above, the presets, END, UNTIL, MAKE, RUN, FOR,
 # WHEN (v2 events). MAKE / RUN / FOR give a friendly "not in Tank Logo" message (design-notes §83).
 reserved: [END, UNTIL, MAKE, RUN, FOR, WHEN]
@@ -621,6 +808,8 @@ reserved: [END, UNTIL, MAKE, RUN, FOR, WHEN]
 # The game's person (Tank Logo LLD §27.1): a quoted word from this list is a person, never a thing - the same list as
 # the AI engine's PERSON_WORDS (AI engine LLD §28.9). Case does not matter.
 person_words: [baby, person, kid]
+# How a move of Spec 11 Part 2 ended (ENDED, Tank Logo LLD §29.3); ENDED is the empty word before the first move
+end_words: [done, seen, glimpse, nearer, blocked, person, outside_area, no_route, time, no_room, lost]
 
 errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. Every refusal has exactly one code (grammar.md §11);
           # a NEG right after a complete value adds the minus hint to any of them (grammar.md §9.1).
@@ -687,3 +876,5 @@ errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. E
   7064: "The AI helper couldn't do that just then."
   7065: "The game is holding still - press STOP first."
   7066: "The game stopped: no news of where the person is. Press STOP to go on."
+  7067: "{word} needs a spot - two numbers like [30 50]."
+  7068: "I don't know a place called {thing}."

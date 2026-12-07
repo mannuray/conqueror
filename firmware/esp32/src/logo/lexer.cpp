@@ -127,7 +127,8 @@ bool Lex::layout(char c) {
 }
 
 void Lex::word(Tok kind, uint16_t s, uint16_t col) {  // NAME, or :INPUT (the ':' already skipped)
-  while (isNameChar(at(m_i))) advance(1);
+  // a '.' inside a name, between two name characters (v1.1: GOTO.NEAR, Tank Logo LLD §29.2)
+  while (isNameChar(at(m_i)) || (at(m_i) == '.' && isNameChar(at(m_i - 1)) && isNameChar(at(m_i + 1)))) advance(1);
   if (at(m_i) == '?') advance(1);
   const uint16_t len = static_cast<uint16_t>(m_i - s);
   if (kind == Tok::kName && len > gen::kNameChars) tooBig(col, s, len);

@@ -24,6 +24,8 @@ TYPE_ENUM = {
     "block": "kBlock",
     "template": "kTemplate",
     "template-block": "kTemplateBlock",
+    "spot": "kSpot",
+    "place": "kPlace",
 }
 KIND_ENUM = {
     "command": "kCommand",
@@ -129,6 +131,15 @@ def render_words_h(spec: Spec) -> str:
     pw = spec.person_words
     lines.append(f"inline constexpr const char* kPersonWords[] = {{{', '.join(c_string(w) for w in pw)}}};\n")
     lines.append(f"inline constexpr uint8_t kPersonWordCount = {len(pw)};\n")
+    ew = spec.end_words
+    lines.append(
+        "// How a move ended (ENDED, Tank Logo LLD §29.3); kNone = the empty word, before the first move\n"
+        "enum class EndWord : uint8_t { kNone, "
+        + ", ".join("k" + "".join(p.capitalize() for p in w.split("_")) for w in ew)
+        + " };\n"
+    )
+    lines.append(f"inline constexpr const char* kEndWords[] = {{\"\", {', '.join(c_string(w) for w in ew)}}};\n")
+    lines.append(f"inline constexpr uint8_t kEndWordCount = {len(ew) + 1};\n")
     lines.append("\nstruct Rgb { uint8_t r; uint8_t g; uint8_t b; };  // indexed like kColours\n")
     rgb = [spec.colour_rgb[c] for c in spec.presets["colour"]]
     lines.append(

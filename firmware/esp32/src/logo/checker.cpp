@@ -103,6 +103,7 @@ void Checker::visitCall(Node* n, int16_t def, const Caps& caps, CheckResult& r) 
     checkRange(n, w, i, c);
     checkThing(w, i, c, caps, r);
     checkPerson(w, i, c);
+    checkSpot(w, i, c);
   }
 }
 
@@ -161,7 +162,7 @@ void Checker::checkPerson(const gen::WordSpec& w, uint8_t i, const Node* c) {
 // 7053: a written thing (a quoted word) the AI helper does not know. A thing computed at run time is the engine's.
 // The game's person is never a thing - but SEE? / HOWFAR may ask about it, which makes the program a game (§27.2).
 void Checker::checkThing(const gen::WordSpec& w, uint8_t i, const Node* c, const Caps& caps, CheckResult& r) {
-  if (w.inputs[i].type != gen::InType::kThing || c->kind != NodeKind::kQuoted) return;
+  if (!thingLiteral(w, i, c)) return;
   const Token& t = m_toks.t[c->tok];
   const bool person = isPersonWord(m_src + t.start + 1, static_cast<size_t>(t.len - 1));
   if (personAsked(w, person, r)) return;
@@ -172,6 +173,34 @@ void Checker::checkThing(const gen::WordSpec& w, uint8_t i, const Node* c, const
   if (!person && !cut && caps.things->resolve(name) != nullptr) return;  // a person is never a thing: 7053
   const DiagArg a[] = {{"thing", name}};
   error(7053, c->tok, a, 1);
+}
+
+// 7067: a written spot that is not two numbers from -1000 to 1000 (Tank Logo LLD §29.2). A place (GOTO) may also be
+// a quoted word - a name on the map, the engine's to know. A spot computed at run time is checked when run.
+void Checker::checkSpot(const gen::WordSpec& w, uint8_t i, const Node* c) {
+  const gen::InType t = w.inputs[i].type;
+  if (t != gen::InType::kSpot && t != gen::InType::kPlace) return;
+  if (c->kind == NodeKind::kQuoted && t == gen::InType::kPlace) return;
+  if (c->kind != NodeKind::kNumber && c->kind != NodeKind::kQuoted && c->kind != NodeKind::kList) return;
+  if (c->kind == NodeKind::kList && spotOk(c)) return;
+  const DiagArg a[] = {{"word", w.name}};
+  error(7067, c->tok, a, 1);
+}
+
+bool Checker::spotOk(const Node* list) {
+  constexpr int32_t kMaxMilli = 1000 * 1000;  // 1000 cm (as SETXY)
+  uint8_t n = 0;
+  for (const Node* x = list->first; x != nullptr; x = x->next, ++n) {
+    if (n >= 2 || x->kind != NodeKind::kNumber || x->milli < -kMaxMilli || x->milli > kMaxMilli) return false;
+  }
+  return n == 2;
+}
+
+// A written thing to look up: a quoted word at a thing place - but not LOOKFOR's empty word, which clears the
+// setting (Tank Logo LLD §29.2).
+bool Checker::thingLiteral(const gen::WordSpec& w, uint8_t i, const Node* c) const {
+  if (w.inputs[i].type != gen::InType::kThing || c->kind != NodeKind::kQuoted) return false;
+  return !(m_toks.t[c->tok].len == 1 && is(w.name, "LOOKFOR"));
 }
 
 // A quoted word's text for a message; true when it was too long and is cut ("...").

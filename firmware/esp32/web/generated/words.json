@@ -1313,6 +1313,403 @@
    ],
    "help": "",
    "example": ""
+  },
+  {
+   "name": "POS",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [],
+   "help": "where am I",
+   "example": "SAY POS"
+  },
+  {
+   "name": "WHERE",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    }
+   ],
+   "help": "where is the thing",
+   "example": "SAY WHERE \"ball"
+  },
+  {
+   "name": "INAREA?",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "spot",
+     "type": "spot",
+     "unit": ""
+    }
+   ],
+   "help": "is that spot in the play area",
+   "example": "IF INAREA? [100 0] [ GOTO [100 0] ]"
+  },
+  {
+   "name": "REMEMBER",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    }
+   ],
+   "help": "where did I see it",
+   "example": "SAY REMEMBER \"ball"
+  },
+  {
+   "name": "MAYBES",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    }
+   ],
+   "help": "where might the thing be",
+   "example": "SAY MAYBES \"ball"
+  },
+  {
+   "name": "GLIMPSES",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    }
+   ],
+   "help": "where did I half see it",
+   "example": "SAY GLIMPSES \"ball"
+  },
+  {
+   "name": "UNSEEN",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [],
+   "help": "the nearest floor not looked at",
+   "example": "GOTO UNSEEN"
+  },
+  {
+   "name": "EDGES",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [],
+   "help": "where the unseen floor starts",
+   "example": "SAY EDGES"
+  },
+  {
+   "name": "FREE?",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "spot",
+     "type": "spot",
+     "unit": ""
+    }
+   ],
+   "help": "is there room for me there",
+   "example": "IF FREE? [0 100] [ GOTO [0 100] ]"
+  },
+  {
+   "name": "WANDERSPOT",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [],
+   "help": "somewhere new to go",
+   "example": "GOTO WANDERSPOT"
+  },
+  {
+   "name": "ENDED",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [],
+   "inputs": [],
+   "help": "how did the last move end",
+   "example": "IF ENDED = \"seen [ APPROACH \"ball 30 ]"
+  },
+  {
+   "name": "LOOKFOR",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    }
+   ],
+   "help": "watch for a thing while moving",
+   "example": "LOOKFOR \"ball"
+  },
+  {
+   "name": "GOTO",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai",
+    "encoders"
+   ],
+   "inputs": [
+    {
+     "name": "spot",
+     "type": "place",
+     "unit": ""
+    }
+   ],
+   "help": "go to a spot",
+   "example": "GOTO [0 100]"
+  },
+  {
+   "name": "GOTO.NEAR",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai",
+    "encoders"
+   ],
+   "inputs": [
+    {
+     "name": "spot",
+     "type": "spot",
+     "unit": ""
+    },
+    {
+     "name": "cm",
+     "type": "number",
+     "unit": "cm"
+    }
+   ],
+   "help": "go near a spot and look at it",
+   "example": "GOTO.NEAR [100 50] 50"
+  },
+  {
+   "name": "GOTO.FOR",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai",
+    "encoders"
+   ],
+   "inputs": [
+    {
+     "name": "spot",
+     "type": "spot",
+     "unit": ""
+    },
+    {
+     "name": "seconds",
+     "type": "number",
+     "unit": "s"
+    }
+   ],
+   "help": "go towards a spot for a while",
+   "example": "GOTO.FOR WANDERSPOT 10"
+  },
+  {
+   "name": "APPROACH",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai",
+    "encoders"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    },
+    {
+     "name": "cm",
+     "type": "number",
+     "unit": "cm"
+    }
+   ],
+   "help": "drive up to a thing I can see",
+   "example": "APPROACH \"ball 30"
+  },
+  {
+   "name": "SPIN",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "turn",
+   "needs": [
+    "ai",
+    "encoders"
+   ],
+   "inputs": [
+    {
+     "name": "angle",
+     "type": "number",
+     "unit": "deg"
+    }
+   ],
+   "help": "turn on the spot if there is room",
+   "example": "SPIN 90"
+  },
+  {
+   "name": "LOOKSTILL",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "pan",
+     "type": "number",
+     "unit": "deg"
+    },
+    {
+     "name": "seconds",
+     "type": "number",
+     "unit": "s"
+    }
+   ],
+   "help": "look that way and keep still",
+   "example": "IF LOOKSTILL 45 1 [ BEEP ]"
+  },
+  {
+   "name": "CHECK",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    },
+    {
+     "name": "spot",
+     "type": "spot",
+     "unit": ""
+    }
+   ],
+   "help": "is the thing there",
+   "example": "IF CHECK \"ball [100 50] [ BEEP ]"
+  },
+  {
+   "name": "RULEOUT",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "spot",
+     "type": "spot",
+     "unit": ""
+    }
+   ],
+   "help": "nothing there",
+   "example": "RULEOUT [100 50]"
+  },
+  {
+   "name": "MISSED",
+   "aliases": [],
+   "kind": "command",
+   "level": 3,
+   "group": "move",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "spot",
+     "type": "spot",
+     "unit": ""
+    }
+   ],
+   "help": "could not get there",
+   "example": "MISSED [100 50]"
   }
  ],
  "presets": {
@@ -1335,7 +1732,8 @@
    "RIGHT",
    "UP",
    "DOWN",
-   "HOME"
+   "HOME",
+   "AHEAD"
   ],
   "sound": [
    "STARTUP",

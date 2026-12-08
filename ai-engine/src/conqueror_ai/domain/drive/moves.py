@@ -30,12 +30,12 @@ from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
-from conqueror_ai.domain.drive.roam import CHECK_HITS, CHECK_NEAR_TOL_M, RoamSkill, nearer_candidate
+from conqueror_ai.domain.drive.roam import CHECK_HITS, RoamSkill, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.person import PersonEst
-from conqueror_ai.domain.reach import CHECK_CLOSE_M, SAME_SPOT_M
+from conqueror_ai.domain.reach import SAME_SPOT_M
 from conqueror_ai.domain.room_map import MapSnapshot
 
 Area = tuple[float, float, float]  # (x, y, r) in the map frame
@@ -45,6 +45,7 @@ SPIN_DONE_DEG = 5.0  # a spin this near its angle is done (play tolerance; the t
 SPIN_SLACK_S = 3.0  # a spin not done by its time at spin_dps plus this ends blocked (a held track)
 LOOK_SLACK_S = 3.0  # LOOKSTILL / CHECK: pictures that never settle end it after its time plus this
 CHECK_LOOK_S = 2.0  # CHECK: still pictures this long at most (Tank Logo LLD §29.2, Z9's close look)
+CHECK_LENS_M = 0.50  # CHECK: pictures count with the lens this near the spot (GOTO.NEAR's measure, §277.1)
 PERSON_STOP_M = 0.30  # a driving move never brings its front nearer a person than this (§275.4)
 PERSON_AHEAD_DEG = 90.0  # ... one in the front half (the moves drive forward; one behind is left behind)
 PERSON_LEAD_S = 0.3  # the way the tank covers before it stops: a tick and a picture's age at its speed
@@ -455,7 +456,7 @@ class CheckMove(_Move):
                 and math.dist((fix.x_m, fix.y_m), self.spot) <= SAME_SPOT_M
             ):
                 return self._found((fix.x_m, fix.y_m))
-            near = math.dist(at[:2], self.spot) <= CHECK_CLOSE_M + CHECK_NEAR_TOL_M  # hits only from near
+            near = math.dist(at[:2], self.spot) - self.lim.cam_x_m <= CHECK_LENS_M  # hits only from near
             close = [p for p in inp.maybes if math.dist(p, self.spot) <= SAME_SPOT_M] if inp.fresh else []
             if near and close:
                 self.hits += 1

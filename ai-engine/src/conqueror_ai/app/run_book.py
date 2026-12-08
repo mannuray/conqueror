@@ -9,6 +9,7 @@ import math
 
 from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.places import XY, RunFrame
+from conqueror_ai.domain.drive.roam import CHECK_TRIES
 from conqueror_ai.domain.drive.search_book import Cell, GlimpseBook, LookedFloor, SearchBook, VisitLog
 from conqueror_ai.domain.types import Pose
 
@@ -81,9 +82,14 @@ class RunBook:
             c.state = "ruled_out"
 
     def missed(self, spot: XY) -> None:
-        """`MISSED`: a try that could not get near the spot is counted on every maybe near it."""
-        for c in self._near(spot):
-            c.tries += 1
+        """`MISSED`: a try that could not get near the spot is counted on every maybe near it; the
+        CHECK_TRIES-th rules it out (Z9; a remembered thing is not marked gone - design-notes §277.4)."""
+        for cs in self.maybes.values():
+            for c in cs.pending():
+                if math.dist(c.spot, spot) <= RULE_M:
+                    c.tries += 1
+                    if c.tries >= CHECK_TRIES:
+                        cs.rule_out(c)
 
     def _near(self, spot: XY) -> list[Candidate]:
         return [c for cs in self.maybes.values() for c in cs.pending() if math.dist(c.spot, spot) <= RULE_M]

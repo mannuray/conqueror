@@ -4543,3 +4543,6 @@ Reading the words for the library (Part 3) showed two N11 words breaking their o
      reach (so `EDGES` stops offering them); `SPIN` keeps the sightings taken while turning; `APPROACH` can close in
      on a dim thing `CHECK` confirmed.
 5. **For the owner to know:** a Logo FIND is bounded by the run's 300 s limit (7041); the engine's FIND has none.
+6. **The two N11 fixes are in** (`CHECK_LENS_M` 0.50 in `moves.py`, `RunBook.missed` with `CHECK_TRIES`), each with a
+   test that failed first. The suite ran at load ~50: three speed tests failed (the known load-timed ones); they are
+   re-run on a quiet laptop before the merge.

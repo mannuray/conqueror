@@ -126,3 +126,16 @@ def test_an_area_before_any_pose_waits_for_the_next() -> None:
     assert b.area is None
     b.ask_area(1.0, Pose(3, 1.0, 1.0, 0.0, 0.0, 0.0))
     assert b.area == (1.0, 1.0, 1.0)
+
+
+def test_missed_three_times_rules_the_maybe_out() -> None:
+    """Design-notes §277.4: MISSED keeps Z9's rule - the third try that could not get near rules it out
+    (a remembered thing is not marked gone: MISSED never touches memory)."""
+    b = RunBook()
+    b.start(1)
+    b.maybes_of("ball").add((1.0, 0.0))
+    for _ in range(2):
+        b.missed((1.0, 0.0))
+    assert [c.spot for c in b.maybes_of("ball").pending()] == [(1.0, 0.0)]
+    b.missed((1.05, 0.0))
+    assert b.maybes_of("ball").pending() == [] and b.maybes_of("ball").ruled_out() == [(1.0, 0.0)]

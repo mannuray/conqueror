@@ -288,10 +288,12 @@ def walk(
     person: tuple[float, float] | None = None,
     person_from_s: float = 0.0,
     maybes: Callable[[float], Sequence[tuple[float, float]]] = lambda _: (),
+    tank: SimTank | None = None,
 ) -> tuple[list[SkillOut], SimTank, float]:
     """Ticks on open floor with a fix and maybes by time and a person standing at `person` from
     `person_from_s`; the nearest the front edge came to the person."""
-    snap, tank, outs, nearest = open_snap(), SimTank(), list[SkillOut](), math.inf
+    snap, outs, nearest = open_snap(), list[SkillOut](), math.inf
+    tank = tank or SimTank()
     for i in range(round(seconds / TICK)):
         t = i * TICK
         here = person is not None and t >= person_from_s - 1e-9
@@ -437,3 +439,20 @@ def test_check_camera_stays_on_spot() -> None:
     outs, tank, _ = walk(check(spot), 5.0)
     assert outs[0].cam == (pytest.approx(-bearing_deg(tank.at, spot)), DRIVE_TILT_DEG)
     assert all(o.cmd == STOP for o in outs) and end(outs).cam is None
+
+
+def test_goto_near_then_check_confirms() -> None:
+    """Design-notes §277.1: GOTO.NEAR and CHECK measure near the same way (from the lens) - a GOTO.NEAR 50
+    to a maybe, then CHECK with the maybe in the pictures, confirms it."""
+    spot = (1.6, 0.3)
+    outs, tank, _ = walk(goto(spot, near_m=0.5), 40.0)
+    assert end(outs).ended == "done"
+    m = check(spot)
+    outs, _, _ = walk(m, 5.0, maybes=lambda _: [spot], tank=tank)
+    assert end(outs).value is True
+
+
+def test_check_from_beyond_50_cm_of_the_lens_is_false() -> None:
+    spot = (0.0 + LIM.cam_x_m + 0.53, 0.0)  # the lens 53 cm from the spot
+    outs, _, _ = walk(check(spot), 5.0, maybes=lambda _: [spot])
+    assert end(outs).value is False

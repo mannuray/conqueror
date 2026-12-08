@@ -26,3 +26,5 @@ firmware/esp32/src/logo/generated/words.h export-ignore
 # from protocol/defs
 firmware/uno/src/generated/** export-ignore
 firmware/esp32/src/generated/** export-ignore
+ai-engine/tests/** export-ignore
+firmware/esp32/test/** export-ignore

@@ -4606,3 +4606,9 @@ search that drives differently, and the floor alone is slow and hard to repeat) 
 checks only: **owner: "no develop the sim it will be useful later".** The sim (AI engine LLD §30.4, bridge LLD R36.2)
 is built as designed; besides the comparison it is meant for later work without the tank (a child's own `MYFIND`,
 changes to the library, "talk to it" programs). It does not replace the floor checks.
+
+## 282. Spec 11 Part 3 LLDs approved; the sim's plan first (owner 2026-12-08, "yes")
+Tank Logo LLD §30, AI engine LLD §30 and bridge LLD R36 are approved. Two plans, the sim first: (1) the sim - the
+tank's Logo runner built for the laptop, the engine's sim mode with room files, the comparison tool, checked with
+today's FIND; (2) the library - the engine's memory fixes and `OUTSIDE?`, the library compiled beside the child's
+program, the developer switch, tuning the Logo FIND in the sim until it passes.

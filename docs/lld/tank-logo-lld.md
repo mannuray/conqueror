@@ -2186,7 +2186,7 @@ A false sighting only makes the tank stop, so the person watch needs no seeing t
 - `EMPTY?` of a word is still 7012, so "no move yet" is `ENDED = "` (not `EMPTY? ENDED`).
 - `/logo` stays inside its 32 KB budget by inlining `words.json` minified.
 
-## 30. Revision N12 — the built-in library: FIND, WANDER and EXPLORE in Logo (Spec 11 Part 3 §5-§6; design-notes §271, §277-§280; AI engine LLD §30, bridge LLD R36 — draft for review, builder check taken in)
+## 30. Revision N12 — the built-in library: FIND, WANDER and EXPLORE in Logo (Spec 11 Part 3 §5-§6; design-notes §271, §277-§282; AI engine LLD §30, bridge LLD R36 — approved 2026-12-08)
 
 ### 30.1 What changes
 - `FIND`, `WANDER`, `EXPLORE` and a new reporter `FIND?` get Logo versions in a **built-in library**: one source file,

@@ -4460,7 +4460,7 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   a `skill_start`, and one that raises answers `stale`. `RunBook.ask_area(r, pose|None)` keeps an AREA asked
   before any pose for the next one. `messages.jsonl` stays open for the session.
 
-## 30. The library's engine side: the memory the words keep, `OUTSIDE?`, the sim mode (Spec 11 Part 3; design-notes §277-§280; Tank Logo LLD §30, bridge LLD R36 — draft for review, builder check taken in)
+## 30. The library's engine side: the memory the words keep, `OUTSIDE?`, the sim mode (Spec 11 Part 3; design-notes §277-§282; Tank Logo LLD §30, bridge LLD R36 — approved 2026-12-08)
 
 ### 30.1 What changes
 - **The engine keeps the memory, Logo the decisions** (Spec 11 §4.1, owner §277.4): the gaps between the engine words

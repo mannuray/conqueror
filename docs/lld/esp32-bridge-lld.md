@@ -4366,7 +4366,7 @@ classDiagram
   `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
   checked on the rounded cm.
 
-## R36. The library's bridge side: the developer switch, the Logo runner on the laptop (Spec 11 Part 3; design-notes §277-§280; Tank Logo LLD §30, AI engine LLD §30 — draft for review, builder check taken in)
+## R36. The library's bridge side: the developer switch, the Logo runner on the laptop (Spec 11 Part 3; design-notes §277-§282; Tank Logo LLD §30, AI engine LLD §30 — approved 2026-12-08)
 
 ### R36.1 The developer switch (design-notes §277.3)
 - One bridge NVS value, **`logo_lib`** (bool, default off), set through the existing **`calib`** message

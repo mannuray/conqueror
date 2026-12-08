@@ -4571,3 +4571,31 @@ real time; the laptop runner talks JSON lines and a small Python helper serves i
      play area; the engine remembers it (the engine keeps the memory). The library ends 7054 with it.
    - **The sim runs in real time** ("Real time, ~5 h"): a full comparison takes up to ~5 h unattended; runs are
      compared by result, time and touches, not step by step.
+
+## 280. Spec 11 Part 3: the builder check, taken in (2026-12-08)
+1. **Builder check (Opus): 5 critical, 20 important, 15 minor** - all taken into Tank Logo LLD §30, AI engine LLD §30,
+   bridge LLD R36. The critical ones:
+   - the sim would have ended every move 7052: the engine there kept no `skill_drive` going, and the runner's real
+     lease has a 300 ms deadman - now the sim driver sends the frames as on the tank *and* steps the simulated tank
+     (the deadman stays on);
+   - the library as a program prefix would have started every run on the library's own `HALT` - now the library has
+     no main program and the child's program starts at `main_entry`;
+   - seeding the parser with the library's procedures would have broken the parser and the checker - now a child's
+     program is read and checked alone, as today, and only the compiler adds the library (offsetting the child's
+     procedure numbers);
+   - the give-up rule waited for `GLIMPSES` to empty, which it never does - now it is today's (glimpses not
+     counted);
+   - "seen only outside the area" could not be told - now `OUTSIDE?` (owner §279.3).
+2. Other changes from it: the library is compiled without line marks (the `/logo` marker, STEP and errors stay on the
+   child's FIND line); `FAIL` is its own effect carrying the thing; `FAIL 7024` keeps today's `BLOCKED?` rule; a
+   library word restores `ENDED` and `LOOKFOR`; every loop is a tail call; a lost chase is ruled out, never 7051
+   (today's FIND never ends 7051 - Spec 11 §5's "7051" was wrong); after a `LOOKSTILL` TRUE the library asks `WHERE`
+   before chasing; the switch goes through `calib`; the laptop runner reuses the tests' wiring and talks JSON lines
+   with an fd; the sim sends the runner its heading, sonar and position, and brakes at the stop distance; `--sim`
+   refuses a non-loopback host; the engine fixes use the clock the words already share (no new clock), mark edges
+   from the move's own target, pace glimpse ends to one per 3 s and skip the camera-ahead before `LOOKSTILL` /
+   `CHECK`.
+3. **My calls (the owner may object):** no button confirm for the developer switch; 7069 / 7070 as in §278; the
+   check's own time cap (15 s + 10 s/m) is not reproduced (the route's 3 s stuck rule covers it); `SPIN` `"no_room`
+   skips the turn where today's curves round - both measured in the sim.
+4. **For the owner at the replacement:** whether the library words keep today's "no depth, no FIND / EXPLORE" refusal.

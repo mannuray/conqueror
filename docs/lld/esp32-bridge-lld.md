@@ -4366,49 +4366,73 @@ classDiagram
   `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
   checked on the rounded cm.
 
-## R36. The library's bridge side: the developer switch, the Logo runner on the laptop (Spec 11 Part 3; design-notes §277; Tank Logo LLD §30, AI engine LLD §30 — draft for review)
+## R36. The library's bridge side: the developer switch, the Logo runner on the laptop (Spec 11 Part 3; design-notes §277-§280; Tank Logo LLD §30, AI engine LLD §30 — draft for review, builder check taken in)
 
 ### R36.1 The developer switch (design-notes §277.3)
-- One setting, **`logo_lib`** (bool, NVS, default off), on `/settings` under a new **Developer** group with one
-  toggle: "FIND / WANDER / EXPLORE in Logo (testing)". It is changed like the other settings (`settings_set`), from
-  any page that owns the tank, and never while a program runs (`BUSY`, as the other Logo settings).
-- The Logo check reads it (`CheckSpace::use_library`) when it compiles; changing it empties the `CheckBox`, so the
-  next RUN checks again (Tank Logo LLD §30.3). A library that did not compile at boot refuses the switch
-  (`nack BAD_STATE`, logged).
-- The status strip shows nothing new; the `/logo` page shows "Logo FIND" beside the program name while it is on, so
-  a floor run is never mistaken for the other kind.
+- One bridge NVS value, **`logo_lib`** (bool, default off), set through the existing **`calib`** message
+  (`calib {"logo_lib": true|false}`), like `counts_per_m` / `gyro_scale` / `game_cap`: from the driver only, and
+  **`BUSY` while a Logo program runs** (`LogoController::running()`, not only `motion_active()`).
+- **No button confirm** (my call: a developer toggle that changes no safety setting; the owner may want the button).
+- Refused with `kUnavailable` when the library image did not build at boot (logged).
+- On `/settings` a new **Developer** group with one toggle, "FIND / WANDER / EXPLORE in Logo (testing)". `calib`'s
+  reply and the `/logo` page's hello carry `logo_lib`, so `/logo` shows "Logo FIND" beside the program name while it
+  is on.
+- **The check reads it at compile time:** the Logo worker reads `logo_lib` as an atomic; a change empties the
+  `CheckBox` (`CheckBox::clear()`, new, under its existing mutex, from the link task), so the next RUN checks again
+  (Tank Logo LLD §30.3).
 - Deleted at the replacement (Tank Logo LLD §30.10).
 
 ### R36.2 The Logo runner on the laptop
 - **Why:** the sim comparison must run the tank's own reader, compiler and runner (one Logo, design-notes §271.6,
   §277.2), not a second one in Python.
 - **`[env:host_runner]`** in `firmware/esp32/platformio.ini`: the `native` sources (`core/`, `app/`, `logo/`,
-  `fakes/`) plus `host/runner_main.cpp`, built with `pio run -e host_runner` into `cq-logo-run`.
-- **What it is:** the real `LogoController`, `RunController`, `SkillHub`, `CommandRouter` (skill messages only),
-  the list pool and the library image, over fakes for the Uno and the camera:
-  - **its link** is JSON text lines on stdin / stdout - the same text frames the bridge's router reads and writes;
-    `tools/sim/host_link.py` (Python, asyncio) serves them as the bridge's WebSocket on `127.0.0.1` for the engine,
-    and as files for the run's record. The C++ stays free of a WebSocket library.
-  - **the body**: a `HostBody` fake - no motors (the engine's sim drives its own `SimTank`, AI engine LLD §30.4),
-    the telemetry the runner reads (`TIMER`, the clock) from the host's monotonic clock; `LOOK` / `LOOK AHEAD` go to
-    the engine as `skill_cam` (sim only); a child's motion word (`FORWARD`) ends the run 7021-style ("not in the
-    sim") - the comparison runs only the AI words.
-  - **arguments:** `cq-logo-run --program FILE.logo --library on|off --record DIR`; it prints the run's end (code,
-    seconds) as its last line.
+  `fakes/`) without `src/main.cpp`, plus `src/host/runner_main.cpp`; `pio run -e host_runner` builds PlatformIO's
+  `program`, which `tools/sim/build_runner.sh` copies to `tools/sim/bin/cq-logo-run` (git-ignored).
+- **What is real:** `LogoController`, `RunController`, the `Vm`s, `SkillHub`, `checkProgram` with the
+  `LibraryImage` (and `Caps.things` from the engine's hello, as on the tank), the list pool, and the skill-message
+  routes of `CommandRouter`. **What is faked:** the controllers the router and `LogoController` need besides
+  (drive, motion, settings, tank app, telemetry publisher, replies, event log, body link) and `LogoController`'s
+  hooks (claim, keep, take, start_motion, stop_tank, release, uno_request, start_skill, end_skill, game_*) -
+  reusing the wiring `test_command_router` and `test_logo_controller` already have, moved to `src/host/` so tests and
+  runner share it.
+- **Its link: JSON lines on stdin / stdout**, one frame per line: `{"fd":N,"text":"<frame>"}` both ways. fd 1 = the
+  engine; fd 2 = the runner's own "page" (it issues `logo_run` itself from `--program`, and reads `logo_line` /
+  `logo_ended`). `tools/sim/host_link.py` (Python, asyncio) serves fd 1 as the bridge's WebSocket on `127.0.0.1` for
+  the engine and keeps the run's record. The C++ stays free of a WebSocket library.
+- **`HostBody`** (the Uno and the camera, faked from the sim's lines - AI engine LLD §30.4):
+  - `sim_telem {yaw_cdeg, distance_mm, x_mm, y_mm}` → the `RunTelem` the runner reads (`HEADING`, the sonar, the
+    `/logo` path); `TIMER` and the clock from the host's monotonic clock;
+  - **the sonar's stop:** during a lease's drive, a `distance_mm` at or under the bridge's stop distance ends the
+    drive primitive `kBlocked` (`skillPrimitiveEnded`), as the Uno's brake event does on the tank - so `ENDED
+    "blocked` and today's 7024 happen in the sim;
+  - `LOOK` / `LOOK AHEAD` from the program → `sim_cam {pan, tilt}` to the engine (sim only); `cam_set` from the
+    engine is accepted (as the bridge does) and does nothing else;
+  - `skill_drive` frames are taken by the real `SkillHub` (the lease's 300 ms deadman stays on - it is what the
+    engine's frames keep alive);
+  - a child's motion word (`FORWARD`, `RIGHT` ...) ends the run "not in the sim" (the comparison runs only the AI
+    words).
+- **Arguments:** `cq-logo-run --program FILE.logo --library on|off`; its last stdout line is the run's end (code,
+    seconds, end line).
 
 ```mermaid
 classDiagram
   class RunnerMain {
     +main(argc, argv) int
-    -loop()  // 2 ms ticks, as the link task
+    -loop()
   }
   class StdioLink {
-    +readLine() optional~string~
+    +readLine() optional~Frame~
     +write(fd, text)
   }
   class HostBody {
+    +onSimTelem(line)
     +telemetry() RunTelem
+    +brakeDuringLease() bool
     +cam(pan, tilt)
+  }
+  class HostWiring {
+    +fakes for drive, motion, settings, tank app, publisher, replies, log, body link
+    +hooks for LogoController
   }
   class LogoController
   class RunController
@@ -4416,13 +4440,24 @@ classDiagram
   class LibraryImage
   RunnerMain *-- StdioLink
   RunnerMain *-- HostBody
-  RunnerMain *-- LogoController
+  RunnerMain *-- HostWiring
+  HostWiring *-- LogoController
   LogoController *-- RunController
   LogoController --> SkillHub
-  RunnerMain ..> LibraryImage : build at start
+  RunnerMain ..> LibraryImage : built at start
 ```
 
-### R36.3 Tests
-- Native: the switch empties the `CheckBox`; a refused switch with no library image; `cq-logo-run` runs `SAY 1`
-  and a `FIND` against a scripted engine on stdin (one host test).
+- `RunnerMain::loop` ticks every 2 ms, as the link task.
+
+### R36.3 Safety
+- On the tank nothing changes in the brake, the deadman, link loss, STOP, the play area or game mode. With the switch
+  on, a sonar stop still ends a FIND 7024 (owner §279.3); the stop itself is the Uno's, as today.
+- The laptop runner never talks to a tank; the engine's `--sim` refuses a non-loopback host (AI engine LLD §30.4).
+  The sim keeps the lease deadman on: it is never "fixed" by turning it off.
+
+### R36.4 Tests
+- Native: `calib logo_lib` from a non-driver → refused; while a program runs → `BUSY`; with no library image →
+  `kUnavailable`; a change empties the `CheckBox`.
+- `cq-logo-run` runs `SAY 1` and a `FIND` against a scripted engine on stdin (one host test); a `distance_mm` under
+  the stop distance during a lease ends it `kBlocked`.
 - The sim comparison itself is the AI engine's `tools/sim/compare.py` (AI engine LLD §30.6).

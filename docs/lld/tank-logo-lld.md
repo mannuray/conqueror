@@ -2013,7 +2013,7 @@ frame belongs to the engine (§29.5).
 | `APPROACH` | command | thing, cm 28-100 | lease | the chase up to cm from a thing it sees; ends `"done` / `"lost` | yes |
 | `SPIN` | command | degrees -360..360 | lease | turns on the spot where the map allows; ends `"done` / `"no_room` | yes |
 | `LOOKSTILL` | reporter | pan -90..90, seconds 0.2-5 | lease (camera) | camera to pan, waits for still pictures; TRUE when the `LOOKFOR` thing was seen; the camera stays at pan | yes |
-| `CHECK` | reporter | thing, spot | lease (camera) | looks at the spot from here (Z9: within 0.55 m, ≤ 2 s, 2 close pictures); TRUE = found and remembered; the camera stays on the spot | yes |
+| `CHECK` | reporter | thing, spot | lease (camera) | looks at the spot from here (Z9: the lens within 50 cm of the spot - the same measure as `GOTO.NEAR`, design-notes §277.1 - ≤ 2 s, 2 close pictures); TRUE = found and remembered; the camera stays on the spot | yes |
 | `RULEOUT` | command | spot | question (acknowledged) | looked at from near and empty: maybes there are ruled out, a remembered thing there marked gone (Z9's third-time rule) | yes (Spec 11 §4.1) |
 | `MISSED` | command | spot | question (acknowledged) | could not get near: counts a try at the maybes there | yes (Spec 11 §4.1) |
 | `LOOK AHEAD` | preset | - | as `LOOK` today | camera ahead, tilt 15° down (the driving tilt) | as `LOOK` |

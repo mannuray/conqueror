@@ -78,7 +78,7 @@ Every word below runs in the engine through the skill server (Spec 8 §4.4), `ne
 | `APPROACH "thing cm` | drives up to a thing it can see, live steering, until the lens is `cm` (28-100) from it (today's chase); ends `done` or `lost` (it leaves a maybe) |
 | `SPIN deg` | turns on the spot where the map allows (`can_spin`), else ends `no_room` (core `RIGHT` / `LEFT` do not look at the map) |
 | `LOOKSTILL pan s` | turns the camera to pan, waits for still pictures (up to s seconds), true when the thing asked for last was seen - the look round's step |
-| `CHECK "thing spot` | looks at the spot from where it is (hits only within 0.55 m count; up to 2 s, 2 close pictures confirm it, Z9): true = found and remembered |
+| `CHECK "thing spot` | looks at the spot from where it is (hits count only with the lens within 50 cm, as `GOTO.NEAR` measures - design-notes §277.1; up to 2 s, 2 close pictures confirm it, Z9): true = found and remembered |
 | `RULEOUT spot` | looked at from near and empty: a remembered thing there is marked gone (home memory) |
 | `MISSED spot` | could not get near: counts a try; the third ruling-out leaves memory as it is (Z9) |
 
@@ -148,7 +148,13 @@ END
 
 ## 6. When the Logo versions replace the engine skills
 
-- **Replay:** `cq-drive --replay DIR` re-runs the recorded floor runs of FIND / WANDER / EXPLORE (Plans Z6-Z10) with
+- **Amended (owner 2026-12-08, design-notes §277.2): simulated rooms instead of the replay.** The replay feeds back
+  recorded inputs and stops at the first different decision, so it cannot judge a FIND that drives differently. The
+  test simulator becomes a sim mode of the engine; the tank's Logo runner, built for the laptop, drives it as the
+  tank does; the old FIND and the Logo FIND run from the same starts in the same rooms: the same result, time within
+  +20 %, no touches. Until the replacement both exist behind a developer switch (§277.3). The text below is the
+  original wording.
+- **Replay (superseded):** `cq-drive --replay DIR` re-runs the recorded floor runs of FIND / WANDER / EXPLORE (Plans Z6-Z10) with
   the Logo procedure driving the same words - run by the tank's own Logo runner built for the laptop (the host build
   the tests and the simulator already use), talking to the replayed engine as the tank talks to the live one (no
   second Logo in Python, Spec 5 Revision 2 item 6; owner to confirm, §9); it must reach the same result (found / not found, explored) and no

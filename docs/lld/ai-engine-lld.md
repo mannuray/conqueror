@@ -4332,7 +4332,7 @@ Each answer is in the run frame, whole cm, only reachable spots inside the area,
 | `ApproachMove(thing, cm)` | `_chase` / `ChaseSkill` | `done` (lens at cm, 28-100), `lost` (leaves a maybe in the `RunBook`, Z9 / Z10) | `LOOK AHEAD` |
 | `SpinMove(deg)` | the look round's spin, `can_spin` | `done`, `no_room` | `LOOK AHEAD` |
 | `LookStillMove(pan, ms)` | the look round's still look | value: the `look_for` thing seen in a still picture | stays at pan |
-| `CheckMove(thing, at)` | `_start_check` / `_checking` | value: found (2 close pictures, within 0.55 m, ≤ 2 s) - remembered | stays on the spot |
+| `CheckMove(thing, at)` | `_start_check` / `_checking` | value: found (2 close pictures, the lens within 0.50 m - §277.1, ≤ 2 s) - remembered | stays on the spot |
 
 - The sonar's stop is the bridge's (the lease's drive ends `kBlocked`); the engine sees `skill_end` and stops.
 - **A person (owner 2026-12-07, option A, design-notes §275.4):** `GotoMove` and `ApproachMove` stop before coming within 30 cm
@@ -4443,7 +4443,7 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   marks); the shared rules are functions (`nearer_candidate`, `glimpse_known`, `GlimpseBook.looked_again`). Every
   end is `Result.DONE` with `SkillOut.ended` / `value`; stale and cancelled stay failures (7064). `SPIN` is done
   within 5°, `blocked` if not round in |deg|/65 + 3 s. `LOOKSTILL` / `CHECK` give up after their time + 3 s of
-  unsettled pictures. `CHECK` does not drive: hits count only within 0.55 m (else FALSE); what it finds is
+  unsettled pictures. `CHECK` does not drive: hits count only with the lens within 0.50 m (else FALSE; design-notes §277.1); what it finds is
   remembered by the serve (`ThingMemory.remember`). `APPROACH` is the chase with `stop_range` = cm: in the
   simulator it stops up to ~12 cm short when it curves in (the chase's own stop).
 - **The person rule** (§275.4): seen, or out of sight for less than the estimate's `sure` seconds, in the front

@@ -4497,7 +4497,8 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
    1134+ passed.
 2. **For the owner to know:**
    - `APPROACH` stops where the chase stops: up to ~12 cm short when it curves in (simulator). The floor check measures it.
-   - `CHECK` does not drive and says TRUE only within ~55 cm, so a program uses `GOTO.NEAR spot 50` first.
+   - `CHECK` does not drive and says TRUE only from near, so a program uses `GOTO.NEAR` first (§277.1: within
+     50 cm of the lens; the library uses 45).
    - With one memory per run, a second `FIND ball` in the same run may end 7050 sooner (it starts from what the first
      looked at).
    - `RULEOUT` marks a remembered thing gone the first two times at a spot, not from the third (our reading of Z9).
@@ -4517,3 +4518,28 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
      LLD).
 4. **Still to do, one by one with the owner:** the saved programs' names against the new reserved words, OTA flash,
    `ask_time.py` (quiet and busy laptop), the stand check, the owner's floor checks; then the merge question.
+
+## 277. Spec 11 Part 3 design starts: four decisions (owner 2026-12-08)
+Reading the words for the library (Part 3) showed two N11 words breaking their own LLD and four memory gaps.
+1. **Near is measured from the lens, for every word (owner: "Both from the lens").** `GOTO.NEAR` stopped when the
+   lens was 50 cm from the spot (the centre ~58.5 cm), but `CHECK` counted pictures only with the centre within
+   55 cm, so "GOTO.NEAR 50, then CHECK" answered FALSE. Now `CHECK` counts pictures taken with the lens within
+   **50 cm** of the spot (~3 cm looser than Z9's centre rule); the library goes `GOTO.NEAR :spot 45` first. Fixed on
+   `plan-s11-engine-words`, with a failing test first, before its tank checks. (§276.2's "GOTO.NEAR spot 50 first"
+   would have failed.)
+2. **Compared in simulated rooms, then on the floor (owner: "Simulated rooms"; amends Spec 11 §6).** The replay
+   feeds back recorded inputs and stops at the first different decision, so it cannot judge a FIND that drives
+   differently. Instead: the test simulator (rooms with boxes, walls and a ball) becomes a sim mode of the engine,
+   the tank's own Logo runner is built for the laptop and talks to it as the tank does, and the old FIND and the
+   Logo FIND run from the same starts in the same rooms: found or not, time (+20 %), no touches. Then the floor
+   checks as planned. One Logo (§271.6) stays. Its own plan.
+3. **A developer switch until the replacement (owner: "A developer switch").** A tank setting, off by default: when
+   on, `FIND` / `WANDER` / `EXPLORE` in any program (the lessons too) run the Logo library. Deleted with the old
+   skills.
+4. **The engine keeps the memory (owner: "Fix them in the engine", Spec 11 §4.1).**
+   - On `plan-s11-engine-words` (N11 bugs: its LLD promises Z9's rules): `MISSED` rules a maybe out after its third
+     try (`CHECK_TRIES` 3; a remembered thing is not marked gone).
+   - In Part 3's plan: moves record where the tank has been (so `WANDERSPOT` picks somewhere new) and the edges they
+     reach (so `EDGES` stops offering them); `SPIN` keeps the sightings taken while turning; `APPROACH` can close in
+     on a dim thing `CHECK` confirmed.
+5. **For the owner to know:** a Logo FIND is bounded by the run's 300 s limit (7041); the engine's FIND has none.

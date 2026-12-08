@@ -4358,7 +4358,7 @@ classDiagram
 - `SkillHub` keeps the state only (`ask(q, thing, now)` picks the wait from `q`: 300 ms for `see?` / `howfar` /
   `back_ok`, `kMapAskMs` 1000 ms for the rest); the JSON stays in `ws_json_skill`. The per-skill AREA anchor is gone
   (the engine keeps the area). STOP during a move ends its lease with `skill_end stop`.
-- The source archive fits again (~3 KB left) by leaving generated files out (`export-ignore`: the protocol
+- The source archive fits again (~3 KB left at the time; **stale** - 49 KB over by 2026-12-08, fixed by leaving the tests out: design-notes §279) by leaving generated files out (`export-ignore`: the protocol
   reference, its Python and C++ outputs, `web/generated/words.json`, `logo/generated/words.h`; owner's §272.5 rule).
 - Known before this plan: `scripts/test_ai_pack.py` still asserts 30 KB for `/ai` (the owner set 34 KB, R34.7).
 - Final review fixes: a `skill_failed` whose id is the question out (`SkillHub::answerFor`) ends the run at once

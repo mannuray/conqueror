@@ -4556,3 +4556,18 @@ My calls in them (the owner may object): `FAIL` in a child's program is its own 
 the switch until the replacement (7070); the library hands a reason word back through `OUTPUT` (no globals); "seen
 only outside the area" is decided by the library from `WHERE` / `INAREA?` at a failed edge check; the sim runs in
 real time; the laptop runner talks JSON lines and a small Python helper serves its WebSocket.
+## 279. The tank's source archive leaves out the tests (owner 2026-12-08)
+1. **Found by the Part 3 builder check:** the archive was already **49 KB over** its partition (2 015 429 B against
+   1 966 016 B, measured as `pack_source.py` does: `git archive --format=tar HEAD`, `gzip.compress(level 9,
+   mtime 0)`), so the bridge build - and N11's OTA flash - would have failed. Bridge LLD R35.5's "~3 KB left" was
+   stale (the docs grew since).
+2. **Owner: "Leave out the tests".** `ai-engine/tests/**` and `firmware/esp32/test/**` are `export-ignore` (they stay
+   in git; on the tank they were of no use without a laptop and git). Measured the same way at `plan-s11-engine-words`
+   after the change: **1 681 806 B, 284 210 B left.**
+3. The rest of the Part 3 builder check's answers (owner 2026-12-08):
+   - **A sonar stop during the Logo FIND ends 7024, like today** ("End 7024, like today"): the comparison stays
+     like-for-like; trying elsewhere is a later improvement.
+   - **A new word `OUTSIDE? "thing`** ("New word OUTSIDE?"): TRUE when the thing was seen this run only outside the
+     play area; the engine remembers it (the engine keeps the memory). The library ends 7054 with it.
+   - **The sim runs in real time** ("Real time, ~5 h"): a full comparison takes up to ~5 h unattended; runs are
+     compared by result, time and touches, not step by step.

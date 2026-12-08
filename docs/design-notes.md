@@ -4599,3 +4599,10 @@ real time; the laptop runner talks JSON lines and a small Python helper serves i
    check's own time cap (15 s + 10 s/m) is not reproduced (the route's 3 s stuck rule covers it); `SPIN` `"no_room`
    skips the turn where today's curves round - both measured in the sim.
 4. **For the owner at the replacement:** whether the library words keep today's "no depth, no FIND / EXPLORE" refusal.
+
+## 281. The sim is built, for later too (owner 2026-12-08)
+Asked what the sim is for (the side-by-side test of today's FIND and the Logo FIND: the replay cannot judge a
+search that drives differently, and the floor alone is slow and hard to repeat) and whether to drop it for floor
+checks only: **owner: "no develop the sim it will be useful later".** The sim (AI engine LLD §30.4, bridge LLD R36.2)
+is built as designed; besides the comparison it is meant for later work without the tank (a child's own `MYFIND`,
+changes to the library, "talk to it" programs). It does not replace the floor checks.

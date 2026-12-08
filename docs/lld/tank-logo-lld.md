@@ -2185,3 +2185,236 @@ A false sighting only makes the tank stop, so the person watch needs no seeing t
   any end but done-with-TRUE.
 - `EMPTY?` of a word is still 7012, so "no move yet" is `ENDED = "` (not `EMPTY? ENDED`).
 - `/logo` stays inside its 32 KB budget by inlining `words.json` minified.
+
+## 30. Revision N12 — the built-in library: FIND, WANDER and EXPLORE in Logo (Spec 11 Part 3 §5-§6; design-notes §271, §277; AI engine LLD §30, bridge LLD R36 — draft for review)
+
+### 30.1 What changes
+- `FIND`, `WANDER`, `EXPLORE` and a new reporter `FIND?` get Logo versions in a **built-in library**: one source file,
+  `logo/library/library.logo`, read by `logogen` into `firmware/esp32/src/logo/generated/library.h` (a C string and
+  its size; generated, never edited by hand) and listed on `/logo` as a protected built-in.
+- **A developer switch** (design-notes §277.3, bridge LLD R36.1), off by default. Off: the three words are the engine
+  skills, as today. On: they call the library. `FIND?` exists only in the library, so it needs the switch on until the
+  replacement (7020-style refusal "FIND? needs the tank's Logo FIND (Settings ▸ Developer)" - code 7070).
+- After the replacement (§30.10) the switch, the skills and their wire names are deleted; the words always call the
+  library.
+- The library is written only in words a child has (Tank Logo v1.1 and the engine words of §29), plus two words only
+  the library may use: `FAIL` and names starting with `$`.
+
+### 30.2 The library source
+- One file; each public procedure has the word's own name (`TO FIND :thing`), helpers start with `$` (`TO $LOOKROUND
+  :thing`), so no child's saved program loses a name (Spec 11 §5, review M1).
+- **Reader rules in library mode only** (`LexMode::kLibrary`):
+  - the lexer accepts `$` as the first character of a name (in a child's program `$` stays 7016);
+  - the parser lets the library define the names whose `words.yaml` entry says `library: true` (`FIND`, `FIND?`,
+    `WANDER`, `EXPLORE`) - in a child's program they stay reserved (7008);
+  - `FAIL` is a word: in a child's program it is **7069 "FAIL is only for the tank's own procedures."** (my call: the
+    spec's 7008 says "pick another name", which does not fit a use).
+- `FAIL code "thing` ends the program with `code` and `{thing}` in its message. `code` must be one of
+  `words.yaml` `fail_codes: [7050, 7051, 7054]` (checked by the checker; anything else is a library bug, caught by
+  the host tests).
+- The sketch of FIND (final wording in the plan, measured in the sim rooms of §30.9). Tank Logo has no globals, so
+  the search hands back **a reason word** (`"found`, `"lost`, `"outside`, `"none`) through `OUTPUT`, and the two
+  public words share it:
+
+```
+TO FIND :thing
+  $END.FIND $FIND.WHY :thing :thing
+END
+
+TO FIND? :thing
+  OUTPUT ($FIND.WHY :thing) = "found
+END
+
+TO $FIND.WHY :thing
+  LOOKFOR :thing
+  IF $TRYMEMORY :thing [OUTPUT $DONE $CLOSEIN :thing]
+  IF $LOOKROUND :thing [OUTPUT $DONE $CLOSEIN :thing]
+  OUTPUT $DONE $SEARCH :thing "none
+END
+
+TO $END.FIND :why :thing
+  IF :why = "lost [FAIL 7051 :thing]
+  IF :why = "outside [FAIL 7054 :thing]
+  IF NOT :why = "found [FAIL 7050 :thing]
+END
+```
+
+  - `$DONE :why` clears `LOOKFOR`, puts the camera `LOOK AHEAD` (where today's FIND leaves it) and outputs `:why`.
+  - **"outside"** (today's 7054, my call, checked in the sim rooms): `$SEARCH` carries its last reason as an input
+    (tail calls, no stack). A `CHECK` at a maybe on the area's edge that comes back FALSE while `WHERE :thing`
+    gives a spot with `NOT INAREA?` sets it to `"outside`; a `"lost` from `APPROACH` sets `"lost`; anything found
+    later wins.
+  - `$TRYMEMORY` (Z8): `REMEMBER :thing`, `GOTO.NEAR` it 45, `CHECK`: TRUE goes on to `$CLOSEIN`; FALSE → `RULEOUT`
+    (the engine marks it gone, Z9) and the look round follows.
+  - `$LOOKROUND` (Z6 / the chase's sweep): `LOOK AHEAD`, then `LOOKSTILL` at 0, -45, 45, -90, 90 for 0.8 s each; a
+    `TRUE` ends it at once; then `SPIN 180` and the five again; between looks, a new glimpse or maybe ends it (the
+    caller goes to `$SEARCH`, which takes the maybes first).
+  - `$SEARCH` (Z6 / Z9 / Z10): until `MAYBES`, `GLIMPSES`, `UNSEEN` and `EDGES` are all empty on two asks 1 s apart:
+    the nearest maybe (`GOTO.NEAR` 45, `CHECK`, `RULEOUT` on FALSE, `MISSED` when `ENDED` is not `"done`); else a
+    glimpse (`SPIN` toward it beyond 90°, `LOOKSTILL` at its middle - or at both ends when wider than 50°);
+    else `GOTO` the first of `UNSEEN` / `EDGES`. Any move ending `"seen` → `$CLOSEIN`; `"glimpse` / `"nearer` → the
+    loop looks again.
+  - `$CLOSEIN`: `APPROACH :thing 30`; `"done` → TRUE; `"lost` → back to `$SEARCH` (the engine left its last spot as a
+    maybe).
+- **WANDER :seconds**: until the seconds are used (`TIMER`), `GOTO.FOR WANDERSPOT` for what is left (at most 6 s a
+  spot, as today's `WANDER_NEW_S`); an empty `WANDERSPOT` waits 1 s and asks again.
+- **EXPLORE**: `GOTO` the first of `EDGES` until there are none, then stop; a `"no_route` end asks again (the engine
+  marks the edge it could not reach, AI engine LLD §30.2).
+- Each public procedure ends with `LOOKFOR "` and `LOOK AHEAD` where today's skill leaves the camera ahead.
+
+### 30.3 Compiled once at boot, kept beside the child's program
+- At boot the Logo worker compiles the library once (library mode) into a **`LibraryImage`**: the compiled
+  code, constants, items, text and the procedure table, as a prefix of a `Program`. A library that does not compile
+  is logged (`LogKind::kLogo`, "library 70xx line n") and the switch refuses to turn on (the host tests make this a
+  build-time failure, §30.11).
+- **A child's check starts from the image:** `CheckSpace` copies the image's prefix into its `Program`, the parser's
+  procedure table starts with the library's procedures (names resolved through `text`), and the compiler appends
+  the child's code after the library's.
+- **The child's limits count only the child's part** (`Program::childCode() = n_code - lib.n_code`, and so on):
+  2048 instructions, 256 constants, 512 items, 4096 text bytes, 64 procedures, the 8192-byte source and the reader's
+  4096 tokens / nodes (the library's tokens and nodes are gone after its boot compile). The arrays grow by the
+  library's measured size, rounded up: `kLibCode`, `kLibConsts`, `kLibItems`, `kLibText`, `kLibProcs` in
+  `words.yaml` (`library_limits:`), checked by `logogen` against the real library (a library that outgrows them
+  fails `logogen check`). `Frame::proc` stays `int8_t`: 64 + `kLibProcs` ≤ 127 (a `static_assert`).
+- **One `Program`, two Vms:** nothing changes in `Vm` or `RunController` - library procedures are ordinary
+  procedures (`kCall` by index); LAUNCH's second Vm sees the same table.
+- The switch is read at compile time: with it off, `FIND` compiles to the skill (`SkillKind::kFind`); on, to `kCall`
+  of the library's `FIND`. Changing the switch empties the `CheckBox` (a checked program is checked again).
+
+```mermaid
+classDiagram
+  class LibraryImage {
+    +uint16 n_code
+    +uint16 n_consts
+    +uint16 n_items
+    +uint16 n_text
+    +uint8 n_procs
+    +bool ok
+    +uint16 err
+    +build(CheckSpace&) bool
+    +seed(Program&, Parser&) void
+  }
+  class Program {
+    +Instr code[kMaxCode + kLibCode]
+    +ProcEntry procs[kMaxProcs + kLibProcs]
+    +uint16 lib_code
+    +uint8 lib_procs
+    +childCode() uint16
+  }
+  class ProcEntry {
+    +uint16 entry
+    +uint8 n_inputs
+    +bool gives_value
+    +uint16 name
+    +int16 word  // the gen word it stands for, -1 for a child's or a $ helper
+  }
+  class Lexer {
+    +LexMode mode
+  }
+  class Parser {
+    +nameAllowed(name, mode) uint16
+    +seedProcs(LibraryImage&) void
+  }
+  class Compiler {
+    +compile(..., const LibraryImage*, bool use_library) bool
+  }
+  class Simulator {
+    +plan(Program&) Path
+  }
+  LibraryImage --> Program : prefix
+  Program *-- ProcEntry
+  Parser ..> LibraryImage : seedProcs
+  Compiler ..> LibraryImage : appends after
+  Simulator ..> ProcEntry : word >= 0 is opaque
+```
+
+### 30.4 The /logo preview
+- The simulator never steps into a library procedure: a `kCall` to a procedure with `word >= 0` is handled as that
+  word's preview today (`FIND` draws its AI-word mark and ends uncertain; `FIND?` gives an uncertain value, as
+  `SEE?`). Questions answer empty in the simulator, so stepping in would draw nonsense or end 7050 at once.
+- The program's own path is unchanged; the library adds no lines to it.
+
+### 30.5 Running, ending, LAUNCH
+- **Ends:** `FAIL` → `RunController::end(code)` with `m_thing` set from its input, so 7050 / 7051 / 7054 read as
+  today ("I couldn't find the ball"). The engine's program ends (STOP 7040, 7052, the faults) are unchanged. The
+  library's moves never end the program for not getting there (§29.3), so only `FAIL` gives 7050.
+- **`FIND?`** is a reporter that moves (like `LOOKSTILL`): LAUNCH 7057, `IF FIND? "ball [...]` works, the simulator
+  treats it as `FIND`.
+- **LAUNCH:** the library's public procedures are words with `moves: true` (they are in `words.yaml`); the checker's
+  `markMovingWords` treats a call to them as moving, as today.
+- **Limits at run time** (shared with the child's program, as any procedure): the 500-instruction budget per tick,
+  101 frames (the library nests at most 6 deep), 1024 values, 128 loops, the list pool (the library's lists are a few
+  spots at a time). **The run's 300 s limit (7041) bounds a FIND** - the engine's FIND has none (design-notes §277.5).
+- **Asking pace:** every question waits its 100 ms gap and up to 1 s. A FIND that asks four questions between moves
+  spends ~0.5-1 s there; the sim rooms (§30.9) measure it against the +20 % before the floor.
+
+```mermaid
+sequenceDiagram
+  participant P as child's program
+  participant L as library FIND (Logo)
+  participant R as RunController / Vm
+  participant E as engine (cq-drive serve)
+  P->>R: FIND "ball  (switch on: kCall $lib FIND)
+  R->>E: skill_look ball (LOOKFOR)
+  R->>E: skill_ask remember ball
+  E-->>R: [] (nothing remembered)
+  loop $LOOKROUND
+    R->>E: skill_start lookstill pan s
+    E-->>R: skill_done value
+  end
+  R->>E: skill_ask maybes ball
+  E-->>R: [[40 120]]
+  R->>E: skill_start goto_near [40 120] 45
+  E-->>R: skill_done ended=done
+  R->>E: skill_start check ball [40 120]
+  E-->>R: skill_done value=true
+  R->>E: skill_start approach ball 30
+  E-->>R: skill_done ended=done
+  R-->>P: FIND returns, the program goes on
+```
+
+### 30.6 Listed on /logo
+- `program_names.cpp` gains one built-in entry, `library` (`Example{name, src, lesson=false, library=true}`), served
+  from `generated/library.h`; `doList` adds `"library":true`. The page shows it read-only under the lessons, with
+  "Copy to edit" (as a lesson); a copy is renamed by the child, and its `TO FIND` lines then give 7008 - the copy
+  hint on the page says to rename them (`MYFIND`), and `$` helpers become 7016 until renamed (the page's hint lists
+  both).
+- The saved-programs limit and `renameShadowed` treat `library` like the other built-ins.
+
+### 30.7 words.yaml changes
+- `FIND`, `WANDER`, `EXPLORE`: `library: true`. New: `FIND?` (level 2, reporter, `needs: [ai, encoders]`, `moves`,
+  `library: true`, `library_only: true` until the replacement), `FAIL` (`library_only: true`).
+- `fail_codes: [7050, 7051, 7054]`; `library_limits:` (§30.3); errors 7069 and 7070.
+- `logogen` emits `library.h` and checks: every `library: true` word is defined by the library with the word's input
+  count and kind; every `$` name is defined once; the limits hold.
+
+### 30.8 Sizes and the source archive
+- Measured in the plan, said how (the image's counts printed by the host test; `pio run` size before / after):
+  - the `Program` grows by `kLib*` (estimate ~3 KB of instructions and text: PSRAM, beside today's ~26 KB);
+  - flash: the library source (~4 KB) and its generated string;
+  - **the source archive has ~3 KB left** (bridge LLD R35.5): `library.logo` adds ~4 KB. The plan measures it first;
+    if it does not fit, `logo/library/` stays out of the archive like the generated files (the image can be rebuilt
+    from git) - owner's call when measured.
+
+### 30.9 Compared before it replaces anything (design-notes §277.2)
+- The tank's Logo runner is built for the laptop (bridge LLD R36.2) and runs the library against the engine's sim
+  mode (AI engine LLD §30.4). For each sim room and start: today's FIND (switch off) and the library's (switch on).
+- Pass: the same result (found / not found / outside the area), time ≤ 1.2× today's, no touch (the sim's body
+  check), for every start; WANDER without touches and visiting at least as many cells; EXPLORE reaching every edge
+  today's reaches.
+- Then the floor checks of Z6, Z8, Z9 and Z10 with the switch on (the owner runs them).
+
+### 30.10 The replacement
+- After the owner accepts the floor checks: the switch, `SkillKind::kFind/kWander/kExplore`, their wire names and the
+  engine's `RoamSkill` find / wander / explore modes are deleted (AI engine LLD §30.5); `library_only` is dropped
+  from `FIND?`.
+
+### 30.11 Tests (host)
+- The library compiles in library mode with no error, inside `library_limits` (logogen check and a native test).
+- A child's program: `$X` → 7016; `TO FIND` → 7008; `FAIL 7050 "x` → 7069; 64 procedures of its own still fit
+  with the library loaded; 2048 instructions of its own still fit.
+- With the switch on: `FIND "ball` compiles to a call; the simulator draws today's FIND preview; LAUNCH [FIND "ball]
+  → 7057; `FAIL` ends with the code and the thing in the message.
+- `running.yaml` cases drive the library against a scripted engine (the fake world of `test_logo_running`): found
+  from memory, found after the look round, a maybe that is not it (RULEOUT, then the next), three missed tries,
+  lost then found again, nothing anywhere → 7050, seen only outside the area → 7054.

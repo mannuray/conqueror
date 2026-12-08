@@ -4546,3 +4546,13 @@ Reading the words for the library (Part 3) showed two N11 words breaking their o
 6. **The two N11 fixes are in** (`CHECK_LENS_M` 0.50 in `moves.py`, `RunBook.missed` with `CHECK_TRIES`), each with a
    test that failed first. The suite ran at load ~50: three speed tests failed (the known load-timed ones); they are
    re-run on a quiet laptop before the merge.
+
+## 278. Spec 11 Part 3 LLD drafts (2026-12-08)
+Drafts: Tank Logo LLD §30 (the library: its source and reader rules, compiled once at boot and kept beside the
+child's program with the child's own limits, the preview, `FAIL` / `FIND?`, listed on `/logo`), AI engine LLD §30
+(the memory the moves keep on one run clock, the sim mode and the comparison set), bridge LLD R36 (the developer
+switch, the Logo runner on the laptop). A builder check comes next, then the owner's review.
+My calls in them (the owner may object): `FAIL` in a child's program is its own error 7069, not 7008; `FIND?` needs
+the switch until the replacement (7070); the library hands a reason word back through `OUTPUT` (no globals); "seen
+only outside the area" is decided by the library from `WHERE` / `INAREA?` at a failed edge check; the sim runs in
+real time; the laptop runner talks JSON lines and a small Python helper serves its WebSocket.

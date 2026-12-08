@@ -4365,3 +4365,64 @@ classDiagram
   with that reason's code (`RunController::onAskFailed`, 7052 for a reason with none); a bad list answer gets
   `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
   checked on the rounded cm.
+
+## R36. The library's bridge side: the developer switch, the Logo runner on the laptop (Spec 11 Part 3; design-notes §277; Tank Logo LLD §30, AI engine LLD §30 — draft for review)
+
+### R36.1 The developer switch (design-notes §277.3)
+- One setting, **`logo_lib`** (bool, NVS, default off), on `/settings` under a new **Developer** group with one
+  toggle: "FIND / WANDER / EXPLORE in Logo (testing)". It is changed like the other settings (`settings_set`), from
+  any page that owns the tank, and never while a program runs (`BUSY`, as the other Logo settings).
+- The Logo check reads it (`CheckSpace::use_library`) when it compiles; changing it empties the `CheckBox`, so the
+  next RUN checks again (Tank Logo LLD §30.3). A library that did not compile at boot refuses the switch
+  (`nack BAD_STATE`, logged).
+- The status strip shows nothing new; the `/logo` page shows "Logo FIND" beside the program name while it is on, so
+  a floor run is never mistaken for the other kind.
+- Deleted at the replacement (Tank Logo LLD §30.10).
+
+### R36.2 The Logo runner on the laptop
+- **Why:** the sim comparison must run the tank's own reader, compiler and runner (one Logo, design-notes §271.6,
+  §277.2), not a second one in Python.
+- **`[env:host_runner]`** in `firmware/esp32/platformio.ini`: the `native` sources (`core/`, `app/`, `logo/`,
+  `fakes/`) plus `host/runner_main.cpp`, built with `pio run -e host_runner` into `cq-logo-run`.
+- **What it is:** the real `LogoController`, `RunController`, `SkillHub`, `CommandRouter` (skill messages only),
+  the list pool and the library image, over fakes for the Uno and the camera:
+  - **its link** is JSON text lines on stdin / stdout - the same text frames the bridge's router reads and writes;
+    `tools/sim/host_link.py` (Python, asyncio) serves them as the bridge's WebSocket on `127.0.0.1` for the engine,
+    and as files for the run's record. The C++ stays free of a WebSocket library.
+  - **the body**: a `HostBody` fake - no motors (the engine's sim drives its own `SimTank`, AI engine LLD §30.4),
+    the telemetry the runner reads (`TIMER`, the clock) from the host's monotonic clock; `LOOK` / `LOOK AHEAD` go to
+    the engine as `skill_cam` (sim only); a child's motion word (`FORWARD`) ends the run 7021-style ("not in the
+    sim") - the comparison runs only the AI words.
+  - **arguments:** `cq-logo-run --program FILE.logo --library on|off --record DIR`; it prints the run's end (code,
+    seconds) as its last line.
+
+```mermaid
+classDiagram
+  class RunnerMain {
+    +main(argc, argv) int
+    -loop()  // 2 ms ticks, as the link task
+  }
+  class StdioLink {
+    +readLine() optional~string~
+    +write(fd, text)
+  }
+  class HostBody {
+    +telemetry() RunTelem
+    +cam(pan, tilt)
+  }
+  class LogoController
+  class RunController
+  class SkillHub
+  class LibraryImage
+  RunnerMain *-- StdioLink
+  RunnerMain *-- HostBody
+  RunnerMain *-- LogoController
+  LogoController *-- RunController
+  LogoController --> SkillHub
+  RunnerMain ..> LibraryImage : build at start
+```
+
+### R36.3 Tests
+- Native: the switch empties the `CheckBox`; a refused switch with no library image; `cq-logo-run` runs `SAY 1`
+  and a `FIND` against a scripted engine on stdin (one host test).
+- The sim comparison itself is the AI engine's `tools/sim/compare.py` (AI engine LLD §30.6).

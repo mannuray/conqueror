@@ -4459,3 +4459,125 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   growing. Questions go to `ServeApp._asks` (a queue and its own task per session), so a slow one never holds up
   a `skill_start`, and one that raises answers `stale`. `RunBook.ask_area(r, pose|None)` keeps an AREA asked
   before any pose for the next one. `messages.jsonl` stays open for the session.
+
+## 30. The library's engine side: the memory the words keep, the sim mode (Spec 11 Part 3; design-notes §277; Tank Logo LLD §30, bridge LLD R36 — draft for review)
+
+### 30.1 What changes
+- **The engine keeps the memory, Logo the decisions** (Spec 11 §4.1, owner §277.4). Four gaps between the engine
+  words and today's FIND / WANDER / EXPLORE are closed in the engine (§30.2).
+- **A sim mode of `cq-drive serve`** (§30.4): the test simulator's rooms become a world the engine sees and drives,
+  so the tank's own Logo runner built for the laptop (bridge LLD R36.2) can run today's FIND and the library's
+  from the same starts (owner §277.2).
+- After the replacement, the find / wander / explore modes of `RoamSkill` go (§30.5).
+- Fixed on `plan-s11-engine-words` before this revision (N11 bugs, §277.1 / §277.4): `CHECK` counts pictures with
+  the lens within `CHECK_LENS_M` 0.50 m (GOTO.NEAR's measure); `MISSED`'s third try rules the maybe out.
+
+### 30.2 The memory the moves keep
+| Gap (today) | Change | Where |
+|---|---|---|
+| Visits are stamped on each word's own clock and only `WanderGoal.destination` writes them: under `GOTO` nothing is recorded, so `WANDERSPOT` keeps choosing the same spots | **one run clock**: `RunBook.run_s(now)` = seconds since `skill_run` on the engine's monotonic clock; every move's `_observe` records a visit at the tank each tick; `WANDERSPOT` and `WanderGoal` read the same log on that clock | `run_book.py`, `moves.py` (`_Move._observe`), `search_book.VisitLog.visit(cell, t)` |
+| Reached edges are only written by `SearchGoal.commit` (today's skills); a `GOTO` to an `EDGES` spot never marks it, so `EDGES` keeps offering it | every move marks the frontier cells within `REACHED_M` 0.4 m of the tank reached, as `SearchGoal` does; a `GOTO` that ends `"no_route` to a spot `EDGES` gave marks that edge reached too (EXPLORE then asks for the next) | `moves.py`, `goals.ExploreGoal.reached_near(at)` (one rule, shared with `SearchGoal`) |
+| `SPIN` is built with `look_for` off: sightings while turning are lost (today's look round keeps them) | `SpinMove` records maybes and glimpses of the run's `LOOKFOR` thing like the other moves; it still ends only `"done` / `"no_room` | `moves.py` |
+| `APPROACH` chases only the tracker's fix: after `CHECK` confirmed a dim thing (two maybe pictures, no tracker), it ends `"lost` | `CHECK` TRUE leaves `RunBook.confirmed[word] = (spot, run_s)`; `APPROACH`, with no tracker fix but a confirmation of its thing younger than `CONFIRMED_S` 5 s, chases a fix built from the fresh maybes within `SAME_SPOT_M` of it (today's `RoamSkill._fix_from_maybes`, moved to one place) | `run_book.py`, `moves.ApproachMove`, `chase.fix_from_maybes` |
+
+- The decisions log head keeps the `RunBook` (§29), so a word's replay still re-runs it identically.
+
+```mermaid
+classDiagram
+  class RunBook {
+    +run: int
+    +t0_s: float
+    +visited: VisitLog
+    +edges_reached: set~Cell~
+    +confirmed: dict~str, Confirmed~
+    +run_s(now_s) float
+    +confirm(word, spot, now_s)
+  }
+  class Confirmed {
+    +spot: XY
+    +at_s: float
+  }
+  class _Move {
+    #_observe(inp)
+    -_visit(at)
+    -_reach(at)
+  }
+  class SpinMove
+  class ApproachMove {
+    -_fix(inp) TargetFix|None
+  }
+  class CheckMove
+  class ExploreGoal {
+    +reached_near(at) set~Cell~
+  }
+  _Move <|-- SpinMove
+  _Move <|-- ApproachMove
+  _Move <|-- CheckMove
+  _Move ..> RunBook : visits, reached edges
+  CheckMove ..> RunBook : confirm
+  ApproachMove ..> RunBook : confirmed
+  _Move ..> ExploreGoal : reached_near
+  RunBook *-- Confirmed
+```
+
+### 30.3 What stays a program's decision (Logo, Tank Logo LLD §30.2)
+- When to give up (all of `MAYBES`, `GLIMPSES`, `UNSEEN`, `EDGES` empty twice), the look round's pans and times, the
+  spacing between second looks, a glimpse wider than 50° looked at from both ends, the time cap on one check
+  (`GOTO.FOR` around `GOTO.NEAR` is not possible: the library checks `TIMER` between moves instead).
+- `GLIMPSES` keeps its rule (looked at again from where it was taken); today's 15 s forgetting from a new spot is a
+  program decision: the library looks at a glimpse once per spot it stands on.
+
+### 30.4 The sim mode
+- **`cq-drive serve --sim ROOM [--start N]`**: instead of the bridge's camera and telemetry, a `SimWorld` gives the
+  engine its inputs, and the engine's driver moves a `SimTank`.
+  - **Rooms** are files, `ai-engine/sim/rooms/<name>.yaml`: the floor size, boxes and walls (low / high), the
+    things (a ball's spot, size and colour class), the starts (x, y, heading) and the play area. The first rooms are
+    the ones the drive tests already use (`tests/test_drive_roam_sim.py`) plus one made from the owner's taped
+    `room2` layout by hand.
+  - **What it gives** (today's test harness, moved out of `tests/` into `app/sim_world.py` and
+    `domain/drive/sim.py`): the map marks from `SimRoom.marks()` into `RoomMap.update_picture`, the sonar, the
+    pose (exact), a thing visible within ±41° of the camera, ≤ 4 m, not hidden by a box (a tracker fix and a maybe),
+    dim maybes and false maybes at the harness's rates (seeded), still pictures when the camera has not moved for
+    the harness's settle time.
+  - **Touches:** `SimRoom` reports the body's nearest gap to a box or wall each tick; a gap ≤ 0 is a touch, logged
+    and counted (the comparison's "no touch").
+  - **Its link:** as on the tank, the engine connects to the bridge's WebSocket: here the laptop Logo runner's link
+    (bridge LLD R36.2) on `127.0.0.1`, with `--bridge 127.0.0.1:PORT`. The engine's `Driver` steps the `SimTank` (no `skill_drive` frames go out); camera moves from the
+    program (`LOOK`) arrive as the bridge would send them (`skill_cam`, sim only).
+  - **Clock:** real time (one run at a time; the comparison set is small - §30.6). A faster clock is a later choice.
+
+```mermaid
+sequenceDiagram
+  participant H as laptop Logo runner (C++ host build + its WebSocket link)
+  participant S as cq-drive serve --sim room1
+  participant W as SimWorld (room, SimTank)
+  S->>H: connect, hello ai-skills
+  H->>S: skill_run 1
+  H->>S: skill_start find "ball  (switch off) / the library's words (switch on)
+  loop each tick (10 Hz)
+    S->>W: picture(cam) - marks, sonar, sightings
+    W-->>S: map update, pose
+    S->>W: drive(v, w) - SimTank step, touch check
+  end
+  S-->>H: skill_done / skill_answer
+  H->>H: the run's result, time, touches -> results.jsonl
+```
+
+### 30.5 The replacement (after the owner accepts the floor checks)
+- Deleted: `RoamSkill`'s `find` / `wander` / `explore` modes, `serve.SKILLS` find / wander / explore, `NEEDS_DEPTH`'s
+  find / explore, `cq-drive`'s standalone `find` / `wander` / `explore` actions and `domain/thinking.py`'s uses of
+  them. Kept (the words use them): `RoamSkill`'s `point` mode (GOTO, SETXY), `ChaseSkill` (APPROACH), `SearchGoal`
+  / `ExploreGoal` / `WanderGoal` (the questions), the check constants, `nearer_candidate`.
+
+### 30.6 The comparison set
+- Rooms × starts × things: 3 rooms (open floor, boxes, the room2 layout), 4 starts each, the ball in 2 places (one
+  behind a box) = 24 FIND runs per version; WANDER 60 and EXPLORE from 2 starts per room.
+- `tools/sim/compare.py` runs the set through the laptop runner, both ways, and writes a table: result, seconds,
+  touches, cells visited (WANDER), edges reached (EXPLORE). Pass: Tank Logo LLD §30.9.
+
+### 30.7 Tests
+- Memory: a `GOTO` across the floor records visits on the run clock and a following `WANDERSPOT` avoids them; a
+  `GOTO` to an `EDGES` spot removes it from the next `EDGES`; a `SPIN` past a ball leaves a maybe; `CHECK` TRUE on
+  a dim ball (maybes only) then `APPROACH` ends `"done` near it.
+- Sim: a room file loads; a FIND in the open room ends found; a box placed on the route is never touched; the same
+  seed gives the same run.

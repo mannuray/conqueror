@@ -4596,3 +4596,5 @@ Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GO
    turns and ends `done` (it was `no_room`); it overshoots: the strip's heading 327° → 228° (~99°), Logo's
    `HEADING` 106.46 - to look at (the 5° done band plus the coast at 65 °/s). `GOTO [0 30]` ends `done` at
    **`0 30`** (it was `0 18`).
+4. **Second re-check (helper restarted, recording `n11-floor-3`):** `SPIN 90` `done`, turned ~103° (strip 229° →
+   126°, `HEADING` 102.93) - the same overshoot, still to decide; `GOTO [0 30]` `done` at **`1 31`**.

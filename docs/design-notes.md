@@ -4577,3 +4577,18 @@ Reading the words for the library (Part 3) showed two N11 words breaking their o
      play area; the engine remembers it (the engine keeps the memory). The library ends 7054 with it.
    - **The sim runs in real time** ("Real time, ~5 h"): a full comparison takes up to ~5 h unattended; runs are
      compared by result, time and touches, not step by step.
+
+## 283. N11 tank check: SPIN over unseen floor, GOTO's finish within 5 cm (owner 2026-12-13, "1 a, 2a")
+Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GOTO` stopped ~12 cm short.
+1. **`SPIN` may sweep unseen floor (owner: option a).** `SpinMove` asked `can_spin` with `seen=True`, so the whole
+   sweep had to be over floor the camera had seen; beside and behind are never seen at a program's start, so a
+   `SPIN` there could never turn (and the Logo FIND's look round would hit the same). Now `SpinMove` asks with
+   `seen=False`, as ESCAPE's run turns (§254): things on the map still refuse the turn (`no_room`), unseen floor
+   does not. The sonar and the bridge's stops stay as they are. A wall beside the tank that no one has seen yet
+   can be touched by a corner in the turn - the play tolerance the owner chose for ESCAPE too.
+2. **`GOTO` finishes within ~5 cm (owner: option a).** `GOTO` used SETXY's finish (`POINT_DONE_M` 0.15: the centre
+   within 15 cm) and the tank coasts on ~3 cm, so `GOTO [0 30]` ended at `0 18`. Now `GOTO` and `GOTO.FOR` (not
+   `GOTO.NEAR`, which ends on the lens's distance, and not `SETXY`) end `done` when the spot is no more than
+   **3 cm ahead** (the coast) and **within 5 cm beside**, or when the tank has **passed** it within 15 cm beside (it
+   never turns back for a few cm). The last 0.5 m is at the slow speed as today. AI engine LLD §29.10, Tank Logo
+   LLD §29.2. The floor check measures where it ends.

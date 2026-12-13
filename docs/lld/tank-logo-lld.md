@@ -2007,11 +2007,11 @@ frame belongs to the engine (§29.5).
 | `WANDERSPOT` | reporter | - | question | a free spot in the area, away from recent floor, else `[]` | no |
 | `ENDED` | reporter | - | none (the runner) | how the last move ended (§29.3) | no |
 | `LOOKFOR` | command (setting) | thing or `"` | `skill_look` | sets / clears the thing moves watch for | yes (main only, like `AREA`) |
-| `GOTO` | command | spot or place name | lease | goes by a safe route; the camera ends at `LOOK AHEAD` | yes |
+| `GOTO` | command | spot or place name | lease | goes by a safe route, ending with its centre within ~5 cm of the spot (design-notes §283); the camera ends at `LOOK AHEAD` | yes |
 | `GOTO.NEAR` | command | spot, cm 20-150 | lease | as GOTO, until the lens is cm from the spot; the camera ends on the spot | yes |
 | `GOTO.FOR` | command | spot, seconds 1-600 | lease | as GOTO, ending `"time` after the seconds | yes |
 | `APPROACH` | command | thing, cm 28-100 | lease | the chase up to cm from a thing it sees; ends `"done` / `"lost` | yes |
-| `SPIN` | command | degrees -360..360 | lease | turns on the spot where the map allows; ends `"done` / `"no_room` | yes |
+| `SPIN` | command | degrees -360..360 | lease | turns on the spot unless a thing on the map is in the way (unseen floor does not stop it, design-notes §283); ends `"done` / `"no_room` | yes |
 | `LOOKSTILL` | reporter | pan -90..90, seconds 0.2-5 | lease (camera) | camera to pan, waits for still pictures; TRUE when the `LOOKFOR` thing was seen; the camera stays at pan | yes |
 | `CHECK` | reporter | thing, spot | lease (camera) | looks at the spot from here (Z9: the lens within 50 cm of the spot - the same measure as `GOTO.NEAR`, design-notes §277.1 - ≤ 2 s, 2 close pictures); TRUE = found and remembered; the camera stays on the spot | yes |
 | `RULEOUT` | command | spot | question (acknowledged) | looked at from near and empty: maybes there are ruled out, a remembered thing there marked gone (Z9's third-time rule) | yes (Spec 11 §4.1) |

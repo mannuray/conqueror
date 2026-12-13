@@ -4459,3 +4459,35 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   growing. Questions go to `ServeApp._asks` (a queue and its own task per session), so a slow one never holds up
   a `skill_start`, and one that raises answers `stale`. `RunBook.ask_area(r, pose|None)` keeps an AREA asked
   before any pose for the next one. `messages.jsonl` stays open for the session.
+
+### 29.10 Tank-check changes: SPIN over unseen floor, GOTO's finish (owner 2026-12-13, design-notes §283)
+- **`SpinMove`:** the start's check is `planner.can_spin(at, base, left, |deg|, seen=False)`: the body rule against
+  the map's things only (`Footprint.turn_ok` without the seen-floor sweep). `no_room` = a known thing in the sweep.
+- **`RoamSkill` point finish:** new `done_m` (default `POINT_DONE_M` 0.15 - SETXY unchanged) and `coast_m` (default
+  `None`: today's rule, centre within `done_m`). With `coast_m`: in the tank's frame the spot is `along` ahead and
+  `beside` to the side; `done` when `along <= coast_m and |beside| <= done_m`, or `along <= 0 and |beside| <=
+  POINT_DONE_M` (passed it). `GotoMove` passes `done_m = GOTO_DONE_M` 0.05 and `coast_m = GOTO_COAST_M` 0.03 for
+  `goto` / `goto_for`; `goto_near` keeps its lens rule.
+
+```mermaid
+classDiagram
+  class RoamSkill {
+    +point: XY
+    +done_m: float = POINT_DONE_M
+    +coast_m: float | None = None
+    -_at_point(at) bool
+  }
+  class GotoMove {
+    GOTO_DONE_M = 0.05
+    GOTO_COAST_M = 0.03
+  }
+  class SpinMove {
+    +tick() can_spin(seen=False)
+  }
+  GotoMove --> RoamSkill : point mode, done_m, coast_m
+  SpinMove --> Planner : can_spin(..., seen=False)
+```
+
+- **Tests (first, failing):** a `SpinMove` beside unseen floor turns (was `no_room`); one with a known box in the
+  sweep still ends `no_room`; `RoamSkill` with `coast_m` is not done 10 cm short and is done 3 cm short, and done
+  having passed the spot 8 cm beside; SETXY's default finish unchanged; `GotoMove` (goto) passes 0.05 / 0.03.

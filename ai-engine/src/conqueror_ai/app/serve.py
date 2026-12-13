@@ -136,6 +136,8 @@ def skill_call(ev: Start, book: RunBook, names: Names, places: PlaceSpot | None 
         look_for = names.resolve(ev.look_for)
         if look_for is None:
             return "unknown_thing"
+    if ev.skill in ("find", "wander", "explore") and ev.run is not None and not book.ready(ev.run):
+        return "no_frame"  # a run the engine missed: its AREA too (review 2026-12-13)
     point = None
     if ev.skill in GOTOS and ev.to is None:  # a name on the map instead of a spot
         if ev.place is None:
@@ -832,7 +834,7 @@ class ServeApp:
         try:
             if thing is not None:
                 self.book.look_for = thing
-            self.world.word_running = True  # the skill writes the run's memory now (one writer)
+            self.world.start_word()  # the skill writes the run's memory now (one writer)
             skill = self.skills(call, self.world, seed)
             await w.driver.cam(self._first_pan(call), self.world.lim.drive_tilt_deg)
             views = [v for v in (self.view, self.publisher) if v is not None]

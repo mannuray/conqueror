@@ -191,6 +191,11 @@ class World:
         self._glimpses: list[Glimpse] = []
         self._sightings: deque[tuple[int, list[Located]]] = deque()
 
+    def start_word(self) -> None:
+        """A word's skill starts: it writes the run's memory now (one writer), from no glimpses (review)."""
+        self.word_running = True
+        self._glimpses = []
+
     @property
     def goal(self) -> Goal | None:
         """The thing sought: the RunBook's `look_for` (one Goal while it stays: its fix keeps its state)."""
@@ -265,9 +270,9 @@ class World:
         while self._sightings and t - self._sightings[0][0] > SIGHTINGS_KEEP_US:
             self._sightings.popleft()
         goal = self.goal
-        if goal is not None:
-            self._glimpses += [g for g in self.map_run.p.glimpses() if goal.kind(g.cls)]
         between = self.book.run is not None and not self.word_running
+        if goal is not None and not between:  # between a run's words they go to the book only (review)
+            self._glimpses += [g for g in self.map_run.p.glimpses() if goal.kind(g.cls)]
         if between and goal is not None and self.book.look_for is not None:
             self._into_book(self.book.look_for, goal)
         self.last_frame = f

@@ -197,8 +197,15 @@ class GotoMove(_Move):
         pan = max(-CAM_PAN_MAX_DEG, min(CAM_PAN_MAX_DEG, -bearing_deg(at, self.to)))
         return (pan, self.lim.drive_tilt_deg)
 
-    def _seen(self, fix: TargetFix | None) -> bool:
-        return fix is not None and fix.seen_age_s < LOST_AFTER_S and self._inside((fix.x_m, fix.y_m))
+    def _seen(self, now_s: float, fix: TargetFix | None) -> bool:
+        """A sighting since the move started (the goal's fix lasts between words: review 2026-12-13)."""
+        since = 0.0 if self._t0 is None else now_s - self._t0
+        return (
+            fix is not None
+            and fix.seen_age_s < LOST_AFTER_S
+            and fix.seen_age_s <= since + 1e-9
+            and self._inside((fix.x_m, fix.y_m))
+        )
 
     def _new_glimpse(self, inp: SkillInput) -> bool:
         c = self.book.candidates
@@ -234,7 +241,7 @@ class GotoMove(_Move):
         if self.near_m is not None and self.roam.planner.lens_distance(at, self.to) <= self.near_m:
             return self._end("done", self._end_cam(at))
         if self.look_for:
-            if self._seen(inp.fix):
+            if self._seen(now_s, inp.fix):
                 return self._end("seen", self._end_cam(at))
             if inp.glimpses and self._new_glimpse(inp):
                 return self._end("glimpse", self._end_cam(at))

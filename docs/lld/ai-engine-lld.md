@@ -4496,3 +4496,29 @@ classDiagram
   turned over the last >= `SPIN_RATE_WINDOW_S` 0.2 s; it sends STOP and ends `done` when `turned + rate *
   SPIN_COAST_S` (0.2 s) `>= |deg|`, or (as before) `turned >= |deg| - SPIN_DONE_DEG`. Test: a heading turning at
   80 °/s ends `done` with STOP by ~74° of a `SPIN 90`, and one that has barely started is not cut short.
+
+### 29.11 Review fixes before the merge (design-notes §284, 2026-12-13)
+
+```mermaid
+classDiagram
+  class World {
+    +word_running: bool
+    +start_word() clears the glimpses, word_running = True
+    +on_picture() glimpses gathered only while a word runs (or with no run)
+  }
+  class GotoMove {
+    -_t0: float
+    -_seen(now_s, fix) fix.seen_age_s <= now_s - _t0
+  }
+  class skill_call {
+    find / wander / explore of a run not ready -> no_frame
+  }
+  SkillServer --> World : start_word()
+  SkillServer --> skill_call
+```
+
+- **World:** between a run's words a picture's glimpses go to the RunBook only (`_into_book`); `start_word()` (called by
+  the skill server when a word starts) empties the list, so a word's first tick never gets glimpses from before it.
+- **skill_call:** `find`, `wander`, `explore` carrying a `run` the RunBook is not `ready` for end `no_frame` (7064):
+  the engine missed that run's `skill_run` / `skill_area`, so its play area is unknown.
+- **GotoMove `seen`:** a fix counts only if seen since the move's first tick (the goal and its fix last between words).

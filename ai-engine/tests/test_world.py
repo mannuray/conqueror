@@ -193,6 +193,24 @@ def test_looked_floor_marked_by_any_still_picture(tmp_path: Path) -> None:
     assert pose is not None and w.book.looked.has((pose.x_m + 0.6, pose.y_m))  # ahead of the lens
 
 
+def test_glimpses_between_words_not_handed_to_the_next_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review (2026-12-13): between a run's words the glimpses go to the book only; the next word starts with
+    none (they no longer pile up while the engine idles)."""
+    from conqueror_ai.domain.objects import Glimpse
+
+    w = world()
+    w.book.start(1)
+    w.book.look_for = "toy"
+    monkeypatch.setattr(w.map_run.p, "glimpses", lambda: [Glimpse("toy", (0.0, 0.0), 0.1, 0.2, 1)])
+    small = np.zeros((10, 10, 3), np.uint8)
+    for k in range(3):
+        w.on_picture(Frame(seq=k, cap_us=1_000_000 + k, recv_s=1.0, jpeg=GREY_JPEG), small, [])
+    w.start_word()
+    assert w.word_running and w.input(1.0, 1.0, True).glimpses == ()
+    w.on_picture(Frame(seq=9, cap_us=1_000_009, recv_s=1.0, jpeg=GREY_JPEG), small, [])
+    assert len(w.input(1.1, 1.1, True).glimpses) == 1  # while the word runs: gathered as before
+
+
 def test_glimpses_gathered_between_words(monkeypatch: pytest.MonkeyPatch) -> None:
     """After LOOKFOR, a turning picture's glimpse of the thing lands in the run's book, a maybe of it too
     (inside the play area only); another thing's not."""

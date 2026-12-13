@@ -156,6 +156,17 @@ def test_goto_ends_seen_mid_route() -> None:
     assert math.dist(tank.at[:2], (2.0, 0.0)) > 0.5  # mid-route
 
 
+def test_goto_a_sighting_from_before_the_move_does_not_end_it() -> None:
+    """Review (2026-12-13): the goal's fix lasts between words; one seen before the move started (here 1 s
+    old at its first tick) does not end it `seen` - only a sighting since it started does."""
+    m = goto((2.0, 0.0), look_for=True)
+    old = TargetFix(1, 0.8, 0.9, 1.0)
+    out = m.tick(0.0, make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, fix=old))
+    assert m.ended is None and out.ended is None
+    new = TargetFix(1, 0.8, 0.9, 0.05)  # a picture taken after the start
+    assert m.tick(0.2, make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, fix=new)).ended == "seen"
+
+
 def test_goto_without_look_for_ignores_sightings() -> None:
     fix = TargetFix(1, 0.8, 0.9, 0.0)
     outs, _ = drive(goto((1.0, 0.0)), open_snap(), 30.0, fix=fix)

@@ -872,6 +872,23 @@ async def test_no_frame_only_for_frame_words(bridge: FakeBridge, monkeypatch: py
         await s.close()
 
 
+async def test_old_word_of_a_run_the_engine_missed_is_no_frame(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review (2026-12-13): an engine that joined mid-run missed `skill_run` and `skill_area`; a FIND of that
+    run would search with no play area, so it ends no_frame (7064) like the frame words."""
+    w = world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    s = await serving(bridge, w=w)
+    try:
+        await bridge.to_skill_server({"t": "skill_start", "id": 3, "run": 4, "skill": "find", "thing": "car"})
+        await until(lambda: len(msgs(bridge, "skill_failed")) == 1)
+        assert msgs(bridge, "skill_failed")[0]["reason"] == "no_frame"
+        assert msgs(bridge, "skill_drive") == []
+    finally:
+        await s.close()
+
+
 async def test_area_between_moves(bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch) -> None:
     """`AREA` is a setting of the run: held between words, round the pose when it was set; 0 clears it;
     another run's is ignored; a new run starts with none."""

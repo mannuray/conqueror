@@ -4608,3 +4608,5 @@ Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GO
    `HEADING` **94.91** (strip 123° → 28°), `SPIN -90` → **-94.04**, then `SPIN 45` → **-41.47** (52.6° turned).
    90° turns now land 4-5° over (were 13-16°); a 45° turn 7.6° over (its rate is measured later in a short turn).
    Engine suite 1231 passed.
+7. **Owner (2026-12-13, "yes"): the SPIN result is accepted** as play tolerance (90° turns 4-5° over, 45° ~8°); on
+   to the floor checks with the ball and a person.

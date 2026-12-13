@@ -30,7 +30,7 @@ from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
-from conqueror_ai.domain.drive.roam import CHECK_HITS, RoamSkill, nearer_candidate
+from conqueror_ai.domain.drive.roam import CHECK_HITS, POINT_DONE_M, RoamSkill, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
@@ -41,6 +41,8 @@ from conqueror_ai.domain.room_map import MapSnapshot
 Area = tuple[float, float, float]  # (x, y, r) in the map frame
 
 CAM_PAN_MAX_DEG = 90.0  # the camera's reach either side (a spot further round: as far as it goes)
+GOTO_DONE_M = 0.05  # GOTO / GOTO.FOR: the centre within this of the spot (owner, design-notes §283) ...
+GOTO_COAST_M = 0.03  # ... ending this far before it: the tank coasts on after the stop (§276.5)
 SPIN_DONE_DEG = 5.0  # a spin this near its angle is done (play tolerance; the tank coasts on a little)
 SPIN_SLACK_S = 3.0  # a spin not done by its time at spin_dps plus this ends blocked (a held track)
 LOOK_SLACK_S = 3.0  # LOOKSTILL / CHECK: pictures that never settle end it after its time plus this
@@ -172,6 +174,9 @@ class GotoMove(_Move):
             stand_s=0.0,  # the camera is already ahead (the serve's first cam); a Logo search is many moves
             book=self.book,
             near_m=near_m or 0.0,
+            # GOTO / GOTO.FOR's own finish (design-notes §283); GOTO.NEAR keeps the old one (ends on the lens)
+            done_m=POINT_DONE_M if near_m is not None else GOTO_DONE_M,
+            coast_m=None if near_m is not None else GOTO_COAST_M,
         )
         self._t0: float | None = None
 
@@ -237,7 +242,8 @@ class GotoMove(_Move):
 
 class SpinMove(_Move):
     """SPIN deg (right +): on the spot at the slowest smooth spin, where the map's body rule allows the whole
-    turn (`can_spin`, as the look round's); `no_room` at once otherwise. Measured from the pose (TurnMeter);
+    turn (`can_spin` over unseen floor too - only things on the map refuse it, design-notes §283);
+    `no_room` at once otherwise. Measured from the pose (TurnMeter);
     a spin that does not get round in its time ends `blocked`. The camera ends ahead."""
 
     def __init__(
@@ -279,7 +285,9 @@ class SpinMove(_Move):
             self._t0 = now_s
             if want < SPIN_DONE_DEG:
                 return self._end("done", self.ahead)
-            if not self.planner.can_spin(at, self._costs_for(inp, snap).base(), self.deg < 0, want):
+            if not self.planner.can_spin(
+                at, self._costs_for(inp, snap).base(), self.deg < 0, want, seen=False
+            ):
                 return self._end("no_room", self.ahead)
         if turned >= want - SPIN_DONE_DEG:
             return self._end("done", self.ahead)

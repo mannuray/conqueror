@@ -16,6 +16,8 @@ from conqueror_ai.domain.drive.curves import STOP, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import DRIVE_TILT_DEG, Limits
 from conqueror_ai.domain.drive.moves import (
+    GOTO_COAST_M,
+    GOTO_DONE_M,
     LOOK_SLACK_S,
     PERSON_STOP_M,
     ApproachMove,
@@ -26,6 +28,7 @@ from conqueror_ai.domain.drive.moves import (
     person_too_close,
 )
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
+from conqueror_ai.domain.drive.roam import POINT_DONE_M, RoamSkill
 from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.sim import SimTank
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillOut, make_input
@@ -102,6 +105,45 @@ def test_goto_reaches_the_spot_done() -> None:
     o = end(outs)
     assert (o.result, o.ended) == (Result.DONE, "done")
     assert math.dist(tank.at[:2], (1.0, 0.0)) <= 0.15 + 1e-6
+
+
+def test_goto_ends_within_5_cm() -> None:
+    """GOTO's own finish (design-notes §283): the centre within ~5 cm, not SETXY's 15 cm."""
+    outs, tank = drive(goto((1.0, 0.0)), open_snap(), 30.0)
+    assert end(outs).ended == "done"
+    assert tank.at[0] >= 1.0 - GOTO_COAST_M - 1e-6
+    assert math.dist(tank.at[:2], (1.0, 0.0)) <= GOTO_DONE_M + 1e-6
+
+
+def point_skill(coast_m: float | None) -> RoamSkill:
+    if coast_m is None:
+        return RoamSkill(Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0)
+    return RoamSkill(
+        Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0, done_m=GOTO_DONE_M, coast_m=coast_m
+    )
+
+
+@pytest.mark.parametrize(
+    ("at", "done"),
+    [
+        ((0.90, 0.0, 0.0), False),  # 10 cm short
+        ((0.98, 0.02, 0.0), True),  # within the coast, 2 cm beside
+        ((0.98, 0.08, 0.0), False),  # within the coast but 8 cm beside: not there yet
+        ((1.08, 0.08, 0.0), True),  # passed it 8 cm beside: no turning back
+        ((1.08, 0.20, 0.0), False),  # passed it 20 cm beside: still to go
+    ],
+)
+def test_goto_finish_rule(at: XYTh, done: bool) -> None:
+    out = point_skill(GOTO_COAST_M).tick(0.0, make_input(at=at, snap=open_snap(), map_ok=True))
+    assert (out.result is not None) == done
+
+
+def test_setxy_finish_unchanged() -> None:
+    """SETXY (no coast_m) keeps the centre-within-15-cm finish."""
+    s = point_skill(None)
+    assert s.tick(
+        0.0, make_input(at=(1.0 - POINT_DONE_M + 0.01, 0.0, 0.0), snap=open_snap(), map_ok=True)
+    ).result
 
 
 def test_goto_ends_seen_mid_route() -> None:
@@ -211,6 +253,13 @@ def test_spin_no_room_by_wall() -> None:
     outs, tank = drive(SpinMove(Planner(LIM), -90.0), snap, 5.0)
     o = end(outs)
     assert o.ended == "no_room" and len(outs) == 1 and o.cmd == STOP and tank.at == (0.0, 0.0, 0.0)
+
+
+def test_spin_turns_over_unseen_floor() -> None:
+    """At a program's start nothing beside or behind is seen: SPIN still turns (design-notes §283)."""
+    outs, tank = drive(SpinMove(Planner(LIM), 90.0), open_snap(seen=False), 10.0)
+    assert end(outs).ended == "done"
+    assert -100.0 <= math.degrees(tank.at[2]) <= -85.0
 
 
 def test_spin_zero_is_done() -> None:

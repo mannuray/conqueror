@@ -4589,6 +4589,6 @@ Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GO
 2. **`GOTO` finishes within ~5 cm (owner: option a).** `GOTO` used SETXY's finish (`POINT_DONE_M` 0.15: the centre
    within 15 cm) and the tank coasts on ~3 cm, so `GOTO [0 30]` ended at `0 18`. Now `GOTO` and `GOTO.FOR` (not
    `GOTO.NEAR`, which ends on the lens's distance, and not `SETXY`) end `done` when the spot is no more than
-   **3 cm ahead** (the coast) and **within 5 cm beside**, or when the tank has **passed** it within 15 cm beside (it
-   never turns back for a few cm). The last 0.5 m is at the slow speed as today. AI engine LLD §29.10, Tank Logo
+   **3 cm ahead** (the coast) and **within 5 cm beside**, or when the tank has **passed** it while within 15 cm
+   of it (it never turns back for a few cm). The last 0.5 m is at the slow speed as today. AI engine LLD §29.10, Tank Logo
    LLD §29.2. The floor check measures where it ends.

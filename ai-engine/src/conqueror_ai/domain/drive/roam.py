@@ -125,6 +125,8 @@ class RoamSkill:
         slow_untrusted: bool = True,
         book: SearchBook | None = None,
         near_m: float = 0.0,
+        done_m: float = POINT_DONE_M,
+        coast_m: float | None = None,
     ) -> None:
         """area_m: stay within this many metres of where the run starts (None: anywhere it can reach). Find:
         memory = the things confirmed so far (its spots of `kind` are checked first; one not there is marked
@@ -136,7 +138,10 @@ class RoamSkill:
         angle is not trusted or there is no depth (ESCAPE's run: the camera looks back at the person, LLD
         §28.26). book: the run's memory for the thing (LLD §29.3: looked-at floor, edges reached, maybes,
         glimpses, visits - shared with the questions and the next word); None: its own. near_m: point - the
-        way may end at any open cell this near the point (GOTO.NEAR, LLD §29.5; a spot on a thing's marks)."""
+        way may end at any open cell this near the point (GOTO.NEAR, LLD §29.5; a spot on a thing's marks).
+        done_m / coast_m: point - None coast: done with the centre within done_m (SETXY); with coast_m
+        (GOTO, design-notes §283): within POINT_DONE_M and either the spot at most coast_m ahead and done_m
+        beside, or passed (behind the centre)."""
         if mode == "point" and point is None:
             raise ValueError("mode 'point' needs a point")
         self.planner = planner
@@ -160,6 +165,7 @@ class RoamSkill:
         self.search = SearchGoal(self.book.looked, self.book.edges_reached)
         self.point = point
         self.near_m = near_m
+        self.done_m, self.coast_m = done_m, coast_m
         goals: dict[str, DestinationGoal] = {
             "wander": self.wander,
             "explore": self.explore,
@@ -223,6 +229,18 @@ class RoamSkill:
         the tank 2 s on into a bed edge)."""
         self.cmd = STOP
         return SkillOut(STOP, cam)
+
+    def _at_point(self, at: XYTh, d: float) -> bool:
+        """The point mode's finish (design-notes §283): SETXY's centre-within-done_m, or GOTO's coast rule."""
+        assert self.point is not None
+        if self.coast_m is None:
+            return d <= self.done_m
+        if d > POINT_DONE_M:
+            return False
+        dx, dy = self.point[0] - at[0], self.point[1] - at[1]
+        c, s = math.cos(at[2]), math.sin(at[2])
+        along, beside = dx * c + dy * s, -dx * s + dy * c
+        return along <= 0.0 or (along <= self.coast_m and abs(beside) <= self.done_m)
 
     def _end(self, result: str | Result, detail: str = "") -> SkillOut:
         self.state = "done" if result == "done" else "failed"
@@ -346,7 +364,7 @@ class RoamSkill:
             return self._chase(now_s, at, snap, fix, sonar_m, map_ok, cam_still)
         if self.point is not None:
             d = math.dist(at[:2], self.point)
-            if d <= POINT_DONE_M:
+            if self._at_point(at, d):
                 return self._end("done")
             if self._best_m - d >= POINT_PROGRESS_M:
                 self._best_m, self._best_t = d, now_s

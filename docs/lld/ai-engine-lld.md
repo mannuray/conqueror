@@ -4465,8 +4465,8 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   the map's things only (`Footprint.turn_ok` without the seen-floor sweep). `no_room` = a known thing in the sweep.
 - **`RoamSkill` point finish:** new `done_m` (default `POINT_DONE_M` 0.15 - SETXY unchanged) and `coast_m` (default
   `None`: today's rule, centre within `done_m`). With `coast_m`: in the tank's frame the spot is `along` ahead and
-  `beside` to the side; `done` when `along <= coast_m and |beside| <= done_m`, or `along <= 0 and |beside| <=
-  POINT_DONE_M` (passed it). `GotoMove` passes `done_m = GOTO_DONE_M` 0.05 and `coast_m = GOTO_COAST_M` 0.03 for
+  `beside` to the side; `done` only within `POINT_DONE_M` of the spot, and then when `along <= coast_m and
+  |beside| <= done_m`, or `along <= 0` (passed it - a spot far behind the start is never "passed"). `GotoMove` passes `done_m = GOTO_DONE_M` 0.05 and `coast_m = GOTO_COAST_M` 0.03 for
   `goto` / `goto_for`; `goto_near` keeps its lens rule.
 
 ```mermaid
@@ -4488,6 +4488,7 @@ classDiagram
   SpinMove --> Planner : can_spin(..., seen=False)
 ```
 
-- **Tests (first, failing):** a `SpinMove` beside unseen floor turns (was `no_room`); one with a known box in the
-  sweep still ends `no_room`; `RoamSkill` with `coast_m` is not done 10 cm short and is done 3 cm short, and done
-  having passed the spot 8 cm beside; SETXY's default finish unchanged; `GotoMove` (goto) passes 0.05 / 0.03.
+- **Tests (first, failing):** `SPIN` turns with nothing seen (was `no_room`); the wall beside still ends `no_room`;
+  the finish rule: 10 cm short not done, 2 cm short 2 cm beside done, 2 cm short 8 cm beside not done, passed 8 cm
+  beside done, passed 20 cm beside not done; SETXY's 15 cm finish unchanged; a simulated `GOTO` ends within 5 cm.
+  `GOTO.NEAR` keeps its old finish.

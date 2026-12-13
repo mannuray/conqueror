@@ -2174,7 +2174,7 @@ Outside game mode, today's FIND has no person rule. Every new move that drives (
 `APPROACH`; `SPIN` turns on the spot) stops before coming within 30 cm of a seen person and ends `"person` (AI engine LLD §29.5).
 A false sighting only makes the tank stop, so the person watch needs no seeing test for this.
 
-### 29.9 As built (Plan N11, 2026-12-07; tank checks pending)
+### 29.9 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
 - The reader accepts `.` between name characters (`GOTO.NEAR`, `GOTO.FOR`); end words are generated arrays
   (`gen::kEndWords`) with `logo/end_words.h` for the lookup; an end word is read where every word is
   (`Program::wordText`).

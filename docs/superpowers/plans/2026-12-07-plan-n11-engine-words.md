@@ -330,16 +330,16 @@ event loop, and five moves are taken out of `RoamSkill`.
   max answer time and the longest `skill_drive` gap during a `GOTO`)
 - Modify: `docs/design-notes.md` (§276: results), the three LLDs (as built notes)
 
-- [ ] **Step 1: Before flashing:** `uv run python tools/smoke/logo.py list --host 192.168.31.167` and check each saved
+- [x] **Step 1: Before flashing:** `uv run python tools/smoke/logo.py list --host 192.168.31.167` and check each saved
   program against the new reserved names (Tank Logo LLD §29.2); report any clash to the owner and wait.
-- [ ] **Step 2: Flash** the bridge by OTA (the OTA password rules), start the helper; check `uptime` and the AGE line.
-- [ ] **Step 3: Measure** `ask_time.py` on a quiet laptop and on a busy one (say how each was made busy). Expected:
+- [x] **Step 2: Flash** the bridge by OTA (the OTA password rules), start the helper; check `uptime` and the AGE line.
+- [x] **Step 3: Measure** `ask_time.py` on a quiet laptop and on a busy one (say how each was made busy). Expected:
   map answers p90 < 1000 ms quiet; `skill_drive` gaps < 300 ms. If the busy p90 passes 1000 ms, record it and ask
   the owner (raise `kMapAskMs`, or accept).
-- [ ] **Step 4: Stand check** (tank on the stand, tracks off the ground; say what moves first): from `/logo`,
+- [x] **Step 4: Stand check** (tank on the stand, tracks off the ground; say what moves first): from `/logo`,
   `SAY POS`, `SAY UNSEEN`, `SAY EDGES`, `LOOKFOR "ball  SAY LOOKSTILL 45 1  LOOK AHEAD`, `SPIN 90  SAY ENDED`,
   `GOTO [0 30]  SAY ENDED`, STOP during a `GOTO` → 7040. Record what each said.
-- [ ] **Step 5: Floor check (owner runs it):** `AREA 2  LOOKFOR "ball  GOTO [0 150]  SAY ENDED` with the ball
+- [x] **Step 5: Floor check (owner runs it):** `AREA 2  LOOKFOR "ball  GOTO [0 150]  SAY ENDED` with the ball
   placed to one side (expect `seen`), `GOTO.NEAR <spot> 50  SAY CHECK "ball <spot>`, `APPROACH "ball 30`; a person
   stepping in front of a `GOTO` (expect `person`, never under 30 cm).
-- [ ] **Step 6: Commit** `docs: Plan N11 tank checks (design-notes §276)` and push.
+- [x] **Step 6: Commit** `docs: Plan N11 tank checks (design-notes §276)` and push.

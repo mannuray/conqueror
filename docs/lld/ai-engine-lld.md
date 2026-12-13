@@ -4432,7 +4432,7 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   results); old `setxy` with `skill_run` lands where it did.
 - `ServeApp`: an ask with an old `run` → `no_frame`; `skill_look ""` clears; the replay log holds the new messages.
 
-### 29.8 As built (Plan N11, 2026-12-07; tank checks pending)
+### 29.8 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
 - **Files:** `app/run_book.py` (`RunBook`: run, frame, area, LOOKFOR, per-thing maybes / glimpses, `ruled`),
   `domain/drive/places.py` (`RunFrame`), `domain/drive/search_book.py` (`LookedFloor`, `GlimpseBook` with
   `looked_again`, `VisitLog`, `SearchBook`, `glimpse_known`), `app/word_questions.py`, `domain/drive/moves.py`

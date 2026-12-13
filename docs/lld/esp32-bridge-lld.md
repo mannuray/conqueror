@@ -4354,7 +4354,7 @@ classDiagram
   dropped (300 ms, unchanged); an answer to the wrong id is dropped; `lookstill` takes and gives back the lease like
   `find`; STOP during `goto` ends the lease with `skill_end stop`.
 
-### R35.5 As built (Plan N11, 2026-12-07; tank checks pending)
+### R35.5 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
 - `SkillHub` keeps the state only (`ask(q, thing, now)` picks the wait from `q`: 300 ms for `see?` / `howfar` /
   `back_ok`, `kMapAskMs` 1000 ms for the rest); the JSON stays in `ws_json_skill`. The per-skill AREA anchor is gone
   (the engine keeps the area). STOP during a move ends its lease with `skill_end stop`.

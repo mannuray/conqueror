@@ -4492,3 +4492,7 @@ classDiagram
   the finish rule: 10 cm short not done, 2 cm short 2 cm beside done, 2 cm short 8 cm beside not done, passed 8 cm
   beside done, passed 20 cm beside not done; SETXY's 15 cm finish unchanged; a simulated `GOTO` ends within 5 cm.
   `GOTO.NEAR` keeps its old finish.
+- **`SpinMove` stops early by its coast (design-notes §283.5):** each tick it keeps `(now_s, turned)`; `rate` =
+  turned over the last >= `SPIN_RATE_WINDOW_S` 0.2 s; it sends STOP and ends `done` when `turned + rate *
+  SPIN_COAST_S` (0.2 s) `>= |deg|`, or (as before) `turned >= |deg| - SPIN_DONE_DEG`. Test: a heading turning at
+  80 °/s ends `done` with STOP by ~74° of a `SPIN 90`, and one that has barely started is not cut short.

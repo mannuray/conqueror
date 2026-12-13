@@ -4598,3 +4598,9 @@ Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GO
    **`0 30`** (it was `0 18`).
 4. **Second re-check (helper restarted, recording `n11-floor-3`):** `SPIN 90` `done`, turned ~103° (strip 229° →
    126°, `HEADING` 102.93) - the same overshoot, still to decide; `GOTO [0 30]` `done` at **`1 31`**.
+5. **`SPIN` stops early by its coast (owner 2026-12-13, "yes").** The logs: `SPIN 90` sent its stop at 91.2° and
+   85.2° turned and ended at ~106° / ~103° - **15-18° of coast**, turning at a measured ~75-85 °/s (not the 65 °/s
+   asked) with ~0.13 s between ticks. Like the bridge's turns (R18, a learned coast), `SpinMove` now stops when
+   `turned + rate × SPIN_COAST_S >= |deg|`, with `rate` the turn rate measured over the last ~0.2 s and
+   `SPIN_COAST_S` **0.2 s** (fixed, from these two runs; ~16° at 80 °/s). A short spin that never gets up to speed
+   coasts less and stops later, so no angle is cut too soon. The floor check measures where it lands.

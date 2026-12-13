@@ -4610,3 +4610,10 @@ Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GO
    Engine suite 1231 passed.
 7. **Owner (2026-12-13, "yes"): the SPIN result is accepted** as play tolerance (90° turns 4-5° over, 45° ~8°); on
    to the floor checks with the ball and a person.
+8. **Floor checks with the ball (Plan N11 Task 10 Step 5, recording `n11-floor-4`):**
+   - `AREA 2  LOOKFOR "ball  GOTO [0 150]`: the ball was already in view, so the move ended **`seen`** at once
+     (`POS 0 0`); `WHERE "ball` `-67 123`. (The "seen on the way" case was not set up separately.)
+   - `GOTO.NEAR [-67 123] 50`: `done` at `-38 80` (centre ~52 cm, lens ~44 cm from the spot); **`CHECK "ball` TRUE**;
+     `REMEMBER "ball` `-78 140` (the closer sighting).
+   - `APPROACH "ball 30`: `done` at `3 31` with the ball at `11 69` - the lens **~30 cm** from the ball (sonar 26 cm
+     from the front).

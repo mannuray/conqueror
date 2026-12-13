@@ -12,6 +12,7 @@
 #include "../support/wire.h"
 #include "app/logo_controller.h"
 #include "core/skill_hub.h"
+#include "core/wire_list.h"
 #include "fakes/fake_ports.h"
 #include "logo/check_job.h"
 
@@ -28,6 +29,8 @@ app::TelemetryPublisher* tel = nullptr;
 logo::Program g_running, g_checked;
 logo::Vm g_vm, g_launched;
 logo::CheckSpace g_space;
+logo::Cell g_cells[200];
+logo::ListPool g_pool(g_cells, 200);  // Plan N11: list answers (a test gives the controller this pool)
 LogoController* lc = nullptr;
 
 core::Decision g_claim = core::Decision::kSend;
@@ -52,6 +55,13 @@ core::BridgeReason g_skill_why = core::BridgeReason::kBodyOffline;
 int g_skill_starts = 0, g_skill_ends = 0, g_skill_fd = -1;
 int32_t g_skill_id = -1;
 core::EndReason g_skill_end_why = core::EndReason::kDone;
+// Plan G1 (bridge LLD R34): game mode's hooks
+uint16_t g_game_refuse = 0;
+bool g_game_ready = true, g_game_caught = false, g_game_seen = false;
+int g_game_ends = 0;
+int16_t g_game_backing = 0;
+int g_game_escaping = -1;  // R34.16: the last escaping hook (-1 never called)
+uint8_t (*g_game_cap_fn)() = nullptr;
 
 void unoSends(const uint8_t* f, size_t n, uint32_t now) { link->onUartBytes(f, n, now); }
 
@@ -113,6 +123,16 @@ void hooks() {
     e.id = g_skill_id;
     lc->onPrimitiveEnd(e, now);
   };
+  h.game_start = [](bool game, uint32_t) {
+    g_game_seen = game;
+    return g_game_refuse;
+  };
+  h.game_ready = [] { return g_game_ready; };
+  h.game_caught = [] { return g_game_caught; };
+  h.game_end = [](uint32_t) { ++g_game_ends; };
+  h.game_backing = [](int16_t cm) { g_game_backing = cm; };
+  h.game_escaping = [](bool on) { g_game_escaping = on ? 1 : 0; };
+  h.game_cap = [] { return g_game_cap_fn != nullptr ? g_game_cap_fn() : static_cast<uint8_t>(0); };
   lc->setHooks(h);
   lc->setSkillHub(&g_hub);
 }
@@ -210,6 +230,13 @@ void setUp() {
   g_skill_starts = g_skill_ends = 0;
   g_skill_fd = -1;
   g_skill_id = -1;
+  g_game_refuse = 0;
+  g_game_ready = true;
+  g_game_caught = g_game_seen = false;
+  g_game_ends = 0;
+  g_game_backing = 0;
+  g_game_escaping = -1;
+  g_game_cap_fn = nullptr;
 }
 void tearDown() {}
 
@@ -515,39 +542,126 @@ void test_arc_speed_note() {
 
 // ---- Plan Z2a Task 6: the AI words (bridge LLD R26.4, Tank Logo LLD §24.2) ----
 
-// Review Focus 4: FORWARD 50 then SETXY 0 0 goes back, not on.
-void test_forward_then_setxy_back() {
-  runAi("FORWARD 50  SETXY 0 0");
-  ticks(1);
-  fast(3757, 0, 40);  // 50 cm at 7514 counts per metre
-  done();
-  ticks(1);
-  startedSkill();
-  TEST_ASSERT_EQUAL(3, g_skill_fd);  // the program's phone holds the body
-  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"setxy\",\"to\":{\"fwd_cm\":-50,\"left_cm\":0}"));
-}
-
-// Review Focus 4: after RIGHT 90 the start is on the tank's right (the tank's yaw is + = left).
-void test_right_turn_then_setxy_is_on_the_right() {
-  runAi("FORWARD 50  RIGHT 90  SETXY 0 0");
+// Plan N11 (Tank Logo LLD §29.5): SETXY's spot is the run frame's, whatever the odometry says - the engine turns it.
+void test_setxy_sends_its_run_frame_spot() {
+  runAi("FORWARD 50  RIGHT 90  SETXY 30 50");
   ticks(1);
   fast(3757, 0, 40);
   done();
   ticks(1);
-  fast(3757, 36000 - 9000, 0);  // turned right 90° on the spot
-  done();
-  ticks(1);
-  TEST_ASSERT_TRUE(sent(kServer, "\"to\":{\"fwd_cm\":0,\"left_cm\":-50}"));
-}
-
-void test_area_anchor_sent_relative() {
-  runAi("AREA 2  FORWARD 50  FIND \"ball");
-  ticks(2);  // AREA, then FORWARD
-  fast(3757, 0, 40);
+  fast(3757, 36000 - 9000, 0);
   done();
   ticks(1);
   startedSkill();
-  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"find\",\"thing\":\"ball\",\"area\":{\"r_m\":2,\"fwd_cm\":-50,\"left_cm\":0}"));
+  TEST_ASSERT_TRUE(sent(kServer, "\"run\":1,\"skill\":\"setxy\",\"to\":[30,50]"));
+}
+
+// Every run tells the engine it starts (its next pose is the run's origin); the run number counts up.
+void test_every_run_starts_with_skill_run() {
+  runAi("BEEP");
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_run\",\"run\":1}"));
+  TEST_ASSERT_EQUAL(1, lc->runNumber());
+  lc->onStop(3, 9, g_now);
+  runAi("BEEP");
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_run\",\"run\":2}"));
+  TEST_ASSERT_EQUAL(2, lc->runNumber());
+}
+
+// AREA and LOOKFOR go to the engine when they run; a move carries the LOOKFOR thing until it is cleared.
+void test_area_and_lookfor_go_to_the_engine_at_once() {
+  runAi("AREA 2  LOOKFOR \"ball  GOTO [0 100]  LOOKFOR \"  GOTO [0 0]");
+  ticks(3);
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_area\",\"run\":1,\"r_m\":2}"));
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_look\",\"run\":1,\"thing\":\"ball\"}"));
+  startedSkill();
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"goto\",\"to\":[0,100],\"look_for\":\"ball\"}"));
+  TEST_ASSERT_FALSE(sent(kServer, "\"area\""));
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now);
+  ticks(2);
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_look\",\"run\":1,\"thing\":\"\"}"));
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"goto\",\"to\":[0,0]}"));
+}
+
+// FIND keeps its old message (no run: an engine without the run's frame still does it).
+void test_find_carries_no_run() {
+  runAi("FIND \"ball");
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(kServer, "{\"t\":\"skill_start\",\"id\":"));
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"find\",\"thing\":\"ball\"}"));
+  TEST_ASSERT_EQUAL(0, fakes::countTo(kServer, "\"run\":1,\"skill\""));
+}
+
+// A map question carries the run; its list answer comes through the hub as a WireList.
+void test_map_question_and_its_list_answer() {
+  lc->setListPool(&g_pool);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(kServer, "\"run\":1,\"q\":\"maybes\",\"thing\":\"ball\""));
+  const char* json = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[120,40],[-30,200]]}";
+  core::WireList wl;
+  TEST_ASSERT_TRUE(core::parseWireList(json, strlen(json), wl));
+  lc->onSkillList(kServer, lastId(kServer), wl, g_now + 500);  // within its 1 s
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"120 40\""));
+}
+
+// skill_done's "ended" reaches ENDED; no_frame / no_place end the program 7052 / 7068.
+void test_move_ends_reach_ended_and_the_engine_refusals() {
+  runAi("GOTO [10 0]  SAY ENDED  GOTO [10 0]");
+  ticks(1);
+  logo::MoveEnd m;
+  m.ended = logo::gen::EndWord::kNoRoute;
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now, m);
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"no_route\""));
+  ticks(120);  // SAY's pause, then the second GOTO
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kNoFrame, g_now);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7052"));
+  runAi("GOTO \"attic");
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"goto\",\"place\":\"attic\""));
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kNoPlace, g_now);
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7068"));
+}
+
+// STOP during a GOTO: 7040, and the lease ends with skill_end stop.
+void test_stop_during_goto_ends_7040_and_the_lease() {
+  runAi("GOTO [0 100]  BEEP");
+  ticks(1);
+  const int32_t id = g_skill_id;
+  lc->onPrimitiveEnd(skillEnd(core::EndReason::kStop), g_now);
+  lc->onMotionEvent(core::MotionEvent::kStop, g_now);
+  TEST_ASSERT_TRUE(sent(kServer, "\"why\":\"stop\""));
+  TEST_ASSERT_EQUAL(id, lastId(kServer));
+  TEST_ASSERT_EQUAL(-1, g_hub.leaseId());
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7040"));
+}
+
+// Review Focus 1: an answer or end for the ended run's id, after STOP and a new RUN, never reaches the new run.
+void test_late_answer_after_stop_is_dropped() {
+  lc->setListPool(&g_pool);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  const int32_t old = lastId(kServer);
+  lc->onStop(3, 9, g_now);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  const int32_t now_id = lastId(kServer);
+  TEST_ASSERT_TRUE(now_id != old);
+  const char* json = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[7,7]]}";
+  core::WireList wl;
+  TEST_ASSERT_TRUE(core::parseWireList(json, strlen(json), wl));
+  lc->onSkillList(kServer, old, wl, g_now);
+  lc->onSkillEnd(kServer, old, logo::SkillEnd::kNotFound, g_now);
+  ticks(1);
+  TEST_ASSERT_TRUE(lc->running());
+  TEST_ASSERT_FALSE(sent(3, "\"text\":\"7 7\""));
+  const char* mine = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[8,9]]}";
+  TEST_ASSERT_TRUE(core::parseWireList(mine, strlen(mine), wl));
+  lc->onSkillList(kServer, now_id, wl, g_now);
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"8 9\""));
 }
 
 void test_ask_answer_pushes_true() {
@@ -588,6 +702,55 @@ void test_answer_to_an_old_question_is_dropped() {
   lc->onSkillAnswer(kServer, second, 1, g_now);
   ticks(1);
   TEST_ASSERT_EQUAL(1, g_ops.size());
+}
+
+// Plan G3 (bridge LLD R34.3): the game words go out as skills, a person question carries "game":true.
+void test_face_starts_a_skill_and_its_done_goes_on() {
+  runAi("FACE \"baby  BEEP");
+  ticks(1);
+  TEST_ASSERT_TRUE(g_game_seen);  // a game run: game mode before the first motion
+  startedSkill();
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"face\",\"thing\":\"baby\""));
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now);
+  ticks(1);
+  TEST_ASSERT_EQUAL(1, g_ops.size());  // BEEP
+}
+
+void test_escape_and_follow_carry_their_numbers() {
+  runAi("ESCAPE \"kid 40  FOLLOW \"person 5");
+  ticks(1);
+  startedSkill();
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"escape\",\"thing\":\"kid\",\"cm\":40"));
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now);
+  ticks(1);
+  startedSkill();
+  TEST_ASSERT_TRUE(sent(kServer, "\"skill\":\"follow\",\"thing\":\"person\",\"s\":5"));
+}
+
+void test_escapes_lease_marks_the_game_escaping() {  // R34.16
+  runAi("FACE \"kid  ESCAPE \"kid 80  BEEP");
+  ticks(1);
+  startedSkill();
+  TEST_ASSERT_EQUAL(-1, g_game_escaping);  // FACE never
+  lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now);
+  ticks(1);
+  startedSkill();
+  TEST_ASSERT_EQUAL(1, g_game_escaping);
+  lc->onPrimitiveEnd(skillEnd(core::EndReason::kBlocked), g_now);
+  TEST_ASSERT_EQUAL(0, g_game_escaping);  // every way a lease ends (a STOP waits for the server, and ends the game)
+}
+
+void test_a_person_question_in_a_game_says_so() {
+  runAi("IF SEE? \"baby [ BEEP ]");
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(kServer, "\"q\":\"see?\",\"thing\":\"baby\",\"game\":true"));
+}
+
+void test_a_thing_question_never_says_game() {
+  runAi("IF CAUGHT? [ BEEP ]  IF SEE? \"ball [ BEEP ]");
+  ticks(2);
+  TEST_ASSERT_TRUE(sent(kServer, "\"thing\":\"ball\""));
+  TEST_ASSERT_FALSE(sent(kServer, "\"game\":true"));
 }
 
 void test_skill_done_goes_on_without_skill_end() {
@@ -806,6 +969,155 @@ void test_skill_messages_without_a_program_are_dropped() {
   TEST_ASSERT_EQUAL(-1, g_hub.server());
 }
 
+// ---- Plan G1 (bridge LLD R34, Tank Logo LLD §27): game mode's hooks
+
+void test_a_game_run_tells_game_mode_and_a_refusal_ends_it_with_the_code() {
+  g_game_refuse = 7061;
+  run("IF CAUGHT? [ BEEP ] FD 10");
+  TEST_ASSERT_TRUE(g_game_seen);  // the checker's flag reached game mode
+  ticks(2);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_EQUAL(0, g_motions.size());
+  TEST_ASSERT_TRUE(sent(4, "7061"));
+  TEST_ASSERT_EQUAL(1, g_game_ends);
+}
+
+void test_a_non_game_run_is_not_a_game() {
+  run("FD 10");
+  TEST_ASSERT_FALSE(g_game_seen);
+}
+
+void test_a_game_waits_until_armed() {
+  g_game_ready = false;
+  run("IF CAUGHT? [ BEEP ] FD 10");
+  ticks(5);
+  TEST_ASSERT_EQUAL(0, g_motions.size());
+  g_game_ready = true;
+  ticks(2);
+  TEST_ASSERT_EQUAL(1, g_motions.size());
+}
+
+void test_caught_reaches_the_program() {
+  g_game_caught = true;
+  run("IFELSE CAUGHT? [ BEEP ] [ FD 10 ]");
+  ticks(2);
+  TEST_ASSERT_EQUAL(0, g_motions.size());
+  TEST_ASSERT_EQUAL(1, g_ops.size());  // the BEEP
+}
+
+void test_a_backward_move_tells_game_mode_its_length() {
+  run("IF CAUGHT? [ BEEP ] BK 20");
+  ticks(2);
+  TEST_ASSERT_EQUAL_INT16(20, g_game_backing);
+  TEST_ASSERT_EQUAL(1, g_motions.size());
+}
+
+void test_game_mode_ends_the_run_with_its_code() {
+  run("IF CAUGHT? [ BEEP ] FD 10");
+  ticks(1);
+  lc->endWith(7052, g_now);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_TRUE(sent(4, "7052"));
+  TEST_ASSERT_EQUAL(1, g_game_ends);
+}
+
+void test_caught_ends_a_running_skill_as_caught_and_the_program_goes_on() {
+  runAi("WANDER 5 FD 10");
+  ticks(1);
+  startedSkill();
+  lc->onCaught(g_now);
+  TEST_ASSERT_TRUE(sent(kServer, "\"why\":\"caught\""));
+  ticks(20);
+  TEST_ASSERT_TRUE(lc->running());  // not an error
+  // G3 final review C1: the program goes on - FD 10 runs (the first motion is the HOLD a skill starts with)
+  TEST_ASSERT_EQUAL(2, g_motions.size());
+  TEST_ASSERT_EQUAL(logo::ActKind::kMove, g_motions[1].kind);
+}
+
+void test_caught_during_a_game_word_lets_lesson_6_go_on() {  // G3 final review C1: CAUGHT? then runs
+  runAi("FOLLOW \"baby 2  IF CAUGHT? [ BEEP ]");
+  ticks(1);
+  startedSkill();
+  g_game_caught = true;
+  lc->onCaught(g_now);
+  ticks(20);
+  TEST_ASSERT_TRUE(lc->running());
+  TEST_ASSERT_EQUAL(1, g_ops.size());  // BEEP: the word ended and CAUGHT? was read
+}
+
+void test_kept_away_ends_a_running_skill_normally_and_the_program_goes_on() {  // design-notes §240
+  runAi("WANDER 5 FD 10");
+  ticks(1);
+  startedSkill();
+  lc->onKeptAway(g_now);
+  TEST_ASSERT_TRUE(sent(kServer, "\"why\":\"ended\""));
+  ticks(20);
+  TEST_ASSERT_TRUE(lc->running());  // not 7052: the word ended, FD 10 runs
+  TEST_ASSERT_EQUAL(2, g_motions.size());
+  TEST_ASSERT_EQUAL(logo::ActKind::kMove, g_motions[1].kind);
+}
+
+void test_kept_away_without_a_skill_does_nothing_to_the_program() {  // a move's own end stays the motion's
+  run("FD 10");
+  ticks(1);
+  lc->onKeptAway(g_now);
+  TEST_ASSERT_TRUE(lc->running());
+  TEST_ASSERT_EQUAL(1, g_motions.size());
+}
+
+void test_a_games_moves_are_within_its_speed_cap() {  // review I7
+  g_game_cap_fn = [] { return static_cast<uint8_t>(50); };  // a game at a 50 % cap
+  run("SPEED 100 FD 10");
+  ticks(3);
+  TEST_ASSERT_EQUAL(1, g_motions.size());
+  TEST_ASSERT_EQUAL_UINT8(50, g_motions[0].speed_pct);
+}
+
+// Plan N10 Task 5: a run that collected lists leaves one "lists" line in the log (collections, longest time).
+void test_a_run_that_collected_logs_its_lists() {
+  static logo::Cell cells[30];
+  static logo::ListPool pool(cells, 30);
+  lc->setListPool(&pool);
+  run("REPEAT 20 [ IF EMPTY? LIST 1 2 [ BEEP ] ]");
+  ticks(200);
+  core::LogEntry e[8];
+  bool gap = false;
+  const uint8_t n = logbook.since(0, e, 8, gap);
+  bool found = false;
+  for (uint8_t i = 0; i < n; ++i) {
+    if (e[i].kind == core::LogKind::kLists) found = e[i].b > 0 && strcmp(e[i].client, "lists") == 0;
+  }
+  TEST_ASSERT_TRUE(found);
+  lc->setListPool(nullptr);
+}
+
+// N11 final review I2: the engine's skill_failed for a question (unknown thing, no frame) ends the run at once with
+// its code - never a 7052 a second later; a failure for an old question is dropped.
+void test_a_failed_question_ends_the_run_with_its_code() {
+  runAi("SAY FIRST MAYBES \"zebra");
+  ticks(1);
+  const int32_t id = lastId(kServer);
+  lc->onSkillEnd(kServer, id - 1, logo::SkillEnd::kUnknownThing, g_now);  // an old one: dropped
+  TEST_ASSERT_TRUE(lc->running());
+  lc->onSkillEnd(kServer, id, logo::SkillEnd::kUnknownThing, g_now);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_TRUE(sent(4, "\"reason\":7053"));
+  TEST_ASSERT_FALSE(sent(kServer, "skill_end"));  // no lease: nothing to end
+}
+
+// N11 final review M2: a list answer's numbers are clamped to +-1e6 cm as a number answer is (never an overflow).
+void test_a_huge_list_number_is_clamped() {
+  lc->setListPool(&g_pool);
+  runAi("SAY FIRST MAYBES \"ball");
+  ticks(1);
+  const char* json = "{\"t\":\"skill_answer\",\"id\":0,\"value\":[[3000000,-3000000]]}";
+  core::WireList wl;
+  TEST_ASSERT_TRUE(core::parseWireList(json, strlen(json), wl));
+  lc->onSkillList(kServer, lastId(kServer), wl, g_now + 500);
+  ticks(1);
+  TEST_ASSERT_TRUE(sent(3, "\"text\":\"1000000 -1000000\""));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_run_starts_and_carries_out_moves);
@@ -832,12 +1144,22 @@ int main() {
   RUN_TEST(test_step_mode_holds_a_go_and_step_drives_on);
   RUN_TEST(test_the_program_s_end_stops_a_go);
   RUN_TEST(test_losing_the_drive_during_a_go_never_stops_the_new_driver);
-  RUN_TEST(test_forward_then_setxy_back);
-  RUN_TEST(test_right_turn_then_setxy_is_on_the_right);
-  RUN_TEST(test_area_anchor_sent_relative);
+  RUN_TEST(test_setxy_sends_its_run_frame_spot);
+  RUN_TEST(test_every_run_starts_with_skill_run);
+  RUN_TEST(test_area_and_lookfor_go_to_the_engine_at_once);
+  RUN_TEST(test_find_carries_no_run);
+  RUN_TEST(test_map_question_and_its_list_answer);
+  RUN_TEST(test_move_ends_reach_ended_and_the_engine_refusals);
+  RUN_TEST(test_stop_during_goto_ends_7040_and_the_lease);
+  RUN_TEST(test_late_answer_after_stop_is_dropped);
   RUN_TEST(test_ask_answer_pushes_true);
   RUN_TEST(test_ask_timeout_pushes_false);
   RUN_TEST(test_answer_to_an_old_question_is_dropped);
+  RUN_TEST(test_face_starts_a_skill_and_its_done_goes_on);
+  RUN_TEST(test_escape_and_follow_carry_their_numbers);
+  RUN_TEST(test_a_person_question_in_a_game_says_so);
+  RUN_TEST(test_a_thing_question_never_says_game);
+  RUN_TEST(test_escapes_lease_marks_the_game_escaping);
   RUN_TEST(test_skill_done_goes_on_without_skill_end);
   RUN_TEST(test_skill_failed_ends_the_program);
   RUN_TEST(test_a_second_end_for_an_old_skill_is_dropped);
@@ -858,5 +1180,19 @@ int main() {
   RUN_TEST(test_no_server_is_7052);
   RUN_TEST(test_a_refused_skill_drive_is_7021_and_no_lease);
   RUN_TEST(test_skill_messages_without_a_program_are_dropped);
+  RUN_TEST(test_a_game_run_tells_game_mode_and_a_refusal_ends_it_with_the_code);
+  RUN_TEST(test_a_non_game_run_is_not_a_game);
+  RUN_TEST(test_a_game_waits_until_armed);
+  RUN_TEST(test_caught_reaches_the_program);
+  RUN_TEST(test_a_backward_move_tells_game_mode_its_length);
+  RUN_TEST(test_game_mode_ends_the_run_with_its_code);
+  RUN_TEST(test_caught_ends_a_running_skill_as_caught_and_the_program_goes_on);
+  RUN_TEST(test_caught_during_a_game_word_lets_lesson_6_go_on);
+  RUN_TEST(test_kept_away_ends_a_running_skill_normally_and_the_program_goes_on);
+  RUN_TEST(test_kept_away_without_a_skill_does_nothing_to_the_program);
+  RUN_TEST(test_a_games_moves_are_within_its_speed_cap);
+  RUN_TEST(test_a_run_that_collected_logs_its_lists);
+  RUN_TEST(test_a_failed_question_ends_the_run_with_its_code);
+  RUN_TEST(test_a_huge_list_number_is_clamped);
   return UNITY_END();
 }

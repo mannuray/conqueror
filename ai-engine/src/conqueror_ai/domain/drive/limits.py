@@ -6,6 +6,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+# the camera's tilt while driving (design-notes §125); Tank Logo's LOOK AHEAD preset (words.yaml) equals it
+DRIVE_TILT_DEG = -15.0
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -17,6 +20,7 @@ class Limits:
     r_floor_m: float = 0.31  # no arc under ~31 cm is smooth at any speed (spec 02 Part H)
     spin_dps: float = 65.0  # the slowest smooth spin in place
     dv_cms_per_s: float = 10.0  # the speed ramp
+    back_cms: float = 18.0  # backing's top speed: v_min (§165); a game backs at its cap (LLD §28.26)
     dw_dps_per_s: float = 60.0  # the turn-rate ramp
     stop_range_m: float = 0.28  # lens to the thing's centre at arrival: the front ~15-20 cm off (owner, §185)
     slow_from_m: float = 0.80  # the speed falls to v_min from here
@@ -34,7 +38,7 @@ class Limits:
     body_half_w_m: float = 0.115
     dt_s: float = 0.1  # one tick
     slow_cms: float = 18.0  # spec 9 §5's slow speed: unsure of the camera angle, or no depth
-    drive_tilt_deg: float = -15.0  # the camera's tilt while driving (design-notes §125)
+    drive_tilt_deg: float = DRIVE_TILT_DEG
 
     def r_min_m(self, v_cms: float) -> float:
         """The tightest smooth arc at this speed: the inner track at its lowest speed, never under r_floor."""

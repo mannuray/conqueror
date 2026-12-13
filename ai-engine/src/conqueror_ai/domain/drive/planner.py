@@ -40,9 +40,24 @@ def bearing_deg(at: XYTh, target: tuple[float, float]) -> float:
 
 
 class Planner:
-    def __init__(self, lim: Limits, weights: Weights | None = None) -> None:
+    def __init__(
+        self,
+        lim: Limits,
+        weights: Weights | None = None,
+        spin_from_deg: float = SPIN_FROM_DEG,
+        blind_spin: bool = False,
+        unknown_slows: bool = True,
+    ) -> None:
+        """spin_from_deg: beyond this far off, a turn on the spot first. FOLLOW gives 90 (design-notes §250):
+        it curves for anything nearer ahead, even inside the tightest circle - a person, not a small ball.
+        blind_spin: a turn on the spot may sweep unseen floor (known things still count) - ESCAPE's run, owner
+        design-notes §254. unknown_slows: False - unknown floor alone does not lower the speed (ESCAPE's run:
+        behind is always unknown, LLD §28.26); near things still do."""
+        self.blind_spin = blind_spin
+        self.unknown_slows = unknown_slows
         self.lim = lim
         self.w = weights or Weights()
+        self.spin_from_deg = spin_from_deg
         self.foot = Footprint(lim)
 
     def can_spin(
@@ -55,14 +70,15 @@ class Planner:
     ) -> bool:
         """Whether turning on the spot this way (deg round) keeps the body's rule on the room map, over seen
         floor unless seen=False (Footprint.turn_ok; no map: yes)."""
-        return cost is None or self.foot.turn_ok(cost, at, left, deg, seen)
+        return cost is None or self.foot.turn_ok(cost, at, left, deg, seen and not self.blind_spin)
 
     def speed_cap(self, cost: CostMap, at: XYTh, cmd: Command) -> float:
         """The top speed for this move: v_top on open seen floor, toward v_min as the highest cost the body
         meets over its first SPEED_AHEAD_M rises (near things, unknown floor), never under v_min."""
         lim = self.lim
         top = min(lim.v_cruise_cms, lim.v_cap_cms)
-        c = self.foot.highest_cost(cost, at, roll_out(at, cmd, cmd, lim), ahead_m=SPEED_AHEAD_M)
+        poses = roll_out(at, cmd, cmd, lim)
+        c = self.foot.highest_cost(cost, at, poses, ahead_m=SPEED_AHEAD_M, unknown_counts=self.unknown_slows)
         return max(lim.v_min_cms, top - (top - lim.v_min_cms) * c)
 
     def lens_distance(self, at: XYTh, target: tuple[float, float]) -> float:
@@ -96,7 +112,12 @@ class Planner:
                 if math.isfinite(r_min) and r >= r_min:
                     w = math.degrees(v / 100.0 / r)
                     out += [Command(v, w), Command(v, -w)]
-        if spin_ok and (abs(b) > SPIN_FROM_DEG or (self.inside_turn(at, target) and abs(b) > SPIN_UNTIL_DEG)):
+        # no curve reaches it: a turn on the spot - except a curving planner (FOLLOW: its aim point 0.5 m
+        # along the route is "inside" from ~27 deg off; it holds itself when its spot is inside, §250)
+        inside = (
+            self.spin_from_deg <= SPIN_FROM_DEG and self.inside_turn(at, target) and abs(b) > SPIN_UNTIL_DEG
+        )
+        if spin_ok and (abs(b) > self.spin_from_deg or inside):
             # well off to one side, or no curve reaches it: turn on the spot first. Nearly ahead, straight on
             # passes close enough - at the slowest speed no curve reaches anything off-centre, and turning to
             # it exactly overshot back and forth for ever (Plan Z5)

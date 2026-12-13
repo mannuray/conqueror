@@ -8,8 +8,10 @@
 #include <unity.h>
 
 #include "cases.h"
+#include "core/wire_list.h"
 #include "logo/checker.h"
 #include "logo/compiler.h"
+#include "logo/end_words.h"
 #include "logo/lexer.h"
 #include "logo/parser.h"
 #include "logo/run_controller.h"
@@ -97,19 +99,37 @@ RunOut goStarted(World& w, RunController& rc) {
   return rc.onPrimitiveEnd(e);
 }
 
-// The laptop answers a question, or does not (null / used up: the runner's 300 ms go by).
-void answerAsk(World& w, RunController& rc) {
-  char tok[16];
-  if (!w.answers.next(tok, sizeof tok) || tok[0] == 'N') return;
-  rc.onAskAnswer(atoi(tok), w.now);
+// The laptop answers a question, or does not (null / used up: the runner's 300 ms - 1 s for a map question - go
+// by). A list comes as the engine sends it ("[[120,40],[-30,200]]", Tank Logo LLD §29.4).
+RunOut answerAsk(World& w, RunController& rc) {
+  char tok[256];
+  if (!w.answers.next(tok, sizeof tok) || tok[0] == 'N') return RunOut();
+  if (tok[0] != '[') return rc.onAskAnswer(atoi(tok), w.now);
+  char json[300];
+  snprintf(json, sizeof json, "{\"t\":\"skill_answer\",\"value\":%s}", tok);
+  static cq::core::WireList wl;
+  TEST_ASSERT_TRUE_MESSAGE(cq::core::parseWireList(json, strlen(json), wl), tok);
+  return rc.answerList(wl, w.now);
 }
 
 // A skill is running: its end comes at once (the case's next one); "stop" is the STOP key.
 RunOut endSkill(World& w, RunController& rc) {
-  static const char* const kNames[] = {"done", "not_found", "lost", "outside_area", "no_way", "blocked", "unknown_thing", "stale", "learning"};
+  static const char* const kNames[] = {"done",  "not_found", "lost",   "outside_area", "no_way",   "blocked", "unknown_thing",
+                                       "stale", "learning",  "refused", "caught",      "no_frame", "no_place"};
+  static_assert(sizeof kNames / sizeof kNames[0] == static_cast<size_t>(SkillEnd::kNoPlace) + 1, "one name per SkillEnd");
   char tok[24];
   if (!w.ends.next(tok, sizeof tok)) return RunOut();
   if (strcmp(tok, "stop") == 0) return rc.onMotionEvent(MotionEvent::kStop);
+  MoveEnd m;  // skill_done {ended} / {value} (Tank Logo LLD §29.3)
+  if (strncmp(tok, "ended:", 6) == 0) {
+    TEST_ASSERT_TRUE_MESSAGE(endWordFrom(tok + 6, m.ended), tok);
+    return rc.onSkillEnd(SkillEnd::kDone, w.now, m);
+  }
+  if (strncmp(tok, "value:", 6) == 0) {
+    m.has_value = true;
+    m.value = tok[6] == '1';
+    return rc.onSkillEnd(SkillEnd::kDone, w.now, m);
+  }
   for (uint8_t i = 0; i < sizeof kNames / sizeof kNames[0]; ++i) {
     if (strcmp(tok, kNames[i]) == 0) return rc.onSkillEnd(static_cast<SkillEnd>(i), w.now);
   }
@@ -129,7 +149,10 @@ RunOut runToEnd(World& w, RunController& rc) {
     } else if (out.act && out.action.kind == ActKind::kHold) {
       w.going = false;
     }
-    if (out.act && out.action.kind == ActKind::kAsk) answerAsk(w, rc);
+    if (out.act && out.action.kind == ActKind::kAsk) {
+      const RunOut a = answerAsk(w, rc);
+      if (a.ended) out = a;
+    }
     if (rc.state() == RunState::kSkill) {
       w.going = false;
       const RunOut e = endSkill(w, rc);
@@ -154,13 +177,17 @@ void runCase(const RunCase& c) {
   Caps caps;
   caps.ai = true;  // the AI words are allowed (the checker's own cases are the conformance tests)
   const CheckResult r = Checker(p, c.src, g_t, g_d).check(prog, caps);
-  const bool built = r.ok && Compiler(p, c.src, g_t, g_d).compile(prog, r.handles_obstacles, g_prog);
+  const bool built = r.ok && Compiler(p, c.src, g_t, g_d).compile(prog, r.handles_obstacles, g_prog, r.game);
   char why[256];
   snprintf(why, sizeof why, "%s: refused before running: %s", c.name, g_d.first() ? g_d.first()->msg : "");
   TEST_ASSERT_TRUE_MESSAGE(built, why);
   World w(c);
   w.tel.distance_mm = static_cast<uint16_t>(c.distance_cm * 10);
+  w.tel.caught = c.caught;
+  static Cell cells[4000];
+  static ListPool lists(cells, 4000);
   RunController rc(g_vm, g_launched);
+  rc.setPool(&lists);
   rc.start(g_prog, RunConfig(), w.tel, w.now);
   const RunOut end = runToEnd(w, rc);
   TEST_ASSERT_TRUE_MESSAGE(end.ended, c.name);

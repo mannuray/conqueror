@@ -48,6 +48,8 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
   if (!m_rc.start(m_prog, cfg, telem(), now)) return m_out.nack(fd, id, core::BridgeReason::kCheckAgain);
   m_running = true;
   m_skill_id = -1;
+  ++m_run;  // the engine's next pose is this run's origin (Tank Logo LLD §29.5) - sent while a server is connected
+  if (m_hub != nullptr) toEngine(core::jsonSkillRun(m_out.buf(), m_out.cap(), m_run));
   m_fd = fd;
   m_wait_ack = m_has_pending = false;
   m_hold_until = m_last_pose = now;
@@ -55,6 +57,29 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
   m_out.ack(fd, id);
   m_out.all(core::jsonLogoStarted(m_out.buf(), m_out.cap(), m_tel.nextEventSeq(), m_tel.tankMs(), m_name,
                                   m_out.clients().name(fd)));
+  const uint16_t refused = m_h.game_start != nullptr ? m_h.game_start(m_prog.game, now) : 0;  // R34: the lock, the cap
+  if (refused != 0) endWith(refused, now);
+}
+
+// Caught (bridge LLD R34): a running skill word ends "caught" - the lease, then the runner (G3 final review C1:
+// endLease alone left the runner waiting for a skill end that its cleared lease id dropped). Not an error.
+void LogoController::onCaught(uint32_t now) {
+  if (!m_running) return;
+  const bool skill = m_skill_id >= 0;
+  endLease(true, core::LeaseEnd::kCaught, core::EndReason::kDone, now);
+  if (skill && m_running) handle(m_rc.onSkillEnd(logo::SkillEnd::kCaught, now), now);
+}
+
+// Kept away (design-notes §240): the keep-out ended a skill's move after a long hold - the word ends normally, as a
+// move's would (left alone, the lease ran out: a false 7052).
+void LogoController::onKeptAway(uint32_t now) {
+  if (!m_running || m_skill_id < 0) return;
+  endLease(true, core::LeaseEnd::kEnded, core::EndReason::kDone, now);
+  if (m_running) handle(m_rc.onSkillEnd(logo::SkillEnd::kDone, now), now);
+}
+
+void LogoController::endWith(uint16_t code, uint32_t now) {
+  if (m_running) handle(m_rc.abort(code), now);
 }
 
 void LogoController::onStep(int fd, int32_t id) {
@@ -82,8 +107,14 @@ void LogoController::tick(uint32_t now) {
   keepGoing(now);
   if (!pendingSent() || m_wait_ack) return;  // the program goes on at the Uno's ACK (§102)
   if (m_tone_i < m_tone_n && static_cast<int32_t>(now - m_tone_next) >= 0) return toneChunk(now);
-  if (static_cast<int32_t>(now - m_hold_until) < 0) return;  // SAY's pause
+  if (holding(now)) return;
   handle(m_rc.tick(telem(), now), now);
+}
+
+// The program waits: SAY's pause, or (R34) game mode arming - nothing moves before the envelope is on the Uno.
+bool LogoController::holding(uint32_t now) const {
+  if (static_cast<int32_t>(now - m_hold_until) < 0) return true;
+  return m_h.game_ready != nullptr && !m_h.game_ready();
 }
 
 // LLD §22: a GO drives on only while the program keeps it alive (the bridge stops it after 300 ms without). In
@@ -154,6 +185,11 @@ void LogoController::finish(const logo::RunOut& o, uint32_t now) {
   m_out.all(core::jsonLogoEnded(m_out.buf(), m_out.cap(), m_tel.nextEventSeq(), m_tel.tankMs(), o.code, o.end_line,
                                 o.msg));
   m_log.add(core::LogKind::kLogo, o.code, o.end_line, m_name, m_tel.tankMs(), now);
+  if (m_lists != nullptr && m_lists->collections() > 0) {  // Plan N10: how the list pool did (the tank check)
+    m_log.add(core::LogKind::kLists, static_cast<int32_t>(m_lists->longestUs()),
+              static_cast<int32_t>(m_lists->collections()), "lists", m_tel.tankMs(), now);
+  }
+  if (m_h.game_end != nullptr) m_h.game_end(now);
   m_fd = -1;
   m_wait_ack = m_has_pending = false;
   m_tone_n = m_tone_i = 0;
@@ -177,6 +213,7 @@ logo::RunTelem LogoController::telem() const {
   t.tilted = flag(s.fast.flags, proto::FastFlagBit::kTilted) || flag(s.fast.flags, proto::FastFlagBit::kLifted);
   t.battery_pct = s.slow_valid ? batteryPct(s.slow.batt_mv) : 100;
   t.pose = m_odo.pose();
+  t.caught = m_h.game_caught != nullptr && m_h.game_caught();
   return t;
 }
 

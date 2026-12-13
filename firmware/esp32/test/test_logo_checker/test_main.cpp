@@ -122,6 +122,11 @@ void test_computed_thing_not_checked() {
   TEST_ASSERT_TRUE(C("TO FETCH :what FIND :what END FETCH \"dragon", c).ok);  // a procedure's input: the engine checks
 }
 
+void test_list_words_check_clean_by_default() {  // Plan N10: v1.1 is the default - no 7030
+  TEST_ASSERT_TRUE(C("SAY FIRST [1 2]").ok);
+  TEST_ASSERT_TRUE(C("SAY MAP [? * 2] [1 2]").ok);
+}
+
 void test_check_scope() {
   C("TO SQUARE :size REPEAT 4 [ FD :sise RT 90 ] END");
   TEST_ASSERT_EQUAL(7009, first());
@@ -134,7 +139,9 @@ void test_check_scope() {
 void test_check_needs_before_level() {
   C("IF SEE? \"ball [ BEEP ]");
   TEST_ASSERT_EQUAL(7020, first());
-  C("FD FIRST [ 10 20 ]");
+  Caps v1;
+  v1.version = 1;  // the v1 rule is kept for a v1 checker (Plan N10 made v1.1 the default)
+  C("FD FIRST [ 10 20 ]", v1);
   TEST_ASSERT_EQUAL(7030, first());
   Caps no_enc;
   no_enc.encoders = false;
@@ -215,8 +222,51 @@ void test_check_play_notes() {
   TEST_ASSERT_NOT_NULL(strstr(g_d.first()->msg, "1 to 64 notes"));
 }
 
+// Plan G1 (Tank Logo LLD §27.2): a game word anywhere - the main part, a TO body never called, a LAUNCH part - makes the
+// whole program a game run, before its first motion. CAUGHT? is level 2 (the tank checks as v1).
+// Plan G3 (Tank Logo LLD §27.2): FACE / ESCAPE / FOLLOW anywhere, SEE? / HOWFAR of a person - a game run; a person
+// word is never a thing elsewhere (7053), and a game word's person must be one (7062).
+Caps aiCaps() {
+  Caps c;
+  c.ai = true;
+  return c;
+}
+
+void test_check_game_flag_from_the_game_words() {
+  Caps c = aiCaps();
+  TEST_ASSERT_TRUE(C("FACE \"baby", c).game);
+  TEST_ASSERT_TRUE(C("TO NEVER ESCAPE \"kid 40 END FD 10", c).game);
+  TEST_ASSERT_TRUE(C("LAUNCH [ FOLLOW \"person 5 ] FD 10", c).game);
+  TEST_ASSERT_TRUE(C("IF SEE? \"Baby [ BEEP ]", c).game);
+  TEST_ASSERT_TRUE(C("SAY HOWFAR \"baby", c).game);
+  TEST_ASSERT_FALSE(C("TO LOOKAT :who IF SEE? :who [ BEEP ] END LOOKAT \"baby", c).game);  // computed: run time
+}
+
+void test_check_a_person_is_never_a_thing_and_a_thing_never_a_person() {
+  Caps c = aiCaps();
+  c.things = nullptr;  // no list from the helper yet: still refused, never looked up
+  C("FIND \"baby", c);
+  TEST_ASSERT_EQUAL(7053, first());
+  C("FACE \"toy", c);
+  TEST_ASSERT_EQUAL(7062, first());
+  TEST_ASSERT_TRUE(C("TO LOOKAT :x FACE :x END LOOKAT \"baby", c).ok);  // computed: checked when run
+  ThingNames t;
+  C("FIND \"baby", withThings(t));  // with the helper's list too: a person is never a thing
+  TEST_ASSERT_EQUAL(7053, first());
+}
+
+void test_check_game_flag_from_caught_anywhere() {
+  Caps c;
+  TEST_ASSERT_TRUE(C("FD 10 IF CAUGHT? [ BEEP ]", c).game);
+  TEST_ASSERT_TRUE(C("TO NEVER IF CAUGHT? [ BEEP ] END FD 10", c).game);
+  TEST_ASSERT_TRUE(C("LAUNCH [ FOREVER [ IF CAUGHT? [ BEEP ] WAIT 1 ] ] FD 10", c).game);
+  TEST_ASSERT_FALSE(C("FD 10 IF BLOCKED? [ BEEP ]", c).game);
+  TEST_ASSERT_FALSE(C("FD 10", c).game);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_list_words_check_clean_by_default);
   RUN_TEST(test_check_scope);
   RUN_TEST(test_check_needs_before_level);
   RUN_TEST(test_check_ranges_and_arc);
@@ -233,5 +283,8 @@ int main(int, char**) {
   RUN_TEST(test_learning_gives_7056_for_ai_words);
   RUN_TEST(test_no_ai_beats_learning);
   RUN_TEST(test_computed_thing_not_checked);
+  RUN_TEST(test_check_game_flag_from_caught_anywhere);
+  RUN_TEST(test_check_game_flag_from_the_game_words);
+  RUN_TEST(test_check_a_person_is_never_a_thing_and_a_thing_never_a_person);
   return UNITY_END();
 }

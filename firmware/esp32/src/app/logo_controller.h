@@ -2,7 +2,8 @@
 // the RunController's slices each tick, its actions carried out (moves through MotionController, light / sound /
 // tune / camera through UnoChannel, waiting for the Uno's ACK; SAY to the pages), the driven pose, and every ending
 // - which stops the tank and gives the drive back. Plan Z2a (bridge LLD R26.4, Tank Logo LLD §24.2): the AI words -
-// questions and skills through the SkillHub, places relative to the tank, and every end of the drive lease.
+// questions and skills through the SkillHub, and every end of the drive lease. Plan N11 (Tank Logo LLD §29.5): each
+// run tells the engine it starts (skill_run), AREA / LOOKFOR go to it at once, spots are in the run's frame.
 // Link task only. Hooks are captureless functions (no virtual).
 #pragma once
 
@@ -18,6 +19,7 @@
 #include "core/link_owner.h"
 #include "core/motion_link.h"
 #include "core/skill_hub.h"
+#include "core/wire_list.h"
 #include "core/ws_json_skill.h"
 #include "logo/odometry.h"
 #include "logo/program.h"
@@ -49,6 +51,16 @@ class LogoController {
     // Every end of the lease: the skill's drive ends (a STOP while the program owns the body; kDone when the
     // server finished it) and the holder loses the camera (LinkOwner::clearLeaseHolder).
     void (*end_skill)(core::EndReason why, uint32_t now) = nullptr;
+    // Plan G1 (bridge LLD R34): game mode. game_start: the run's checker flag; 0 to go, else the code it ends with
+    // (7060 / 7061). game_ready: false while arming (the program waits). game_caught: CAUGHT?. game_end: the run
+    // ended. game_backing: a backward move's length, before it starts (back_ok).
+    uint16_t (*game_start)(bool game, uint32_t now) = nullptr;
+    bool (*game_ready)() = nullptr;
+    bool (*game_caught)() = nullptr;
+    void (*game_end)(uint32_t now) = nullptr;
+    void (*game_backing)(int16_t cm) = nullptr;
+    void (*game_escaping)(bool on) = nullptr;  // R34.16: an ESCAPE lease starts (true) / ends (false)
+    uint8_t (*game_cap)() = nullptr;  // review I7: a game's moves at most this % (0: no game)
   };
   static constexpr uint32_t kSayPauseMs = 200;  // design-notes §102
   static constexpr uint32_t kPoseMs = 100;      // logo_pose at 10 Hz
@@ -68,17 +80,28 @@ class LogoController {
   void onUnoDone(uint8_t status, uint32_t now);      // the answer to the program's request (UnoChannel)
   // Plan Z2a: the link task's SkillHub (its questions, the lease, its deadman - tick() runs hub->tick each loop).
   void setSkillHub(core::SkillHub* hub) { m_hub = hub; }
+  // The list pool programs build their lists in (Tank Logo LLD §28.3; Plan N10: PSRAM on the tank, null: 7035).
+  void setListPool(logo::ListPool* pool) {
+    m_lists = pool;
+    m_rc.setPool(pool);
+  }
   // The server's skill_answer / skill_done / skill_failed: anything the hub says is not the current question or
   // lease (an old id, another fd, too late) is dropped - it never answers or ends the next word.
   void onSkillAnswer(int fd, int32_t id, int32_t value, uint32_t now);
-  void onSkillEnd(int fd, int32_t id, logo::SkillEnd e, uint32_t now);
+  void onSkillList(int fd, int32_t id, const core::WireList& wl, uint32_t now);  // a list answer (Tank Logo LLD §29.4)
+  void onSkillEnd(int fd, int32_t id, logo::SkillEnd e, uint32_t now, const logo::MoveEnd& m = logo::MoveEnd());
+  uint16_t runNumber() const { return m_run; }  // this run's number (skill_run; 0 before the first)
   // A WebSocket closed (before DriveController's close): the skill server's close ends a running skill 7052.
   void onClientClose(int fd, uint32_t now);
   int fd() const { return m_running ? m_fd : -1; }
   bool running() const { return m_running; }
+  void endWith(uint16_t code, uint32_t now);  // game mode ends the running program (held 7066, arming 7060)
+  void onCaught(uint32_t now);  // R34: a running skill ends "caught" - not an error, the program goes on
+  void onKeptAway(uint32_t now);  // R34: a running skill ends normally when the keep-out ends its move (§240)
 
  private:
   void keepGoing(uint32_t now);
+  bool holding(uint32_t now) const;
   void pauseGo(uint32_t now);
   void speedWhileGoing(const logo::Action& a, uint32_t now);
   // logo_controller.cpp
@@ -90,6 +113,7 @@ class LogoController {
   // logo_skills.cpp (Plan Z2a)
   void carryAi(const logo::Action& a, uint32_t now);
   void ask(const logo::Action& a, uint32_t now);
+  void toEngine(size_t len);  // a setting / skill_run to the server, when there is one
   void startSkill(const logo::Action& a, uint32_t now);
   void refused(core::BridgeReason why, uint32_t now);
   void endLease(bool tell, core::LeaseEnd why, core::EndReason motion, uint32_t now);
@@ -110,6 +134,7 @@ class LogoController {
   TelemetryPublisher& m_tel;
   logo::Program& m_prog;
   logo::RunController m_rc;
+  logo::ListPool* m_lists = nullptr;
   logo::Odometry m_odo;
   Hooks m_h;
   bool m_running = false;
@@ -127,6 +152,7 @@ class LogoController {
   bool m_hold_end = false;   // ... and its HOLD's own end, which is not the program's
   uint8_t m_go_speed = 40;
   core::SkillHub* m_hub = nullptr;
+  uint16_t m_run = 0;  // counts up at every run (skill_run, the engine's run frame)
   int32_t m_skill_id = -1;  // the live lease (-1: none); cleared before anything that can call back in
 };
 

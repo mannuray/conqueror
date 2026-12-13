@@ -166,6 +166,52 @@ void test_a_failed_compile_is_not_planned() {
   TEST_ASSERT_EQUAL(0, g_path.n);
 }
 
+
+// Plan N11 (Tank Logo LLD §29.6): GOTO to a literal spot draws a dashed line to it; a place name, APPROACH, SPIN,
+// CHECK and LOOKSTILL end at an unknown place; questions give [] / FALSE; ENDED gives done.
+void test_sim_goto_literal_draws_dashed_line() {
+  plan("FD 10  GOTO [20 30]  GOTO.NEAR [40 30] 50  GOTO.FOR [40 60] 5");
+  TEST_ASSERT_EQUAL(5, g_path.n);
+  TEST_ASSERT_FALSE(g_path.pts[1].uncertain);
+  near(200, 300, g_path.pts[2]);
+  TEST_ASSERT_TRUE(g_path.pts[2].uncertain);
+  near(400, 300, g_path.pts[3]);
+  near(400, 600, g_path.pts[4]);
+  TEST_ASSERT_TRUE(g_r.sim_ms >= 5000);  // GOTO.FOR may take its seconds
+  plan("GOTO \"door  FD 10");
+  TEST_ASSERT_EQUAL(2, g_path.n);
+  TEST_ASSERT_TRUE(last().uncertain);
+  TEST_ASSERT_EQUAL(0, g_r.code);
+}
+
+void test_sim_check_ends_unknown() {
+  plan("FD 10  IF CHECK \"ball [10 10] [ FD 5 ]  FD 5");
+  TEST_ASSERT_EQUAL(3, g_path.n);  // FALSE: no FD 5 inside
+  TEST_ASSERT_FALSE(g_path.pts[1].uncertain);
+  TEST_ASSERT_TRUE(last().uncertain);
+  plan("APPROACH \"ball 30  FD 5");
+  TEST_ASSERT_TRUE(last().uncertain);
+  plan("SPIN 90  FD 5");
+  TEST_ASSERT_TRUE(last().uncertain);
+  plan("IF LOOKSTILL 30 1 [ FD 5 ]  FD 7");
+  TEST_ASSERT_EQUAL(2, g_path.n);
+  TEST_ASSERT_TRUE(last().uncertain);
+  TEST_ASSERT_TRUE(g_r.sim_ms >= 1000);
+}
+
+void test_sim_questions_give_empty() {
+  plan("IF EMPTY? MAYBES \"ball [ FD 10 ]  IF FREE? [0 10] [ FD 50 ]  IF EMPTY? POS [ FD 20 ]  RULEOUT [1 2]  LOOKFOR \"ball");
+  TEST_ASSERT_EQUAL(3, g_path.n);  // FD 10, FD 20
+  TEST_ASSERT_EQUAL_INT32(300, last().y_mm);
+  TEST_ASSERT_EQUAL(0, g_r.code);
+}
+
+void test_sim_ended_gives_done() {
+  plan("GOTO [0 10]  IF ENDED = \"done [ FD 10 ]  IF ENDED = \"seen [ FD 50 ]");
+  TEST_ASSERT_EQUAL(3, g_path.n);
+  TEST_ASSERT_EQUAL_INT32(200, last().y_mm);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_square_corners_within_1_mm);
@@ -180,5 +226,9 @@ int main(int, char**) {
   RUN_TEST(test_simulated_time);
   RUN_TEST(test_run_time_error_ends_the_path);
   RUN_TEST(test_a_failed_compile_is_not_planned);
+  RUN_TEST(test_sim_goto_literal_draws_dashed_line);
+  RUN_TEST(test_sim_check_ends_unknown);
+  RUN_TEST(test_sim_questions_give_empty);
+  RUN_TEST(test_sim_ended_gives_done);
   return UNITY_END();
 }

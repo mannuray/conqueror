@@ -1,5 +1,7 @@
 #include "logo/program.h"
 
+#include "logo/list_pool.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -10,9 +12,15 @@ namespace {
 constexpr const char* kEffectWords[] = {"FORWARD", "BACK",  "RIGHT", "LEFT", "SPEED", "WAIT",       "LED",       "BEEP",
                                         "SOUND",   "LOOK",  "HOME",  "ARC",  "PIVOT", "PLAY",       "SAY",
                                         "WAIT UNTIL", "WAIT UNTIL", "GO", "HOLD", "SEE?", "FIND", "AREA",
-                                        "LAUNCH"};
-constexpr const char* kAskWords[] = {"SEE?", "HOWFAR"};
-constexpr const char* kSkillWords[] = {"FIND", "WANDER", "EXPLORE", "SETXY"};
+                                        "LAUNCH", "LOOKFOR"};
+static_assert(sizeof kEffectWords / sizeof kEffectWords[0] == static_cast<size_t>(EffectKind::kCount), "one per kind");
+constexpr const char* kAskWords[] = {"SEE?",    "HOWFAR",   "POS",      "WHERE",  "INAREA?", "REMEMBER", "MAYBES",
+                                     "GLIMPSES", "UNSEEN",  "EDGES",    "FREE?",  "WANDERSPOT", "RULEOUT", "MISSED"};
+static_assert(sizeof kAskWords / sizeof kAskWords[0] == static_cast<size_t>(AskQ::kMissed) + 1, "one per AskQ");
+constexpr const char* kSkillWords[] = {"FIND",     "WANDER", "EXPLORE",   "SETXY", "GOTO",  "GOTO.NEAR", "GOTO.FOR",
+                                       "APPROACH", "SPIN",   "LOOKSTILL", "CHECK", "FACE",  "ESCAPE",    "FOLLOW"};
+static_assert(sizeof kSkillWords / sizeof kSkillWords[0] == static_cast<size_t>(SkillKind::kFollow) + 1,
+              "one word per SkillKind");
 static_assert(sizeof kEffectWords / sizeof kEffectWords[0] == static_cast<size_t>(EffectKind::kCount), "one per kind");
 
 constexpr uint8_t kMaxDepth = 64;
@@ -44,7 +52,7 @@ void putItem(const Program& p, Value v, Text& t) {
     case VTag::kNum: formatMilli(v.n, buf, sizeof buf); t.put(buf); return;
     case VTag::kBool: t.put(v.n != 0 ? "TRUE" : "FALSE"); return;
     case VTag::kWord: {
-      const char* s = p.wordText(static_cast<uint16_t>(v.n), len);
+      const char* s = p.wordText(v.n, len);
       t.put(s, len);
       return;
     }
@@ -54,8 +62,8 @@ void putItem(const Program& p, Value v, Text& t) {
 
 bool sameWord(const Program& p, int32_t a, int32_t b) {
   uint16_t la = 0, lb = 0;
-  const char* sa = p.wordText(static_cast<uint16_t>(a), la);
-  const char* sb = p.wordText(static_cast<uint16_t>(b), lb);
+  const char* sa = p.wordText(a, la);
+  const char* sb = p.wordText(b, lb);
   if (la != lb) return false;
   for (uint16_t i = 0; i < la; ++i) {
     if (upper(sa[i]) != upper(sb[i])) return false;
@@ -81,6 +89,7 @@ void Program::clear() {
   n_code = n_consts = n_items = n_text = 0;
   n_procs = 0;
   handles_obstacles = false;
+  game = false;
   ok = false;
 }
 
@@ -100,7 +109,13 @@ int16_t Program::addList(const Value* v, uint16_t n) {
   return static_cast<int16_t>(n_consts++);
 }
 
-const char* Program::wordText(uint16_t c, uint16_t& len) const {
+const char* Program::wordText(int32_t c, uint16_t& len) const {
+  if (c >= kEndWordBase) {
+    const uint32_t i = static_cast<uint32_t>(c - kEndWordBase);
+    const char* w = i < gen::kEndWordCount ? gen::kEndWords[i] : "";
+    len = static_cast<uint16_t>(strlen(w));
+    return w;
+  }
   len = consts[c].len;
   return text + consts[c].start;
 }
@@ -121,29 +136,23 @@ void formatMilli(int32_t milli, char* out, size_t cap) {
 void valueText(const Program& p, Value v, bool brackets, char* out, size_t cap) {
   Text t(out, cap);
   if (v.tag != VTag::kList) return putItem(p, v, t);
-  struct Pos {
-    uint16_t list;
-    uint16_t i;
-  };
-  Pos st[kMaxDepth];
+  ListCursor st[kMaxDepth];
   uint8_t ns = 0;
-  st[ns++] = {static_cast<uint16_t>(v.n), 0};
+  st[ns++] = ListCursor::at(v);
   if (brackets) t.put("[");
   while (ns > 0) {
-    Pos& top = st[ns - 1];
-    const Const& c = p.consts[top.list];
-    if (top.i >= c.len) {
+    Value item;
+    if (!st[ns - 1].step(p, p.pool, item)) {
       if (ns > 1 || brackets) t.put("]");
       --ns;
       continue;
     }
-    const Value item = p.items[c.start + top.i++];
     t.space();
     if (item.tag != VTag::kList) {
       putItem(p, item, t);
     } else if (ns < kMaxDepth) {
       t.put("[");
-      st[ns++] = {static_cast<uint16_t>(item.n), 0};
+      st[ns++] = ListCursor::at(item);
     } else {
       t.put("[...]");
     }

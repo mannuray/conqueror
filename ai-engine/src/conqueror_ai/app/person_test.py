@@ -8,8 +8,12 @@ into a distance from the front edge and a direction, and grades every mark again
 
     uv run cq-person-test record recordings/p0-20261109 [--host 192.168.31.167]
     uv run cq-person-test score recordings/p0-20261109 [--world-model M --world-vocabulary V] [--no-depth]
+    uv run cq-person-test walk recordings/walk-20261110   # the simple test: one crawl (design-notes §234)
+    uv run cq-person-test walk-score recordings/walk-20261110
 
-The pictures stay on this machine (recordings/ is git-ignored); the report is numbers only.
+The pictures stay on this machine (recordings/ is git-ignored); the report is numbers only. When the
+engine's detector (YOLO-World) passes every mark, recorded whole, `score` writes config/person-seeing.yaml
+and the games unlock (AI engine LLD §28.6); anything less removes it.
 """
 
 from __future__ import annotations
@@ -17,10 +21,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import datetime
 import json
 import threading
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +48,7 @@ from conqueror_ai.app.objects import (
     load_depth,
 )
 from conqueror_ai.app.record import NoView, record
+from conqueror_ai.app.seeing_pass import PASS_FILE, write_pass
 from conqueror_ai.domain.camera import Calibration, CameraModel, from_servo
 from conqueror_ai.domain.depth import Seeing
 from conqueror_ai.domain.objects import MAYBE_SCORE
@@ -65,6 +71,18 @@ SETTLE_S = 0.5  # pictures this soon after the start or a camera move are not sc
 MOVED_DEG = 0.5  # a servo change beyond this is a camera move (smaller: jitter)
 COCO_CONF = 0.25  # YOLO26n's person boxes from this score (the plan)
 PERSON = "person"
+
+
+@dataclass(frozen=True)
+class Unlock:
+    """The seeing test's pass (AI engine LLD §28.6): written when `detector` (the engine's) passes every
+    `required` mark, recorded whole; removed on anything less, so a worse result locks the games again."""
+
+    detector: str  # its name among the scored detectors
+    path: Path
+    model: str  # the model file's name the engine checks (SeeingPass)
+    calibration: str  # the camera calibration's date
+    required: tuple[str, ...]  # the mark ids a pass needs
 
 
 def all_marks() -> list[Mark]:
@@ -109,7 +127,7 @@ async def _ask(ask: Callable[[str], str], prompt: str) -> str:
     return await fut
 
 
-async def _cam_tilt(host: str, ws_port: int, tilt_deg: float) -> None:
+async def cam_tilt(host: str, ws_port: int, tilt_deg: float) -> None:
     """The camera to (0, tilt) - only the camera moves."""
     link = BridgeLink(host, ws_port, client="p0-camera")
     stop = asyncio.Event()
@@ -146,7 +164,7 @@ async def record_marks(
     for m in marks:
         if m.tilt_deg != tilt:
             await _ask(ask, f"The camera goes to {m.tilt_deg:.0f} degrees (only the camera moves) - Enter: ")
-            await _cam_tilt(host, ws_port, m.tilt_deg)
+            await cam_tilt(host, ws_port, m.tilt_deg)
             tilt = m.tilt_deg
         if (await _ask(ask, _say(m))).strip().lower() == "s":
             continue
@@ -208,7 +226,7 @@ def kept_frames(
             continue
         cam = CameraModel(cal).for_frame(still0, *from_servo(*servo))
         if seeing is not None and depth is not None:
-            rgb = _picture(f, cal)
+            rgb = picture_of(f, cal)
             if rgb is not None:
                 fix_deg = seeing.angle_only(cam, depth(rgb), f.cap_us).fix.tilt_fix_deg
         if e.recv_s >= t0 + SETTLE_S:
@@ -216,7 +234,7 @@ def kept_frames(
     return out
 
 
-def _picture(f: Frame, cal: Calibration) -> NDArray[np.uint8] | None:
+def picture_of(f: Frame, cal: Calibration) -> NDArray[np.uint8] | None:
     rgb = decode(f)
     if rgb is not None and (rgb.shape[1], rgb.shape[0]) != cal.size:
         raise ValueError(
@@ -253,7 +271,7 @@ def _score_one(
     chosen = [kept[i] for i in spread(len(kept), STILL_PICTURES)] if mark.still else kept
     picks: dict[str, list[PersonRange | None]] = {name: [] for name in detectors}
     for f, cam in chosen:
-        rgb = _picture(f, cal)
+        rgb = picture_of(f, cal)
         if rgb is None:
             continue
         for name, det in detectors.items():
@@ -268,9 +286,10 @@ def score_folder(
     detectors: dict[str, DetectFn],
     depth: DepthFn | None,
     make_seeing: Callable[[], Seeing] | None = None,
+    unlock: Unlock | None = None,
 ) -> str:
     """Every recorded mark, per detector, each mark with its own tilt fix (a fresh Seeing: P0 review I1); the
-    report also written to folder/report.txt."""
+    report also written to folder/report.txt. unlock: write or remove the seeing pass (§28.6)."""
     per: dict[str, list[MarkScore]] = {name: [] for name in detectors}
     for mdir in sorted(p.parent for p in folder.glob("*/mark.json")):
         mark, complete = _mark_of(mdir / "mark.json")
@@ -280,8 +299,26 @@ def score_folder(
         for name, pics in _score_one(mdir, mark, cal, detectors, seeing, depth).items():
             per[name].append(score_mark(shown, pics, sonar))
     text = "\n\n".join(verdict(name, per[name]) for name in detectors)
+    if unlock is not None:
+        text += "\n\n" + _unlock(unlock, per.get(unlock.detector, []))
     (folder / "report.txt").write_text(text + "\n")
     return text
+
+
+def _unlock(u: Unlock, scores: list[MarkScore]) -> str:
+    """Every required mark recorded whole (a cut-short one is named differently) and passed: the pass file;
+    else none (an old one removed)."""
+    passed = {s.mark.mid for s in scores if s.passed}
+    if scores and all(s.passed for s in scores) and set(u.required) <= passed:
+        today = datetime.date.today().isoformat()
+        write_pass(u.path, u.model, u.calibration, today, {"marks_passed": len(passed), "marks": len(scores)})
+        return f"games unlocked: {u.detector} passed every mark ({u.path.name} written)"
+    u.path.unlink(missing_ok=True)
+    return f"games locked: {u.detector} did not pass every mark ({u.path.name} removed)"
+
+
+def world_label(world_vocab: Path) -> str:
+    return f"yolo-world ({world_vocab.name})"
 
 
 def _detectors(world_model: Path, world_vocab: Path) -> dict[str, DetectFn]:
@@ -291,12 +328,12 @@ def _detectors(world_model: Path, world_vocab: Path) -> dict[str, DetectFn]:
 
     coco = YoloCoreml(MODELS / "yolo26n-640.mlpackage", COCO_CONF)
     world = YoloWorld(world_model, load_vocabulary(world_vocab), MAYBE_SCORE)  # the engine's maybe score
-    return {"yolo26n person": coco.detect, f"yolo-world ({world_vocab.name})": world.detect}
+    return {"yolo26n person": coco.detect, world_label(world_vocab): world.detect}
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["record", "score"])
+    ap.add_argument("what", choices=["record", "score", "walk", "walk-score"])
     ap.add_argument("folder", type=Path)
     ap.add_argument("--host", default=DEFAULT_HOST)
     ap.add_argument("--world-model", type=Path, default=MODEL)
@@ -307,11 +344,24 @@ def main() -> None:
         done = asyncio.run(record_marks(a.host, 80, 81, a.folder, all_marks(), input))
         print(f"recorded {len(done)} marks into {a.folder}")
         return
+    if a.what == "walk":  # the simple test (design-notes §234)
+        from conqueror_ai.app.person_walk import speak, walk_record
+
+        asyncio.run(walk_record(a.host, 80, 81, a.folder, speak))
+        print(f"recorded the crawl into {a.folder} - now: cq-person-test walk-score {a.folder}")
+        return
     from conqueror_ai.adapters.map_config import load_map_config
 
     cal = calibration_store.load(CALIBRATION, VGA)
     depth = None if a.no_depth else load_depth(DEPTH_MODEL)
     cfg = load_map_config(MAP_CONFIG)
-    print(
-        score_folder(a.folder, cal, _detectors(a.world_model, a.world_vocabulary), depth, lambda: Seeing(cfg))
-    )
+    marks = tuple(m.mid for m in all_marks())
+    name = world_label(a.world_vocabulary)
+    unlock = Unlock(name, PASS_FILE, a.world_model.name, cal.date, marks)
+    dets = _detectors(a.world_model, a.world_vocabulary)
+    if a.what == "walk-score":  # the engine's detector only: it is the one the pass is for
+        from conqueror_ai.app.person_walk import walk_score_folder
+
+        print(walk_score_folder(a.folder, cal, dets[name], Seeing(cfg), depth, unlock, name))
+        return
+    print(score_folder(a.folder, cal, dets, depth, lambda: Seeing(cfg), unlock))

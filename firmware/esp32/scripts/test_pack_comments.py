@@ -68,3 +68,15 @@ class Comments(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WordsMinified(unittest.TestCase):  # Plan N11: the engine words' help kept /logo inside its 32 KB (owner's budget)
+    def test_the_words_go_into_logo_without_the_files_indents(self) -> None:
+        import json
+
+        page = _PACK["assemble_logo"](PROJECT).decode()
+        start = page.index('{"words":')
+        words, _ = json.JSONDecoder().raw_decode(page.replace("<\\/", "</"), start)
+        on_disk = json.loads((PROJECT / "web" / "generated" / "words.json").read_text(encoding="utf-8"))
+        self.assertEqual(words, on_disk)
+        self.assertNotIn('{"words": [\n', page)

@@ -5,6 +5,7 @@ objects; World adds the goal, the memory of things, the play area and the per-pi
 from __future__ import annotations
 
 import json
+import math
 from collections import deque
 from collections.abc import Callable, Sequence
 
@@ -12,13 +13,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.app.objects import DepthFn, depth_due, see
+from conqueror_ai.app.run_book import Area, RunBook
 from conqueror_ai.domain.camera import Calibration, CameraModel, FloatArray, from_servo
 from conqueror_ai.domain.depth import MapConfig, Seeing, Seen
-from conqueror_ai.domain.drive.goal import Goal, size_positions
+from conqueror_ai.domain.drive.goal import Goal, kind_of, size_positions
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.skill import SkillInput, make_input
 from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.objects import Glimpse, Located, ObjectPipeline
+from conqueror_ai.domain.person import PersonWatch
 from conqueror_ai.domain.room_map import MapSnapshot, RoomMap
 from conqueror_ai.domain.sonar_model import SonarModel
 from conqueror_ai.domain.telemetry import parse_td
@@ -120,7 +123,8 @@ class MapRun:
         self.depth_pictures += 1
         self.angle_trusted = seen.fix.trusted
         if seen.marks is not None:
-            self.room.update_picture(seen.marks, t_us)
+            pose = self.p.pose()
+            self.room.update_picture(seen.marks, t_us, None if pose is None else (pose.x_m, pose.y_m))
             self.marked += 1
 
     def on_picture(self, f: Frame, rgb: NDArray[np.uint8]) -> Seen | None:
@@ -136,9 +140,16 @@ class MapRun:
         return self.room.snapshot(t_us, self.p.pose(), stale, self.angle_trusted)
 
 
+def taken_at(cam: CameraModel) -> tuple[float, float, float]:
+    """The tank's pose when the picture was taken: a sighting's bearing is from it, so its floor spot is
+    placed from it too (G4 final review I2 - the pose now swung it by turn rate x latency)."""
+    return cam.pose.x_m, cam.pose.y_m, cam.pose.th_rad
+
+
 class World:
     """One run's state for a skill: MapRun (pose, map, objects, seeing), the goal, the memory, the play area,
-    the newest echo and the per-picture flags."""
+    the newest echo and the per-picture flags. The goal and the play area are views of the RunBook's
+    `look_for` and `area` (LLD §29.3: one source), so they hold between words too."""
 
     def __init__(
         self,
@@ -159,11 +170,18 @@ class World:
         (Plan Z8 loads them). area_m: the play area round the first pose."""
         self.map_run = MapRun(cal, cfg, depth, p=ObjectPipeline(cal, floor), lim=lim, room=room)
         self.memory = memory if memory is not None else ThingMemory()
-        self.goal = None if kind is None else Goal(kind)
+        self.book = RunBook()  # the run's memory (LLD §29.3); `skill_run` starts a new one
+        # a word's skill writes the book from its own (logged) inputs - one writer, so a replay sees it all;
+        # between words the World writes it (LLD §29.6)
+        self.word_running = False
+        self._goal = None if kind is None else Goal(kind)  # cq-drive's thing, before any LOOKFOR
+        self._goal_word: str | None = None  # the look_for the goal was made for
         self.cfg, self.lim, self.sizes = cfg, lim, sizes
         self.area_m, self.run_id = area_m, run_id
-        self.area: tuple[float, float, float] | None = None
         self.sonar_m: float | None = None
+        # the person boxes come here and only here (LLD §28.1): the tracker, memory and map refuse them
+        self.person = PersonWatch(lim.body_front_m)
+        self._person_us: int | None = None  # the newest used picture's time
         self.last_frame: Frame | None = None
         self._by_size: dict[str, tuple[float, float]] = {}
         self._cam_still = True
@@ -172,6 +190,29 @@ class World:
         # the goal's glimpses since the last input (§25 A2); every sighting of the last 0.5 s (§25.9)
         self._glimpses: list[Glimpse] = []
         self._sightings: deque[tuple[int, list[Located]]] = deque()
+
+    def start_word(self) -> None:
+        """A word's skill starts: it writes the run's memory now (one writer), from no glimpses (review)."""
+        self.word_running = True
+        self._glimpses = []
+
+    @property
+    def goal(self) -> Goal | None:
+        """The thing sought: the RunBook's `look_for` (one Goal while it stays: its fix keeps its state)."""
+        word = self.book.look_for
+        if word != self._goal_word:
+            self._goal_word = word
+            self._goal = None if word is None else Goal(kind_of(word))
+        return self._goal
+
+    @property
+    def area(self) -> Area | None:
+        """The play area every cost map carries: the RunBook's."""
+        return self.book.area
+
+    @area.setter
+    def area(self, a: Area | None) -> None:
+        self.book.area = a
 
     @classmethod
     def around(cls, run: MapRun) -> World:
@@ -191,6 +232,9 @@ class World:
     def on_telem(self, s: TelemSample) -> None:
         self.map_run.on_telem(s)
         self.sonar_m = None if s.dist_mm is None or s.dist_mm <= 0 else s.dist_mm / 1000.0
+        pose = self.map_run.p.pose()
+        if pose is not None:
+            self.book.on_pose(pose)  # a run's first pose is its origin (LLD §29.2)
 
     def on_text(self, text: str) -> None:
         """One recorded message (a replay): the calibration or a telemetry sample."""
@@ -225,14 +269,37 @@ class World:
             self._sightings.append((t, list(self.map_run.p.maybes())))
         while self._sightings and t - self._sightings[0][0] > SIGHTINGS_KEEP_US:
             self._sightings.popleft()
-        if self.goal is not None:
-            self._glimpses += [g for g in self.map_run.p.glimpses() if self.goal.kind(g.cls)]
+        goal = self.goal
+        between = self.book.run is not None and not self.word_running
+        if goal is not None and not between:  # between a run's words they go to the book only (review)
+            self._glimpses += [g for g in self.map_run.p.glimpses() if goal.kind(g.cls)]
+        if between and goal is not None and self.book.look_for is not None:
+            self._into_book(self.book.look_for, goal)
         self.last_frame = f
         self._cam_still = used != "camera moving"
         if isinstance(used, str):
             self._by_size = {}
+            if used == "turning":  # owner, design-notes §229: the gyro places the person; the map skips it
+                rough = self.map_run.p.gate.camera_turning(f.cap_us)
+                if rough is not None:
+                    self.person.update(
+                        [d.box for d in dets if d.cls == "person"], rough, self.sonar_m, t, taken_at(rough)
+                    )
+                    self._person_us = t
+            elif used == "camera moving":  # design-notes §249: FACE's sweep keeps the estimate fresh
+                ends = self.map_run.p.gate.camera_moving(f.cap_us)
+                if ends is not None:
+                    self.person.update(
+                        [d.box for d in dets if d.cls == "person"], ends, self.sonar_m, t, taken_at(ends[1])
+                    )
+                    self._person_us = t
             return used
         self._used = True
+        if between and self._cam_still:  # a still picture: the floor it looked at (LLD §29.6)
+            left = self.map_run.camera_pan_left_deg()
+            self.book.looked.mark(taken_at(used), 0.0 if left is None else -left, self.lim.cam_x_m)
+        self.person.update([d.box for d in dets if d.cls == "person"], used, self.sonar_m, t, taken_at(used))
+        self._person_us = t
         self._by_size = size_positions(dets, self.sizes, used)
         depth = self.map_run.depth
         if inv is None and with_depth and depth is not None and self.map_run.depth_due():
@@ -240,6 +307,17 @@ class World:
         if inv is not None:
             self.apply(self.see(used, inv, f.cap_us), f.cap_us)
         return used
+
+    def _into_book(self, word: str, goal: Goal) -> None:
+        """Between words: this picture's glimpses of the thing sought, and its maybes inside the play area
+        (as a find's own sightings, RoamSkill._sighting)."""
+        p = self.map_run.p
+        self.book.glimpses_of(word).add([g for g in p.glimpses() if goal.kind(g.cls)])
+        if p.fresh():
+            a = self.book.area
+            for spot in maybes_of(p.maybes(), goal.kind):
+                if a is None or math.dist(spot, a[:2]) <= a[2]:
+                    self.book.maybes_of(word).add(spot)
 
     def recent_sightings(self, now_us: int) -> list[Located]:
         """Every class's single sightings captured in the 0.5 s before `now_us` (SEE? / HOWFAR, §25.9)."""
@@ -252,6 +330,11 @@ class World:
     def apply(self, seen: Seen, t_us: int) -> None:
         self.map_run.apply(seen, t_us)
 
+    def pose_at(self) -> tuple[float, float, float] | None:
+        """The tank's pose now (x, y, heading), None before the first."""
+        pose = self.map_run.p.pose()
+        return None if pose is None else (pose.x_m, pose.y_m, pose.th_rad)
+
     # ---- out
     def input(self, now_s: float, wall_s: float, map_ok: bool) -> SkillInput:
         """What the skill gets this tick (LLD §19.4): the pose, the snapshot and its cost maps (the play area
@@ -263,6 +346,9 @@ class World:
         used, self._used = self._used, False
         fresh, self._fresh = self._fresh, False
         glimpses, self._glimpses = tuple(self._glimpses), []
+        now_us = pose.t_us if pose is not None else self._person_us
+        at_now = None if pose is None else (pose.x_m, pose.y_m, pose.th_rad)
+        person = None if now_us is None else self.person.latest(max(now_us, self._person_us or 0), at_now)
         if pose is None:
             return make_input(
                 at=None,
@@ -272,6 +358,7 @@ class World:
                 used=used,
                 fresh=fresh,
                 glimpses=glimpses,
+                person=person,
             )
         if self.area_m is not None and self.area is None:
             self.area = (pose.x_m, pose.y_m, self.area_m)
@@ -295,4 +382,5 @@ class World:
             maybes=maybes,
             fresh=fresh,
             glimpses=glimpses,
+            person=person,
         )

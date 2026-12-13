@@ -225,3 +225,40 @@ def test_search_goes_to_the_edge_of_unseen_floor_too() -> None:
     assert max(abs(d[0]), abs(d[1])) >= 0.4
     d2 = g.destination(1.0, (d[0], d[1], 0.0), clear, RoutePlanner())  # arrived: that edge is done
     assert d2 is None or math.dist(d2, d) > 0.25
+
+
+# ---- the goals pick without side effects (AI engine LLD §29.4): a question asks, only the skill commits
+def test_pick_twice_same_spot_no_side_effects() -> None:
+    from conqueror_ai.domain.drive.search_book import SearchBook
+
+    clear = clear_of(seen=area(-0.6, -0.6, 0.6, 0.6))
+    book = SearchBook()
+    g = SearchGoal(book.looked, book.edges_reached)
+    g.look(START, 0.0, CAM_X)
+    looked, edges = set(book.looked.cells), set(book.edges_reached)
+    p1 = g.pick(0.0, START, clear, RP)
+    p2 = g.pick(0.0, START, clear, RP)
+    assert p1 is not None and p1 == p2
+    assert book.looked.cells == looked and book.edges_reached == edges  # nothing marked by asking
+    assert (
+        SearchGoal(book.looked, book.edges_reached).destination(0.0, START, clear, RP) == p1
+    )  # the skill's choice is the same spot
+    assert book.looked.cells > looked  # ... and its pick marks the floor under the tank
+
+    w = WanderGoal(random.Random(3))
+    clear = clear_of(all_seen=True)
+    a = w.pick(0.0, START, clear, RP, random.Random(7))
+    b = w.pick(0.0, START, clear, RP, random.Random(7))
+    assert a is not None and a == b and w.visited.visits == {}  # no visit recorded, its own rng untouched
+    assert w.rng.random() == random.Random(3).random()
+
+
+def test_wander_destination_draws_as_before() -> None:
+    """The split keeps the skill's draws: destination = the visit, pick with its own rng, commit."""
+    clear = clear_of(all_seen=True)
+    for seed in range(5):
+        g = WanderGoal(random.Random(seed))
+        d = g.destination(0.0, START, clear, RP)
+        assert d == g.pick(0.0, START, clear, RP, random.Random(seed))
+        assert g.destination(1.0, START, clear, RP) == d  # kept: picked 1 s ago, not reached
+        assert g.visited.visits  # the visit is the skill's

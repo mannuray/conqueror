@@ -95,30 +95,124 @@ void Checker::visitCall(Node* n, int16_t def, const Caps& caps, CheckResult& r) 
   needsAndLevel(w, n->tok, caps);
   if (is(w.name, "OUTPUT") && def < 0) error(7026, n->tok);
   if (is(w.name, "BLOCKED?")) r.handles_obstacles = true;
+  if (isGameWord(w.name)) r.game = true;  // Tank Logo LLD §27.2: anywhere in the program
   if (is(w.name, "PLAY") && n->first != nullptr && n->first->kind == NodeKind::kList) checkNotes(n->first);
+  checkTemplateWord(w, n);
   uint8_t i = 0;
   for (const Node* c = n->first; c != nullptr && i < w.n_inputs; c = c->next, ++i) {
     checkRange(n, w, i, c);
-    checkThing(w, i, c, caps);
+    checkThing(w, i, c, caps, r);
+    checkPerson(w, i, c);
+    checkSpot(w, i, c);
   }
 }
 
-// 7053: a written thing (a quoted word) the AI helper does not know. A thing computed at run time is the engine's.
-void Checker::checkThing(const gen::WordSpec& w, uint8_t i, const Node* c, const Caps& caps) {
-  if (!caps.ai || caps.things == nullptr || w.inputs[i].type != gen::InType::kThing || c->kind != NodeKind::kQuoted) return;
-  const Token& t = m_toks.t[c->tok];
-  char name[64];
-  const int len = static_cast<int>(t.len) - 1;
-  const bool cut = len >= static_cast<int>(sizeof name);
-  if (!cut) {
-    snprintf(name, sizeof name, "%.*s", len, m_src + t.start + 1);
-  } else {  // too long for the message: cut it, and say so
-    snprintf(name, sizeof name, "%.*s...", static_cast<int>(sizeof name) - 4, m_src + t.start + 1);
+// MAP / FILTER / REDUCE "NAME: one of your words, with 1 input (REDUCE: 2), giving a value back - else the run
+// would read inputs that are not there or take its caller's (N10 final review I3). FOREACH takes [ ] steps only.
+void Checker::checkTemplateWord(const gen::WordSpec& w, const Node* call) {
+  const bool reduce = is(w.name, "REDUCE");
+  if (!(reduce || is(w.name, "MAP") || is(w.name, "FILTER"))) return;
+  const Node* t = call->first;
+  if (t == nullptr || t->kind != NodeKind::kQuoted) return;
+  const Token& q = m_toks.t[t->tok];
+  Token name = q;
+  name.kind = Tok::kName;
+  name.start = static_cast<uint16_t>(q.start + 1);  // without its "
+  name.len = static_cast<uint16_t>(q.len - 1);
+  char nm[40];
+  snprintf(nm, sizeof nm, "%.*s", static_cast<int>(name.len), m_src + name.start);
+  const int16_t proc = m_p.findProc(name);
+  if (proc < 0) {
+    const DiagArg a[] = {{"name", nm}, {"word", w.name}};
+    return error(7038, t->tok, a, 2);
   }
+  const ProcInfo& pi = m_p.proc(static_cast<uint8_t>(proc));
+  const uint8_t want = reduce ? 2 : 1;
+  if (pi.n_inputs != want) {
+    char n[4], has[4];
+    snprintf(n, sizeof n, "%u", static_cast<unsigned>(want));
+    snprintf(has, sizeof has, "%u", static_cast<unsigned>(pi.n_inputs));
+    const DiagArg a[] = {{"word", w.name}, {"n", n}, {"name", nm}, {"has", has}};
+    return error(7039, t->tok, a, 4);
+  }
+  if (!pi.gives_value) {
+    const DiagArg a[] = {{"word", nm}};
+    error(7005, t->tok, a, 1);
+  }
+}
+
+// SEE? / HOWFAR of the game's person: allowed, and a game run (Tank Logo LLD §27.2).
+bool Checker::personAsked(const gen::WordSpec& w, bool person, CheckResult& r) {
+  if (!person || !(is(w.name, "SEE?") || is(w.name, "HOWFAR"))) return false;
+  r.game = true;
+  return true;
+}
+
+bool Checker::isGameWord(const char* name) {
+  return is(name, "CAUGHT?") || is(name, "FACE") || is(name, "ESCAPE") || is(name, "FOLLOW");
+}
+
+// 7062: a written word at a person place (FACE / ESCAPE / FOLLOW) that is not one of the person words.
+void Checker::checkPerson(const gen::WordSpec& w, uint8_t i, const Node* c) {
+  if (w.inputs[i].type != gen::InType::kPerson || c->kind != NodeKind::kQuoted) return;
+  const Token& t = m_toks.t[c->tok];
+  if (!isPersonWord(m_src + t.start + 1, static_cast<size_t>(t.len - 1))) error(7062, c->tok);
+}
+
+// 7053: a written thing (a quoted word) the AI helper does not know. A thing computed at run time is the engine's.
+// The game's person is never a thing - but SEE? / HOWFAR may ask about it, which makes the program a game (§27.2).
+void Checker::checkThing(const gen::WordSpec& w, uint8_t i, const Node* c, const Caps& caps, CheckResult& r) {
+  if (!thingLiteral(w, i, c)) return;
+  const Token& t = m_toks.t[c->tok];
+  const bool person = isPersonWord(m_src + t.start + 1, static_cast<size_t>(t.len - 1));
+  if (personAsked(w, person, r)) return;
+  if (!person && (!caps.ai || caps.things == nullptr)) return;
+  char name[64];
+  const bool cut = quotedName(t, name, sizeof name);
   // A cut word is longer than any known name (ThingNames::kMaxLen), so only a whole one is looked up.
-  if (!cut && caps.things->resolve(name) != nullptr) return;
+  if (!person && !cut && caps.things->resolve(name) != nullptr) return;  // a person is never a thing: 7053
   const DiagArg a[] = {{"thing", name}};
   error(7053, c->tok, a, 1);
+}
+
+// 7067: a written spot that is not two numbers from -1000 to 1000 (Tank Logo LLD §29.2). A place (GOTO) may also be
+// a quoted word - a name on the map, the engine's to know. A spot computed at run time is checked when run.
+void Checker::checkSpot(const gen::WordSpec& w, uint8_t i, const Node* c) {
+  const gen::InType t = w.inputs[i].type;
+  if (t != gen::InType::kSpot && t != gen::InType::kPlace) return;
+  if (c->kind == NodeKind::kQuoted && t == gen::InType::kPlace) return;
+  if (c->kind != NodeKind::kNumber && c->kind != NodeKind::kQuoted && c->kind != NodeKind::kList) return;
+  if (c->kind == NodeKind::kList && spotOk(c)) return;
+  const DiagArg a[] = {{"word", w.name}};
+  error(7067, c->tok, a, 1);
+}
+
+bool Checker::spotOk(const Node* list) {
+  constexpr int32_t kMaxMilli = 1000 * 1000;  // 1000 cm (as SETXY)
+  uint8_t n = 0;
+  for (const Node* x = list->first; x != nullptr; x = x->next, ++n) {
+    if (n >= 2 || x->kind != NodeKind::kNumber || x->milli < -kMaxMilli || x->milli > kMaxMilli) return false;
+  }
+  return n == 2;
+}
+
+// A written thing to look up: a quoted word at a thing place - but not LOOKFOR's empty word, which clears the
+// setting (Tank Logo LLD §29.2).
+bool Checker::thingLiteral(const gen::WordSpec& w, uint8_t i, const Node* c) const {
+  if (w.inputs[i].type != gen::InType::kThing || c->kind != NodeKind::kQuoted) return false;
+  return !(m_toks.t[c->tok].len == 1 && is(w.name, "LOOKFOR"));
+}
+
+// A quoted word's text for a message; true when it was too long and is cut ("...").
+bool Checker::quotedName(const Token& t, char* name, size_t cap) const {
+  const int len = static_cast<int>(t.len) - 1;
+  const bool cut = len >= static_cast<int>(cap);
+  if (!cut) {
+    snprintf(name, cap, "%.*s", len, m_src + t.start + 1);
+  } else {
+    snprintf(name, cap, "%.*s...", static_cast<int>(cap) - 4, m_src + t.start + 1);
+  }
+  return cut;
 }
 
 // 7025: a written number outside the input's range; an ARC radius below it is 7022.

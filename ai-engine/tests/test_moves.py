@@ -1,0 +1,554 @@
+"""The moves (AI engine LLD §29.5, Plan N11 Task 8): GOTO, SPIN and LOOKSTILL taken out of RoamSkill, on the
+rooms the Z6-Z10 tests drive in (open floor, a pocket, marks)."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+import yaml
+
+from conqueror_ai.domain.drive.chase import LOST_AFTER_S
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
+from conqueror_ai.domain.drive.goal import TargetFix
+from conqueror_ai.domain.drive.limits import DRIVE_TILT_DEG, Limits
+from conqueror_ai.domain.drive.moves import (
+    GOTO_COAST_M,
+    GOTO_DONE_M,
+    LOOK_SLACK_S,
+    PERSON_STOP_M,
+    SPIN_COAST_S,
+    ApproachMove,
+    CheckMove,
+    GotoMove,
+    LookStillMove,
+    SpinMove,
+    person_too_close,
+)
+from conqueror_ai.domain.drive.planner import Planner, bearing_deg
+from conqueror_ai.domain.drive.roam import POINT_DONE_M, RoamSkill
+from conqueror_ai.domain.drive.search_book import SearchBook
+from conqueror_ai.domain.drive.sim import SimTank
+from conqueror_ai.domain.drive.skill import Result, Skill, SkillOut, make_input
+from conqueror_ai.domain.objects import Glimpse
+from conqueror_ai.domain.person import PersonEst
+from conqueror_ai.domain.room_map import MapSnapshot
+from conqueror_ai.domain.types import Pose
+from tests.test_drive_roam import area, open_snap, pocket, room_with_marks
+
+LIM = Limits()
+TICK = 0.1
+
+
+def goto(
+    to: tuple[float, float],
+    near_m: float | None = None,
+    for_s: float | None = None,
+    look_for: bool = False,
+    area_c: tuple[float, float, float] | None = None,
+    book: SearchBook | None = None,
+) -> GotoMove:
+    return GotoMove(
+        Planner(LIM),
+        to,
+        near_m=near_m,
+        for_s=for_s,
+        look_for=look_for,
+        area=area_c,
+        book=book or SearchBook(),
+    )
+
+
+def drive(
+    m: GotoMove | SpinMove | LookStillMove,
+    snap: MapSnapshot,
+    seconds: float,
+    tank: SimTank | None = None,
+    t0: float = 0.0,
+    fix: TargetFix | None = None,
+    maybes: Sequence[tuple[float, float]] = (),
+    glimpses: Sequence[Glimpse] = (),
+    from_s: float = 0.0,
+) -> tuple[list[SkillOut], SimTank]:
+    """Ticks with a simulated tank following the commands; fix / maybes / glimpses from `from_s` on."""
+    tank = tank or SimTank()
+    outs: list[SkillOut] = []
+    for i in range(round(seconds / TICK)):
+        t = t0 + i * TICK
+        on = t >= from_s - 1e-9
+        inp = make_input(
+            at=tank.at,
+            snap=snap,
+            map_ok=True,
+            fix=fix if on else None,
+            maybes=maybes if on else (),
+            glimpses=glimpses if on else (),
+        )
+        o = m.tick(t, inp)
+        outs.append(o)
+        if o.result is not None:
+            break
+        tank.step(o.cmd, TICK)
+    return outs, tank
+
+
+def end(outs: list[SkillOut]) -> SkillOut:
+    assert outs and outs[-1].result is not None, "the move did not end"
+    return outs[-1]
+
+
+# ---- GOTO
+def test_goto_reaches_the_spot_done() -> None:
+    outs, tank = drive(goto((1.0, 0.0)), open_snap(), 30.0)
+    o = end(outs)
+    assert (o.result, o.ended) == (Result.DONE, "done")
+    assert math.dist(tank.at[:2], (1.0, 0.0)) <= 0.15 + 1e-6
+
+
+def test_goto_ends_within_5_cm() -> None:
+    """GOTO's own finish (design-notes §283): the centre within ~5 cm, not SETXY's 15 cm."""
+    outs, tank = drive(goto((1.0, 0.0)), open_snap(), 30.0)
+    assert end(outs).ended == "done"
+    assert tank.at[0] >= 1.0 - GOTO_COAST_M - 1e-6
+    assert math.dist(tank.at[:2], (1.0, 0.0)) <= GOTO_DONE_M + 1e-6
+
+
+def point_skill(coast_m: float | None) -> RoamSkill:
+    if coast_m is None:
+        return RoamSkill(Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0)
+    return RoamSkill(
+        Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0, done_m=GOTO_DONE_M, coast_m=coast_m
+    )
+
+
+@pytest.mark.parametrize(
+    ("at", "done"),
+    [
+        ((0.90, 0.0, 0.0), False),  # 10 cm short
+        ((0.98, 0.02, 0.0), True),  # within the coast, 2 cm beside
+        ((0.98, 0.08, 0.0), False),  # within the coast but 8 cm beside: not there yet
+        ((1.08, 0.08, 0.0), True),  # passed it 8 cm beside: no turning back
+        ((1.08, 0.20, 0.0), False),  # passed it 20 cm beside: still to go
+    ],
+)
+def test_goto_finish_rule(at: XYTh, done: bool) -> None:
+    out = point_skill(GOTO_COAST_M).tick(0.0, make_input(at=at, snap=open_snap(), map_ok=True))
+    assert (out.result is not None) == done
+
+
+def test_setxy_finish_unchanged() -> None:
+    """SETXY (no coast_m) keeps the centre-within-15-cm finish."""
+    s = point_skill(None)
+    assert s.tick(
+        0.0, make_input(at=(1.0 - POINT_DONE_M + 0.01, 0.0, 0.0), snap=open_snap(), map_ok=True)
+    ).result
+
+
+def test_goto_ends_seen_mid_route() -> None:
+    """A sighting of the LOOKFOR thing on the way ends the move `seen` (the program decides what next)."""
+    fix = TargetFix(1, 0.8, 0.9, 0.0)
+    outs, tank = drive(goto((2.0, 0.0), look_for=True), open_snap(), 30.0, fix=fix, from_s=2.0)
+    o = end(outs)
+    assert o.ended == "seen" and o.result == Result.DONE
+    assert math.dist(tank.at[:2], (2.0, 0.0)) > 0.5  # mid-route
+
+
+def test_goto_a_sighting_from_before_the_move_does_not_end_it() -> None:
+    """Review (2026-12-13): the goal's fix lasts between words; one seen before the move started (here 1 s
+    old at its first tick) does not end it `seen` - only a sighting since it started does."""
+    m = goto((2.0, 0.0), look_for=True)
+    old = TargetFix(1, 0.8, 0.9, 1.0)
+    out = m.tick(0.0, make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, fix=old))
+    assert m.ended is None and out.ended is None
+    new = TargetFix(1, 0.8, 0.9, 0.05)  # a picture taken after the start
+    assert m.tick(0.2, make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, fix=new)).ended == "seen"
+
+
+def test_goto_without_look_for_ignores_sightings() -> None:
+    fix = TargetFix(1, 0.8, 0.9, 0.0)
+    outs, _ = drive(goto((1.0, 0.0)), open_snap(), 30.0, fix=fix)
+    assert end(outs).ended == "done"
+
+
+def test_goto_ends_glimpse() -> None:
+    g = Glimpse("ball", (0.3, 0.0), math.radians(60), math.radians(80), 0)
+    outs, _ = drive(goto((2.0, 0.0), look_for=True), open_snap(), 30.0, glimpses=[g], from_s=1.0)
+    assert end(outs).ended == "glimpse"
+
+
+def test_goto_a_glimpse_looked_at_again_is_not_new() -> None:
+    book = SearchBook()
+    book.glimpses.looks.append(((0.3, 0.0), math.radians(70), 0.0))  # a LOOKSTILL looked that way from there
+    g = Glimpse("ball", (0.3, 0.0), math.radians(60), math.radians(80), 0)
+    outs, _ = drive(goto((1.0, 0.0), look_for=True, book=book), open_snap(), 30.0, glimpses=[g], from_s=1.0)
+    assert end(outs).ended == "done"
+
+
+def test_goto_ends_nearer() -> None:
+    """A maybe much nearer than where it is going (LLD §25 B's rule): `nearer`; the maybe is in the book."""
+    book = SearchBook()
+    outs, tank = drive(
+        goto((2.4, 0.0), look_for=True, book=book), open_snap(), 30.0, maybes=[(0.2, 0.6)], from_s=1.0
+    )
+    assert end(outs).ended == "nearer"
+    assert [c.spot for c in book.candidates.pending()] == [(0.2, 0.6)]
+    assert math.dist(tank.at[:2], (2.4, 0.0)) > 1.5
+
+
+def test_goto_no_route_boxed_in() -> None:
+    """Boxed in (floor run 2's pocket) with a spot beyond the things ahead: `no_route`, not an error."""
+    outs, _ = drive(goto((1.5, 0.0)), pocket(behind_known=False), 60.0)
+    o = end(outs)
+    assert (o.result, o.ended) == (Result.DONE, "no_route")
+
+
+def test_goto_for_ends_time() -> None:
+    outs, _ = drive(goto((3.0, 0.0), for_s=2.0), open_snap(), 30.0)
+    o = end(outs)
+    assert o.ended == "time" and 2.0 - 1e-6 <= (len(outs) - 1) * TICK <= 2.0 + TICK
+
+
+def test_goto_outside_area() -> None:
+    outs, _ = drive(goto((2.0, 0.0), area_c=(0.0, 0.0, 1.0)), open_snap(), 5.0)
+    o = end(outs)
+    assert o.ended == "outside_area" and len(outs) == 1 and o.cmd == STOP
+
+
+def test_goto_near_camera_on_spot() -> None:
+    """GOTO.NEAR stops with the lens near_m from the spot and the camera on it."""
+    spot = (1.2, 0.5)
+    outs, tank = drive(goto(spot, near_m=0.5), open_snap(), 30.0)
+    o = end(outs)
+    assert o.ended == "done"
+    lens = (tank.at[0] + LIM.cam_x_m * math.cos(tank.at[2]), tank.at[1] + LIM.cam_x_m * math.sin(tank.at[2]))
+    assert math.dist(lens, spot) <= 0.5 + 0.05
+    assert o.cam is not None
+    assert o.cam == (pytest.approx(-bearing_deg(tank.at, spot)), DRIVE_TILT_DEG)
+
+
+def test_goto_near_a_spot_on_a_thing_ends_done() -> None:
+    """A spot on a mark (a maybe sits on its own marks): the way ends near it."""
+    snap = room_with_marks(area(1.4, -0.1, 1.6, 0.1))
+    outs, _ = drive(goto((1.5, 0.0), near_m=0.5), snap, 30.0)
+    assert end(outs).ended == "done"
+
+
+def test_goto_camera_ahead_at_end() -> None:
+    for kw in ({}, {"for_s": 1.0}):
+        outs, _ = drive(goto((1.0, 0.6), **kw), open_snap(), 30.0)  # type: ignore[arg-type]
+        assert end(outs).cam == (0.0, DRIVE_TILT_DEG)
+
+
+def test_goto_marks_looked_floor_and_keeps_maybes_inside_the_area() -> None:
+    book = SearchBook()
+    m = goto((1.0, 0.0), look_for=True, area_c=(0.0, 0.0, 1.5), book=book)
+    drive(m, open_snap(), 2.0, maybes=[(0.5, 0.5), (3.0, 0.0)])
+    assert book.looked.cells  # still pictures used while it went
+    assert [c.spot for c in book.candidates.pending()] == [(0.5, 0.5)]
+
+
+# ---- SPIN
+def coast(tank: SimTank) -> None:
+    """The sim has no coast: the real tank turns on ~SPIN_COAST_S at the spin rate after the stop (§283.5)."""
+    tank.step(Command(0.0, -LIM.spin_dps), SPIN_COAST_S)
+
+
+def test_spin_turns_right_by_deg_then_done() -> None:
+    outs, tank = drive(SpinMove(Planner(LIM), 90.0), open_snap(), 10.0)
+    coast(tank)
+    o = end(outs)
+    assert (o.result, o.ended, o.cam) == (Result.DONE, "done", (0.0, DRIVE_TILT_DEG))
+    assert all(x.cmd.w_dps <= 0 for x in outs)  # right: w - (w + = left)
+    assert -100.0 <= math.degrees(tank.at[2]) <= -85.0
+
+
+def test_spin_no_room_by_wall() -> None:
+    """A wall beside the corner it would sweep: `no_room` at once, the tank still."""
+    snap = room_with_marks(area(-0.3, 0.17, 0.3, 0.3) + area(-0.3, -0.3, 0.3, -0.17))
+    outs, tank = drive(SpinMove(Planner(LIM), -90.0), snap, 5.0)
+    o = end(outs)
+    assert o.ended == "no_room" and len(outs) == 1 and o.cmd == STOP and tank.at == (0.0, 0.0, 0.0)
+
+
+def test_spin_turns_over_unseen_floor() -> None:
+    """At a program's start nothing beside or behind is seen: SPIN still turns (design-notes §283)."""
+    outs, tank = drive(SpinMove(Planner(LIM), 90.0), open_snap(seen=False), 10.0)
+    coast(tank)
+    assert end(outs).ended == "done"
+    assert -100.0 <= math.degrees(tank.at[2]) <= -85.0
+
+
+def spin_at_rate(deg: float, rate_dps: float, still_s: float = 0.0) -> list[tuple[float, SkillOut]]:
+    """SPIN deg (right), the heading turning at rate_dps after still_s; (turned, out) per tick to the end."""
+    m, snap = SpinMove(Planner(LIM), deg), open_snap()
+    outs: list[tuple[float, SkillOut]] = []
+    for i in range(60):
+        t = i * TICK
+        turned = max(0.0, t - still_s) * rate_dps
+        o = m.tick(t, make_input(at=(0.0, 0.0, -math.radians(turned)), snap=snap, map_ok=True))
+        outs.append((turned, o))
+        if o.result is not None:
+            break
+    return outs
+
+
+def test_spin_stops_early_by_its_coast() -> None:
+    """Turning at 80 deg/s it stops ~16 deg early (design-notes §283.5), not at 85 deg."""
+    turned, o = spin_at_rate(90.0, 80.0)[-1]
+    assert (o.ended, o.cmd) == ("done", STOP)
+    assert 70.0 <= turned <= 80.0
+
+
+def test_spin_not_cut_before_it_moves() -> None:
+    """Still for its first 0.3 s: it keeps turning, never ends at once."""
+    outs = spin_at_rate(30.0, 80.0, still_s=0.3)
+    assert all(o.result is None and o.cmd.w_dps < 0 for _, o in outs[1:4])
+    assert outs[-1][1].ended == "done"
+
+
+def test_spin_zero_is_done() -> None:
+    outs, _ = drive(SpinMove(Planner(LIM), 0.0), open_snap(), 1.0)
+    assert end(outs).ended == "done" and len(outs) == 1
+
+
+# ---- LOOKSTILL
+def test_lookstill_true_when_look_for_seen_camera_stays() -> None:
+    book = SearchBook()
+    m = LookStillMove(LIM, -40.0, 600, look_for=True, book=book)
+    outs, _ = drive(m, open_snap(), 5.0, maybes=[(1.0, 0.8)], from_s=0.3)
+    assert outs[0].cam == (-40.0, DRIVE_TILT_DEG) and all(o.cmd == STOP for o in outs)
+    o = end(outs)
+    assert (o.result, o.value, o.cam) == (Result.DONE, True, None)  # the camera stays at pan
+    assert book.glimpses.looks and math.degrees(book.glimpses.looks[0][1]) == pytest.approx(40.0)  # left 40
+    assert [c.spot for c in book.candidates.pending()] == [(1.0, 0.8)]
+
+
+def test_lookstill_false_when_nothing_seen_and_waits_its_time() -> None:
+    m = LookStillMove(LIM, 30.0, 1000, look_for=True, book=SearchBook())
+    outs, _ = drive(m, open_snap(), 5.0)
+    o = end(outs)
+    assert o.value is False and (len(outs) - 1) * TICK >= 1.0 - 1e-6
+
+
+def test_lookstill_a_fix_seen_counts() -> None:
+    m = LookStillMove(LIM, 0.0, 300, look_for=True, book=SearchBook())
+    outs, _ = drive(m, open_snap(), 5.0, fix=TargetFix(1, 1.0, 0.0, 0.0))
+    assert end(outs).value is True
+
+
+def test_lookstill_an_old_fix_does_not_count() -> None:
+    m = LookStillMove(LIM, 0.0, 300, look_for=True, book=SearchBook())
+    outs, _ = drive(m, open_snap(), 5.0, fix=TargetFix(1, 1.0, 0.0, LOST_AFTER_S + 5.0))
+    assert end(outs).value is False
+
+
+def test_moves_stop_on_a_stale_map_and_end_stale() -> None:
+    m = goto((1.0, 0.0))
+    o = m.tick(0.0, make_input(at=None, snap=None, map_ok=False))
+    assert o.cmd == STOP and o.result is None
+    o = m.tick(2.1, make_input(at=None, snap=None, map_ok=False))
+    assert o.result == Result.STALE and o.ended is None
+
+
+# ---- one driving tilt
+def test_drive_tilt_equals_ahead_preset() -> None:
+    words = Path(__file__).resolve().parents[2] / "logo" / "spec" / "words.yaml"
+    ahead = yaml.safe_load(words.read_text())["look_deg"]["AHEAD"]
+    assert ahead == [0, DRIVE_TILT_DEG] and LIM.drive_tilt_deg == DRIVE_TILT_DEG
+    from conqueror_ai.app import person_walk
+
+    assert person_walk.DRIVE_TILT_DEG == DRIVE_TILT_DEG
+
+
+# ---- APPROACH, CHECK and the person rule (Plan N11 Task 9; design-notes §275.4)
+def person_at(at: XYTh, p: tuple[float, float], seen: bool = True) -> PersonEst:
+    """What PersonWatch would say of a person standing at p: the distance from the tank's front edge."""
+    fx, fy = at[0] + LIM.body_front_m * math.cos(at[2]), at[1] + LIM.body_front_m * math.sin(at[2])
+    b = math.degrees(math.atan2(p[1] - fy, p[0] - fx) - at[2])
+    return PersonEst(seen, math.dist((fx, fy), p), (b + 180.0) % 360.0 - 180.0, 0, 1.0 if seen else 0.0, 0)
+
+
+def front_gap(at: XYTh, p: tuple[float, float]) -> float:
+    d = person_at(at, p).d_m
+    assert d is not None
+    return d
+
+
+def walk(
+    m: Skill,
+    seconds: float,
+    fix: Callable[[float], TargetFix | None] = lambda _: None,
+    person: tuple[float, float] | None = None,
+    person_from_s: float = 0.0,
+    maybes: Callable[[float], Sequence[tuple[float, float]]] = lambda _: (),
+    tank: SimTank | None = None,
+) -> tuple[list[SkillOut], SimTank, float]:
+    """Ticks on open floor with a fix and maybes by time and a person standing at `person` from
+    `person_from_s`; the nearest the front edge came to the person."""
+    snap, outs, nearest = open_snap(), list[SkillOut](), math.inf
+    tank = tank or SimTank()
+    for i in range(round(seconds / TICK)):
+        t = i * TICK
+        here = person is not None and t >= person_from_s - 1e-9
+        est = person_at(tank.at, person) if here and person is not None else None
+        inp = make_input(at=tank.at, snap=snap, map_ok=True, fix=fix(t), maybes=maybes(t), person=est)
+        o = m.tick(t, inp)
+        outs.append(o)
+        if o.result is not None:
+            break
+        tank.step(o.cmd, TICK)
+        if here and person is not None:
+            nearest = min(nearest, front_gap(tank.at, person))
+    return outs, tank, nearest
+
+
+def test_approach_done_at_cm() -> None:
+    ball = (1.5, 0.3)
+    outs, tank, _ = walk(ApproachMove(Planner(LIM), 0.5), 40.0, lambda _: TargetFix(1, *ball, 0.0))
+    o = end(outs)
+    assert (o.result, o.ended, o.cam) == (Result.DONE, "done", (0.0, DRIVE_TILT_DEG))
+    # the chase's own stop (unchanged, Z1): it slows from in range, so it ends up to ~12 cm short when it
+    # curves in (sim: 0.38 for 0.5 with the ball off to the side, 0.18 for today's 0.28)
+    assert 0.5 - 0.13 <= Planner(LIM).lens_distance(tank.at, ball) <= 0.5 + 0.05
+
+
+def test_approach_lost_leaves_maybe() -> None:
+    """Seen for a second, then never again: `lost`, its last spot a maybe in the run's memory (Z9 / Z10)."""
+    book = SearchBook()
+    outs, _, _ = walk(
+        ApproachMove(Planner(LIM), 0.4, book=book), 60.0, lambda t: TargetFix(1, 1.5, 0.0, max(0.0, t - 1.0))
+    )
+    assert end(outs).ended == "lost"
+    assert [c.spot for c in book.candidates.pending()] == [(1.5, 0.0)]
+
+
+def test_approach_not_seen_at_all_is_lost() -> None:
+    outs, _, _ = walk(ApproachMove(Planner(LIM), 0.4), 60.0)
+    assert end(outs).ended == "lost"
+
+
+def test_approach_stops_for_a_person() -> None:
+    ball, person = (2.0, 0.0), (1.0, 0.1)
+    m = ApproachMove(Planner(LIM), 0.3)
+    outs, _, nearest = walk(m, 40.0, lambda _: TargetFix(1, *ball, 0.0), person=person)
+    assert end(outs).ended == "person" and nearest >= PERSON_STOP_M
+
+
+def test_goto_near_stops_for_a_person() -> None:
+    """Review Focus 5: a person walks in during a 20 cm GOTO.NEAR - it ends `person`, never within 30 cm."""
+    outs, _, nearest = walk(goto((1.6, 0.0), near_m=0.2), 40.0, person=(1.0, -0.05), person_from_s=2.0)
+    assert end(outs).ended == "person" and nearest >= PERSON_STOP_M
+
+
+def test_goto_passes_a_person_behind_it() -> None:
+    outs, _, _ = walk(goto((1.0, 0.0)), 30.0, person=(-0.3, 0.0))
+    assert end(outs).ended == "done"
+
+
+def test_spin_not_stopped_by_a_person() -> None:
+    outs, _, _ = walk(SpinMove(Planner(LIM), 90.0), 10.0, person=(0.3, 0.0))
+    assert end(outs).ended == "done"
+
+
+def test_person_rule() -> None:
+    def p(d: float | None, bearing: float = 0.0, seen: bool = True, sure: float = 1.0) -> PersonEst:
+        return PersonEst(seen, d, bearing, 0, sure, 0)
+
+    assert person_too_close(p(0.35), 0.1) and not person_too_close(p(0.45), 0.1)
+    assert person_too_close(p(0.30), 0.0) and not person_too_close(p(0.31), 0.0)
+    assert not person_too_close(None, 0.1) and not person_too_close(p(None), 0.1)
+    assert not person_too_close(p(0.2, bearing=150.0), 0.1)  # behind: driving on takes it away
+    assert person_too_close(p(0.2, seen=False, sure=0.4), 0.0)  # just out of sight: still there
+    assert not person_too_close(p(0.2, seen=False, sure=0.0), 0.0)  # long gone
+
+
+def test_person_rule_outside_game_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The World hands every skill the person, game mode or not (LLD §29.5): a GOTO stops for one."""
+    from tests.test_world import world
+
+    w = world()
+    est = PersonEst(True, 0.25, 0.0, 0, 1.0, 0)
+
+    def latest(*_: object) -> PersonEst:
+        return est
+
+    monkeypatch.setattr(w.person, "latest", latest)
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: Pose(1, 0.0, 0.0, 0.0, 0.0, 0.0))
+    inp = w.input(0.0, 0.0, True)
+    assert inp.person == est
+    o = goto((1.0, 0.0)).tick(0.0, replace(inp, snap=open_snap(), map_ok=True))
+    assert o.ended == "person" and o.cmd == STOP
+
+
+def check(spot: tuple[float, float], book: SearchBook | None = None) -> CheckMove:
+    return CheckMove(LIM, spot, book=book or SearchBook())
+
+
+def test_check_found_on_two_close_pictures_remembered() -> None:
+    spot = (0.45, 0.1)
+    m = check(spot)
+    outs, _, _ = walk(m, 5.0, maybes=lambda t: [(0.46, 0.1)] if t >= 0.2 else [])
+    o = end(outs)
+    assert (o.result, o.ended, o.value) == (Result.DONE, "done", True)
+    assert m.found == (0.46, 0.1)  # the serve remembers it (remember_found)
+    assert (len(outs) - 1) * TICK <= 2.0 + 1e-6
+
+
+def test_remember_found_puts_it_in_memory() -> None:
+    from conqueror_ai.app.serve import remember_found
+    from conqueror_ai.domain.memory import ThingMemory
+
+    mem = ThingMemory([])
+    remember_found(mem, "ball", (0.46, 0.1), 123.0, "r7")
+    remember_found(mem, "ball", (0.47, 0.1), 124.0, "r7")  # the same spot again: one thing, moved
+    (r,) = mem.things()
+    assert (r.word, r.x_m, r.y_m, r.seen_wall_s, r.run_id, r.gone) == ("ball", 0.47, 0.1, 124.0, "r7", False)
+
+
+def test_check_not_found_rules_nothing_out() -> None:
+    """Nothing there: FALSE - ruling it out is the program's RULEOUT (Spec 11 §4.1), not the check's."""
+    book = SearchBook()
+    book.candidates.add((0.45, 0.1))
+    outs, _, _ = walk(check((0.45, 0.1), book), 10.0)
+    o = end(outs)
+    assert o.value is False and 1.0 <= (len(outs) - 1) * TICK <= 2.0 + LOOK_SLACK_S
+    assert [c.spot for c in book.candidates.pending()] == [(0.45, 0.1)] and not book.candidates.ruled_out()
+
+
+def test_check_from_far_is_false() -> None:
+    """Hits count only from near (Z9 final review I1): from 1.5 m two pictures do not confirm it."""
+    outs, _, _ = walk(check((1.5, 0.0)), 10.0, maybes=lambda _: [(1.5, 0.0)])
+    assert end(outs).value is False
+
+
+def test_check_a_tracker_fix_at_the_spot_is_found() -> None:
+    m = check((0.45, 0.1))
+    outs, _, _ = walk(m, 5.0, fix=lambda _: TargetFix(1, 0.47, 0.12, 0.0))
+    assert end(outs).value is True and m.found == (0.47, 0.12)
+
+
+def test_check_camera_stays_on_spot() -> None:
+    spot = (0.3, 0.4)
+    outs, tank, _ = walk(check(spot), 5.0)
+    assert outs[0].cam == (pytest.approx(-bearing_deg(tank.at, spot)), DRIVE_TILT_DEG)
+    assert all(o.cmd == STOP for o in outs) and end(outs).cam is None
+
+
+def test_goto_near_then_check_confirms() -> None:
+    """Design-notes §277.1: GOTO.NEAR and CHECK measure near the same way (from the lens) - a GOTO.NEAR 50
+    to a maybe, then CHECK with the maybe in the pictures, confirms it."""
+    spot = (1.6, 0.3)
+    outs, tank, _ = walk(goto(spot, near_m=0.5), 40.0)
+    assert end(outs).ended == "done"
+    m = check(spot)
+    outs, _, _ = walk(m, 5.0, maybes=lambda _: [spot], tank=tank)
+    assert end(outs).value is True
+
+
+def test_check_from_beyond_50_cm_of_the_lens_is_false() -> None:
+    spot = (0.0 + LIM.cam_x_m + 0.53, 0.0)  # the lens 53 cm from the spot
+    outs, _, _ = walk(check(spot), 5.0, maybes=lambda _: [spot])
+    assert end(outs).value is False

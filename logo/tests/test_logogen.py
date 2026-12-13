@@ -36,10 +36,10 @@ def test_c_string_escapes_quotes_newlines_and_utf8() -> None:
     assert emit.c_string("—") == '"\\342\\200\\224"'
 
 
-def test_cases_skip_v11_and_carry_expectations() -> None:
+def test_cases_include_v11_and_carry_expectations() -> None:  # Plan N10: the runner builds v1.1 (lists)
     cases = spec().cases
     names = [c.name for c in cases]
-    assert "a template with two values" not in names  # version v1.1
+    assert "a template with two values" in names  # version v1.1
     fd600 = next(c for c in cases if c.name == "a range known before running")
     assert (fd600.code, fd600.line, fd600.col) == (7025, 1, 4)
     sq = next(c for c in cases if c.name.startswith("the spec's first program"))
@@ -97,7 +97,17 @@ def test_world_answers_and_skill_ends_are_carried_and_checked() -> None:
     with pytest.raises(ValueError, match="answer"):
         model._answers(["yes"])  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(ValueError, match="skill end"):
-        model._skill_ends(["gone"])  # pyright: ignore[reportPrivateUsage]
+        model._skill_ends(["gone"], [])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_world_list_answers_end_words_and_values() -> None:  # Plan N11 (Tank Logo LLD §29.3-§29.4)
+    assert model._answers([[[120, 40], [-30, 200]], []]) == "[[120,40],[-30,200]] []"  # pyright: ignore[reportPrivateUsage]
+    ends = model._skill_ends([{"ended": "seen"}, {"value": False}, "no_place"], ["seen"])  # pyright: ignore[reportPrivateUsage]
+    assert ends == "ended:seen value:0 no_place"
+    with pytest.raises(ValueError, match="skill end"):
+        model._skill_ends([{"ended": "gone"}], ["seen"])  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(TypeError, match="list answer"):
+        model._answers([[1.5]])  # pyright: ignore[reportPrivateUsage]
 
 
 def test_every_word_has_a_colour_group() -> None:
@@ -159,7 +169,7 @@ def test_ai_words_are_level_2() -> None:
     }
     assert all(s.word(n).group == "move" for n in ("FIND", "WANDER", "EXPLORE", "SETXY", "AREA"))
     assert all(s.word(n).group == "sense" for n in ("SEE?", "HOWFAR"))
-    assert s.word("FOLLOW").level == 3 and s.word("HOWMANY").level == 3
+    assert s.word("HOWMANY").level == 3
     assert s.word("DISTANCE").level == 2
 
 
@@ -242,3 +252,34 @@ def test_moving_words_are_flagged_for_launch() -> None:
         assert row[name].rstrip("},\n ").endswith("true"), name
     for name in ("BEEP", "SAY", "HOWFAR", "WAIT", "LAUNCH"):
         assert row[name].rstrip("},\n ").endswith("false"), name
+
+
+# ---- Plan G3: the game words (Tank Logo LLD §27)
+def test_the_game_words_are_level_2_with_a_person_input() -> None:
+    s = spec()
+    face, escape, follow = s.word("FACE"), s.word("ESCAPE"), s.word("FOLLOW")
+    assert [w.level for w in (face, escape, follow)] == [2, 2, 2]
+    assert [i.type for i in face.inputs] == ["person"]
+    assert [i.type for i in escape.inputs] == ["person", "number"]
+    assert [i.type for i in follow.inputs] == ["person", "number"]
+    assert (escape.inputs[1].min_milli, escape.inputs[1].max_milli) == (20000, 100000)
+    assert (follow.inputs[1].min_milli, follow.inputs[1].max_milli) == (1000, 60000)
+    assert all(sorted(w.needs) == ["ai", "encoders"] for w in (face, escape, follow))
+    assert all(w.group == "move" and w.help and w.example for w in (face, escape, follow))
+
+
+def test_the_person_words_and_7062() -> None:
+    s = spec()
+    assert s.person_words == ["baby", "person", "kid"]  # the engine's PERSON_WORDS (AI engine LLD §28.9)
+    assert s.errors[7062] == "FACE, ESCAPE and FOLLOW are for a person in a game."
+    text = emit.render_words_h(s)
+    assert "InType::kPerson" in text
+    assert 'kPersonWords[] = {"baby", "person", "kid"}' in text and "kPersonWordCount = 3" in text
+
+
+def test_a_skill_may_end_caught() -> None:
+    assert "caught" in model.SKILL_ENDS
+
+
+def test_words_h_carries_the_list_pool_size() -> None:  # Plan N10: one place for list_cells (words.yaml)
+    assert "kListCells = 50000" in emit.render_words_h(spec())

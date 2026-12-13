@@ -284,7 +284,7 @@
 - name: FIND outside the play area
   source: AREA 2  FIND "ball  BEEP
   world: {skill_ends: [outside_area]}
-  does: [AREA 2, FIND ball AREA 2 AT 0 0]
+  does: [AREA 2, FIND ball]
   ends: {error: 7054, line: 1}
   message_has: "outside the play area"
 
@@ -349,16 +349,16 @@
   does: [GO, WAIT-UNTIL, "SEE? ball", "SEE? ball", "SEE? ball", HOLD, FIND ball]
   ends: finished
 
-- name: AREA is kept where it was set, whatever the tank does next
+- name: AREA goes to the engine when it runs; a skill does not carry it (Tank Logo LLD §29.5)
   source: AREA 2  RIGHT 90  FORWARD 30  WANDER 10
   world: {skill_ends: [done]}
-  does: [AREA 2, RIGHT 90, FORWARD 30, WANDER 10 AREA 2 AT 0 0]
+  does: [AREA 2, RIGHT 90, FORWARD 30, WANDER 10]
   ends: finished
 
-- name: AREA set after a move is anchored there
+- name: AREA set after a move
   source: FORWARD 30  AREA 2  EXPLORE
   world: {skill_ends: [done]}
-  does: [FORWARD 30, AREA 2, EXPLORE AREA 2 AT 0 30]
+  does: [FORWARD 30, AREA 2, EXPLORE]
   ends: finished
 
 - name: AREA 0 clears it
@@ -445,7 +445,7 @@
     AREA 2
     WANDER 120
   world: {answers: [120, 80, 30]}
-  does: [HOWFAR ball, AREA 2, BEEP, "WANDER 120 AREA 2 AT 0 0", WAIT 0.6, HOWFAR ball, BEEP, WAIT 0.4, HOWFAR ball, SOUND SUCCESS, SAY found you]
+  does: [HOWFAR ball, AREA 2, BEEP, WANDER 120, WAIT 0.6, HOWFAR ball, BEEP, WAIT 0.4, HOWFAR ball, SOUND SUCCESS, SAY found you]
   ends: finished
 
 - name: a LAUNCH inside a word of your own sees the word's inputs as they were (final review I1)
@@ -457,3 +457,339 @@
     T 42
   does: [SAY 42, WAIT 1]
   ends: finished
+
+# Plan G1 (Tank Logo LLD §27): a game run - CAUGHT? anywhere makes it one - gets 15 minutes, its own error.
+- name: a game's time limit
+  source: FOREVER [ IF CAUGHT? [ BEEP ] WAIT 60 ]
+  does: [WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60, WAIT 60]
+  ends: {error: 7063, line: 1}
+
+- name: CAUGHT? reads the tank being caught
+  source: IFELSE CAUGHT? [ BEEP ] [ FD 10 ]
+  world: {caught: true}
+  does: [BEEP]
+  ends: finished
+
+- name: CAUGHT? is FALSE when nobody caught the tank
+  source: IFELSE CAUGHT? [ BEEP ] [ FD 10 ]
+  does: [FORWARD 10]
+  ends: finished
+
+# Plan G3 (Tank Logo LLD §27): the game words run as skills; a person in any case; caught is no error.
+- name: the game words
+  source: FACE "Baby  ESCAPE "baby 40  FOLLOW "kid 5
+  world: {skill_ends: [done, done, done]}
+  does: [FACE baby, ESCAPE baby 40, FOLLOW kid 5]
+  ends: finished
+
+- name: a word the person caught ends without an error
+  source: FOLLOW "baby 10  IF CAUGHT? [ BEEP ]
+  world: {skill_ends: [caught], caught: true}
+  does: [FOLLOW baby 10, BEEP]
+  ends: finished
+
+- name: a thing computed into a game word
+  source: |
+    TO LOOKAT :who FACE :who END
+    LOOKAT "ball
+  ends: {error: 7062, line: 1}
+  does: []
+
+- name: SEE? the baby in a game
+  source: IF SEE? "baby [ BEEP ]
+  world: {answers: [true]}
+  does: ["SEE? baby", BEEP]
+  ends: finished
+
+- name: a game word that lost the person or found no way just ends
+  source: FACE "baby  ESCAPE "baby 40  BEEP
+  world: {skill_ends: [lost, no_way]}
+  does: [FACE baby, ESCAPE baby 40, BEEP]
+  ends: finished
+
+- name: FIND that lost the thing still ends the program
+  source: FIND "ball  BEEP
+  world: {skill_ends: [lost]}
+  does: [FIND ball]
+  ends: {error: 7051, line: 1}
+
+
+# ---- v1.1: lists (Tank Logo LLD §28, Plan N10)
+- name: the list words take lists apart
+  version: v1.1
+  source: SAY FIRST [ 1 2 3 ]  SAY LAST [ 1 2 3 ]  SAY BUTFIRST [ 1 2 3 ]  SAY BUTLAST [ 1 2 3 ]  SAY ITEM 2 [ 5 6 7 ]
+  does: [SAY 1, SAY 3, SAY 2 3, SAY 1 2, SAY 6]
+  ends: finished
+
+- name: the list words build lists
+  version: v1.1
+  source: SAY FPUT 1 [ 2 3 ]  SAY LPUT 4 [ 2 3 ]  SAY LIST 5 6  SAY SENTENCE [ 1 2 ] 3  SAY LIST [ 1 ] 2
+  does: [SAY 1 2 3, SAY 2 3 4, SAY 5 6, SAY 1 2 3, "SAY [1] 2"]
+  ends: finished
+
+- name: the list words answer questions
+  version: v1.1
+  source: SAY COUNT [ a b c ]  SAY EMPTY? [ ]  SAY MEMBER? 2 [ 1 2 ]  SAY WORD? "cat  SAY NUMBER? 5  SAY LIST? [ 1 ]  SAY COUNT "cat
+  does: [SAY 3, SAY TRUE, SAY TRUE, SAY TRUE, SAY TRUE, SAY TRUE, SAY 3]
+  ends: finished
+
+- name: a built list equals a written one
+  version: v1.1
+  source: SAY ( [ 1 2 ] = LIST 1 2 )  SAY ( ( FPUT 1 [ 2 ] ) = [ 1 3 ] )
+  does: [SAY TRUE, SAY FALSE]
+  ends: finished
+
+- name: lists from your own words
+  version: v1.1
+  source: |
+    TO SPOT :x :y  OUTPUT LIST :x :y  END
+    SAY ITEM 2 SPOT 30 40
+  does: [SAY 40]
+  ends: finished
+
+- name: FIRST of an empty list
+  version: v1.1
+  source: SAY FIRST [ ]
+  does: []
+  ends: {error: 7036, line: 1}
+
+- name: ITEM beyond the end
+  version: v1.1
+  source: SAY ITEM 4 [ 1 2 3 ]
+  does: []
+  ends: {error: 7037, line: 1}
+
+- name: FIRST of a number
+  version: v1.1
+  source: |
+    TO F :x  OUTPUT FIRST :x  END
+    SAY F 5
+  does: []
+  ends: {error: 7012, line: 1}
+
+- name: MAP with a ? template
+  version: v1.1
+  source: SAY MAP [ ? * 2 ] [ 1 2 3 ]
+  does: [SAY 2 4 6]
+  ends: finished
+
+- name: MAP with your word's name
+  version: v1.1
+  source: |
+    TO DOUBLE :x  OUTPUT :x * 2  END
+    SAY MAP "DOUBLE [ 1 2 3 ]
+  does: [SAY 2 4 6]
+  ends: finished
+
+- name: FILTER and REDUCE
+  version: v1.1
+  source: SAY FILTER [ ? > 10 ] [ 5 15 25 ]  SAY REDUCE [ ?1 + ?2 ] [ 1 2 3 ]
+  does: [SAY 15 25, SAY 6]
+  ends: finished
+
+- name: REDUCE of an empty list
+  version: v1.1
+  source: SAY REDUCE [ ?1 + ?2 ] [ ]
+  does: []
+  ends: {error: 7036, line: 1}
+
+- name: a template uses its word's input
+  version: v1.1
+  source: |
+    TO GROW :k  OUTPUT MAP [ ? * :k ] [ 1 2 3 ]  END
+    SAY GROW 3
+  does: [SAY 3 6 9]
+  ends: finished
+
+- name: FOREACH moves for every item
+  version: v1.1
+  source: FOREACH [ 50 100 ] [ FD ? ]
+  does: [FORWARD 50, FORWARD 100]
+  ends: finished
+
+- name: a MAP inside a FOREACH has its own ?
+  version: v1.1
+  source: FOREACH [ 1 2 ] [ SAY MAP [ ? * 10 ] LIST ? ? ]
+  does: [SAY 10 10, SAY 20 20]
+  ends: finished
+
+- name: FOREACH inside your word that stops early
+  version: v1.1
+  source: |
+    TO FIRSTBIG :xs  FOREACH :xs [ IF ? > 10 [ OUTPUT ? ] ]  OUTPUT 0  END
+    SAY FIRSTBIG [ 5 15 25 ]  SAY FIRSTBIG [ 1 2 ]
+  does: [SAY 15, SAY 0]
+  ends: finished
+
+- name: constant and built lists mixed
+  version: v1.1
+  source: SAY ITEM 2 SENTENCE [ 1 ] LIST 2 3  SAY ( ( FPUT 1 [ 2 3 ] ) = [ 1 2 3 ] )  SAY BUTFIRST FPUT 0 [ 4 5 ]
+  does: [SAY 2, SAY TRUE, SAY 4 5]
+  ends: finished
+
+- name: LOOK and LED take a built list
+  version: v1.1
+  source: LOOK LIST 30 -10  LED SENTENCE 255 [ 128 0 ]  LED FPUT 255 [ 0 0 ]
+  does: [LOOK 30 -10, LED 255 128 0, LED 255 0 0]
+  ends: finished
+
+- name: LOOK with an empty built list
+  version: v1.1
+  source: LOOK BUTFIRST [ 5 ]
+  does: []
+  ends: {error: 7012, line: 1}
+
+- name: comparing very deep lists never overflows (deeper than 32 compares unequal)
+  version: v1.1
+  source: |
+    TO DEEP :n :x  IF :n = 0 [ OUTPUT :x ]  OUTPUT DEEP :n - 1 LIST :x 1  END
+    SAY ( ( DEEP 10 [ ] ) = ( DEEP 10 [ ] ) )  SAY ( ( DEEP 300 [ ] ) = ( DEEP 300 [ ] ) )
+    SAY MEMBER? DEEP 300 [ ] LIST DEEP 300 [ ] 1
+  does: [SAY TRUE, SAY FALSE, SAY FALSE]
+  ends: finished
+
+# ---- The engine words (Plan N11, Tank Logo LLD §29). The world's lists take more:
+#   answers:     also a list - the engine's answer to POS / WHERE / MAYBES / GLIMPSES / UNSEEN / EDGES / WANDERSPOT /
+#                REMEMBER, e.g. [[120, 40], [-30, 200]]; null = no answer in time (a map question: 7052).
+#   skill_ends:  also {ended: <end word>} (skill_done with "ended", a new move) and {value: true / false} (skill_done
+#                with "value", LOOKSTILL / CHECK); blocked is the bridge's own sonar stop; no_frame / no_place.
+
+- name: GOTO stopped by the sonar goes on, ENDED blocked, BLOCKED? TRUE - no 7024
+  version: v1.1
+  source: GOTO [100 0]  SAY ENDED  IF BLOCKED? [ BEEP ]
+  world: {skill_ends: [blocked]}
+  does: [GOTO 100 0, SAY blocked, BEEP]
+  ends: finished
+
+- name: GOTO with no route goes on, ENDED no_route
+  version: v1.1
+  source: GOTO [100 0]  SAY ENDED  IF ENDED = "no_route [ BEEP ]
+  world: {skill_ends: [{ended: no_route}]}
+  does: [GOTO 100 0, SAY no_route, BEEP]
+  ends: finished
+
+- name: GOTO stopped for a person, BLOCKED? stays the sonar's
+  version: v1.1
+  source: GOTO [100 0]  SAY ENDED  IF BLOCKED? [ BEEP ]
+  world: {skill_ends: [{ended: person}]}
+  does: [GOTO 100 0, SAY person]
+  ends: finished
+
+- name: a move done without a word is done
+  version: v1.1
+  source: SPIN 90  SAY ENDED
+  world: {skill_ends: [done]}
+  does: [SPIN 90, SAY done]
+  ends: finished
+
+- name: SETXY stopped by the sonar still ends 7024
+  version: v1.1
+  source: SETXY 100 0  BEEP
+  world: {skill_ends: [blocked]}
+  does: [SETXY 100 0]
+  ends: {error: 7024, line: 1}
+
+- name: FIND not found still ends 7050, ENDED untouched
+  version: v1.1
+  source: FIND "ball  BEEP
+  world: {skill_ends: [not_found]}
+  does: [FIND ball]
+  ends: {error: 7050, line: 1}
+
+- name: ENDED before any move is the empty word
+  version: v1.1
+  source: SAY ENDED  SAY ( ENDED = " )  SAY WORD? ENDED  SAY COUNT ENDED
+  does: ["SAY ", SAY TRUE, SAY TRUE, SAY 0]
+  ends: finished
+
+- name: an old word's end leaves ENDED as it was
+  version: v1.1
+  source: GOTO [10 0]  FIND "ball  SAY ENDED
+  world: {skill_ends: [{ended: seen}, done]}
+  does: [GOTO 10 0, FIND ball, SAY seen]
+  ends: finished
+
+- name: MAYBES gives the engine's list
+  version: v1.1
+  source: SAY FIRST MAYBES "ball  SAY COUNT MAYBES "ball
+  world: {answers: [[[120, 40], [-30, 200]], [[120, 40], [-30, 200]]]}
+  does: [MAYBES ball, SAY 120 40, MAYBES ball, SAY 2]
+  ends: finished
+
+- name: GLIMPSES and an empty answer
+  version: v1.1
+  source: SAY ITEM 2 FIRST GLIMPSES "ball  SAY EMPTY? WHERE "ball
+  world: {answers: [[[[100, 50], -10, 20]], []]}
+  does: [GLIMPSES ball, SAY -10, WHERE ball, SAY TRUE]
+  ends: finished
+
+- name: a map question with no answer ends 7052
+  version: v1.1
+  source: SAY POS  BEEP
+  world: {answers: [null]}
+  does: [POS]
+  ends: {error: 7052, line: 1}
+
+- name: FREE? and INAREA? answer true or false
+  version: v1.1
+  source: IF FREE? [0 50] [ BEEP ]  IF INAREA? [0 50] [ BEEP ]
+  world: {answers: [true, false]}
+  does: ["FREE? 0 50", BEEP, "INAREA? 0 50"]
+  ends: finished
+
+- name: RULEOUT and MISSED wait for the engine and go on
+  version: v1.1
+  source: RULEOUT [10 20]  MISSED [30 40]  BEEP
+  world: {answers: [true, true]}
+  does: [RULEOUT 10 20, MISSED 30 40, BEEP]
+  ends: finished
+
+- name: RULEOUT with no answer ends 7052
+  version: v1.1
+  source: RULEOUT [10 20]  BEEP
+  world: {answers: [null]}
+  does: [RULEOUT 10 20]
+  ends: {error: 7052, line: 1}
+
+- name: SEE? with no answer is still FALSE
+  version: v1.1
+  source: IF SEE? "ball [ BEEP ]
+  world: {answers: [null]}
+  does: ["SEE? ball"]
+  ends: finished
+
+- name: LOOKSTILL gives the engine's value
+  version: v1.1
+  source: IF LOOKSTILL 45 1 [ BEEP ]  IF LOOKSTILL 45 1 [ BEEP ]  IF CHECK "ball [10 10] [ BEEP ]
+  world: {skill_ends: [{value: true}, done, {value: true}]}
+  does: [LOOKSTILL 45 1000, BEEP, LOOKSTILL 45 1000, CHECK ball 10 10, BEEP]
+  ends: finished
+
+- name: LOOKFOR goes with every move until cleared
+  version: v1.1
+  source: LOOKFOR "ball  GOTO [0 100]  LOOKFOR "  GOTO [0 0]
+  world: {skill_ends: [done, done]}
+  does: [LOOKFOR ball, GOTO 0 100 LOOKFOR ball, LOOKFOR, GOTO 0 0]
+  ends: finished
+
+- name: GOTO to a place the map has no name for ends 7068
+  version: v1.1
+  source: GOTO "attic  BEEP
+  world: {skill_ends: [no_place]}
+  does: [GOTO attic]
+  ends: {error: 7068, line: 1}
+  message_has: "I don't know a place called attic."
+
+- name: an engine without this run's frame ends a GOTO 7052
+  version: v1.1
+  source: GOTO [10 0]  BEEP
+  world: {skill_ends: [no_frame]}
+  does: [GOTO 10 0]
+  ends: {error: 7052, line: 1}
+
+- name: STOP during a GOTO
+  version: v1.1
+  source: GOTO [10 0]  BEEP
+  world: {skill_ends: [stop]}
+  does: [GOTO 10 0]
+  ends: {error: 7040, line: 1}

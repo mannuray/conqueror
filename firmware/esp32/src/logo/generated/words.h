@@ -4,7 +4,7 @@
 namespace cq {
 namespace logo {
 namespace gen {
-enum class InType : uint8_t { kNumber, kCondition, kAny, kSide, kColour, kLook, kSound, kNotes, kText, kThing, kList, kBlock, kTemplate, kTemplateBlock };
+enum class InType : uint8_t { kNumber, kCondition, kAny, kSide, kColour, kLook, kSound, kNotes, kText, kThing, kPerson, kList, kBlock, kTemplate, kTemplateBlock, kSpot, kPlace };
 enum class WordKind : uint8_t { kCommand, kReporter, kControl, kOperator, kConstant };
 enum : uint8_t { kNeedEncoders = 1, kNeedAi = 2 };
 struct InputSpec { const char* name; InType type; bool has_range; int32_t min_milli; int32_t max_milli; const char* unit; const char* what; };
@@ -60,8 +60,26 @@ inline constexpr InputSpec kIn66[] = {{"x", InType::kNumber, true, -1000000, 100
 inline constexpr InputSpec kIn67[] = {{"metres", InType::kNumber, true, 0, 10000, "m", "a metres"}};
 inline constexpr InputSpec kIn68[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
 inline constexpr InputSpec kIn69[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
-inline constexpr InputSpec kIn70[] = {{"thing", InType::kAny, false, 0, 0, "", "a thing"}, {"seconds", InType::kNumber, true, 1000, 60000, "s", "a seconds"}};
-inline constexpr InputSpec kIn71[] = {{"thing", InType::kAny, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn70[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}};
+inline constexpr InputSpec kIn71[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}, {"cm", InType::kNumber, true, 20000, 100000, "cm", "a cm"}};
+inline constexpr InputSpec kIn72[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}, {"seconds", InType::kNumber, true, 1000, 60000, "s", "a seconds"}};
+inline constexpr InputSpec kIn74[] = {{"thing", InType::kAny, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn76[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn77[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn78[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn79[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn80[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn83[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn86[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn87[] = {{"spot", InType::kPlace, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn88[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}, {"cm", InType::kNumber, true, 20000, 150000, "cm", "a cm"}};
+inline constexpr InputSpec kIn89[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}, {"seconds", InType::kNumber, true, 1000, 600000, "s", "a seconds"}};
+inline constexpr InputSpec kIn90[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}, {"cm", InType::kNumber, true, 28000, 100000, "cm", "a cm"}};
+inline constexpr InputSpec kIn91[] = {{"angle", InType::kNumber, true, -360000, 360000, "deg", "an angle"}};
+inline constexpr InputSpec kIn92[] = {{"pan", InType::kNumber, true, -90000, 90000, "deg", "a pan"}, {"seconds", InType::kNumber, true, 200, 5000, "s", "a seconds"}};
+inline constexpr InputSpec kIn93[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}, {"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn94[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn95[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
 
 inline constexpr WordSpec kWords[] = {
     {"FORWARD", WordKind::kCommand, 1, kNeedEncoders, 1, kIn0, "FORWARD 50", "", true},
@@ -134,10 +152,34 @@ inline constexpr WordSpec kWords[] = {
     {"AREA", WordKind::kCommand, 2, kNeedAi, 1, kIn67, "AREA 3", "", true},
     {"SEE?", WordKind::kReporter, 2, kNeedAi, 1, kIn68, "IF SEE? \"ball [ SOUND FANFARE ]", "", false},
     {"HOWFAR", WordKind::kReporter, 2, kNeedAi, 1, kIn69, "IF HOWFAR \"ball < 50 [ BEEP ]", "", false},
-    {"FOLLOW", WordKind::kCommand, 3, kNeedAi, 2, kIn70, "", "", true},
-    {"HOWMANY", WordKind::kReporter, 3, kNeedAi, 1, kIn71, "", "", false},
+    {"FACE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 1, kIn70, "FACE \"baby", "", true},
+    {"ESCAPE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn71, "ESCAPE \"baby 80", "", true},
+    {"FOLLOW", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn72, "FOLLOW \"baby 5", "", true},
+    {"CAUGHT?", WordKind::kReporter, 2, 0, 0, nullptr, "IF CAUGHT? [ WAIT 3 ]", "", false},
+    {"HOWMANY", WordKind::kReporter, 3, kNeedAi, 1, kIn74, "", "", false},
+    {"POS", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "SAY POS", "", false},
+    {"WHERE", WordKind::kReporter, 3, kNeedAi, 1, kIn76, "SAY WHERE \"ball", "", false},
+    {"INAREA?", WordKind::kReporter, 3, kNeedAi, 1, kIn77, "IF INAREA? [100 0] [ GOTO [100 0] ]", "", false},
+    {"REMEMBER", WordKind::kReporter, 3, kNeedAi, 1, kIn78, "SAY REMEMBER \"ball", "", false},
+    {"MAYBES", WordKind::kReporter, 3, kNeedAi, 1, kIn79, "SAY MAYBES \"ball", "", false},
+    {"GLIMPSES", WordKind::kReporter, 3, kNeedAi, 1, kIn80, "SAY GLIMPSES \"ball", "", false},
+    {"UNSEEN", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "GOTO UNSEEN", "", false},
+    {"EDGES", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "SAY EDGES", "", false},
+    {"FREE?", WordKind::kReporter, 3, kNeedAi, 1, kIn83, "IF FREE? [0 100] [ GOTO [0 100] ]", "", false},
+    {"WANDERSPOT", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "GOTO WANDERSPOT", "", false},
+    {"ENDED", WordKind::kReporter, 3, 0, 0, nullptr, "IF ENDED = \"seen [ APPROACH \"ball 30 ]", "", false},
+    {"LOOKFOR", WordKind::kCommand, 3, kNeedAi, 1, kIn86, "LOOKFOR \"ball", "", true},
+    {"GOTO", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 1, kIn87, "GOTO [0 100]", "", true},
+    {"GOTO.NEAR", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn88, "GOTO.NEAR [100 50] 50", "", true},
+    {"GOTO.FOR", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn89, "GOTO.FOR WANDERSPOT 10", "", true},
+    {"APPROACH", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn90, "APPROACH \"ball 30", "", true},
+    {"SPIN", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 1, kIn91, "SPIN 90", "", true},
+    {"LOOKSTILL", WordKind::kReporter, 3, kNeedAi, 2, kIn92, "IF LOOKSTILL 45 1 [ BEEP ]", "", true},
+    {"CHECK", WordKind::kReporter, 3, kNeedAi, 2, kIn93, "IF CHECK \"ball [100 50] [ BEEP ]", "", true},
+    {"RULEOUT", WordKind::kCommand, 3, kNeedAi, 1, kIn94, "RULEOUT [100 50]", "", true},
+    {"MISSED", WordKind::kCommand, 3, kNeedAi, 1, kIn95, "MISSED [100 50]", "", true},
 };
-inline constexpr uint8_t kWordCount = 72;
+inline constexpr uint8_t kWordCount = 96;
 
 struct Alias { const char* alias; uint8_t word; };
 inline constexpr Alias kAliases[] = {{"FD", 0}, {"BK", 1}, {"RT", 2}, {"LT", 3}, {"OP", 43}, {"BF", 46}, {"BL", 47}, {"SE", 55}};
@@ -147,15 +189,21 @@ inline constexpr const char* kSides[] = {"LEFT", "RIGHT"};
 inline constexpr uint8_t kSidesCount = 2;
 inline constexpr const char* kColours[] = {"RED", "GREEN", "BLUE", "YELLOW", "PURPLE", "WHITE", "ORANGE", "OFF"};
 inline constexpr uint8_t kColoursCount = 8;
-inline constexpr const char* kLooks[] = {"LEFT", "RIGHT", "UP", "DOWN", "HOME"};
-inline constexpr uint8_t kLooksCount = 5;
+inline constexpr const char* kLooks[] = {"LEFT", "RIGHT", "UP", "DOWN", "HOME", "AHEAD"};
+inline constexpr uint8_t kLooksCount = 6;
 inline constexpr const char* kSounds[] = {"STARTUP", "READY", "SELFTEST_FAIL", "CHIRP_UP", "CHIRP_DOWN", "BLIP", "TICK", "JINGLE", "THINKING", "OUCH", "ERROR", "SUCCESS", "FANFARE", "SAD", "SAFETY_CHIRP", "ACK_BLIP", "FAIL", "CONFIRM", "QUESTION", "OK_CHIRP", "GRUMBLE", "SCAN", "GOODBYE", "HORN"};
 inline constexpr uint8_t kSoundsCount = 24;
+inline constexpr const char* kPersonWords[] = {"baby", "person", "kid"};
+inline constexpr uint8_t kPersonWordCount = 3;
+// How a move ended (ENDED, Tank Logo LLD §29.3); kNone = the empty word, before the first move
+enum class EndWord : uint8_t { kNone, kDone, kSeen, kGlimpse, kNearer, kBlocked, kPerson, kOutsideArea, kNoRoute, kTime, kNoRoom, kLost };
+inline constexpr const char* kEndWords[] = {"", "done", "seen", "glimpse", "nearer", "blocked", "person", "outside_area", "no_route", "time", "no_room", "lost"};
+inline constexpr uint8_t kEndWordCount = 12;
 
 struct Rgb { uint8_t r; uint8_t g; uint8_t b; };  // indexed like kColours
 inline constexpr Rgb kColourRgb[] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 200, 0}, {160, 0, 255}, {255, 255, 255}, {255, 100, 0}, {0, 0, 0}};
 struct LookDeg { int16_t pan; int16_t tilt; bool home; };  // indexed like kLooks; right / up = +
-inline constexpr LookDeg kLookDeg[] = {{-60, 0, false}, {60, 0, false}, {0, 30, false}, {0, -30, false}, {0, 0, true}};
+inline constexpr LookDeg kLookDeg[] = {{-60, 0, false}, {60, 0, false}, {0, 30, false}, {0, -30, false}, {0, 0, true}, {0, -15, false}};
 
 inline constexpr const char* kReserved[] = {"END", "UNTIL", "MAKE", "RUN", "FOR", "WHEN"};
 inline constexpr uint8_t kReservedCount = 6;
@@ -196,6 +244,11 @@ inline constexpr ErrorText kErrors[] = {
     {7032, "{word} has two inputs called :{name} \342\200\224 give each its own name."},
     {7033, "A number got too big on line {line} (more than 1000000)."},
     {7034, "The tank's body stopped answering."},
+    {7035, "The tank ran out of memory for lists on line {line}."},
+    {7036, "{word} needs a list with something in it - this one is empty (line {line})."},
+    {7037, "ITEM {n}: the list has only {count} items."},
+    {7038, "{name} isn't one of your words - {word} needs the name of one, or a [ ] template."},
+    {7039, "{word} needs one of your words with {n} input(s) here - {name} has {has}."},
     {7040, "Stopped by you."},
     {7041, "The time limit (5 minutes) is up."},
     {7042, "The battery is low."},
@@ -213,16 +266,27 @@ inline constexpr ErrorText kErrors[] = {
     {7057, "{word} moves the tank - only the main program can do that, not LAUNCH."},
     {7058, "Only one LAUNCH can run at a time."},
     {7059, "OUTPUT can't be used inside LAUNCH - the launched part gives nothing back."},
+    {7060, "The game can't start - the tank's speed limit isn't set or didn't reach the tank."},
+    {7061, "The game needs the seeing test first."},
+    {7062, "FACE, ESCAPE and FOLLOW are for a person in a game."},
+    {7063, "The game's time limit (15 minutes) is up."},
+    {7064, "The AI helper couldn't do that just then."},
+    {7065, "The game is holding still - press STOP first."},
+    {7066, "The game stopped: no news of where the person is. Press STOP to go on."},
+    {7067, "{word} needs a spot - two numbers like [30 50]."},
+    {7068, "I don't know a place called {thing}."},
 };
-inline constexpr uint8_t kErrorCount = 51;
+inline constexpr uint8_t kErrorCount = 65;
 
 inline constexpr uint16_t kSourceBytes = 8192;
 inline constexpr uint8_t kMaxProcs = 64;
 inline constexpr uint8_t kNameChars = 32;
 inline constexpr int32_t kNumberAbsMaxMilli = 1000000000;
 inline constexpr uint16_t kRunTimeS = 300;
+inline constexpr uint16_t kGameRunTimeS = 900;
 inline constexpr uint8_t kWaitS = 60;
 inline constexpr uint8_t kNesting = 100;
+inline constexpr uint32_t kListCells = 50000;  // the list pool (LLD §28.3)
 
 }  // namespace gen
 }  // namespace logo

@@ -3511,4 +3511,1118 @@ tank link and the STOP wiring, and the copies had drifted - some in STOP.
 - **The three LLDs approved (owner, 2026-11-09: "yes").** Plans next: P0 merged first, then the bridge's game mode,
   the engine's person watch and game skills, the Logo words with the lesson and `/ai`'s GAMES card.
 - **Plan P0 merged into main 2026-11-09 (owner: "yes")** - the tool and `person_range` under the game; the crawling
-  test itself still waits (§223).
+  test itself still waits (§223).- **Plan G1 written (2026-11-09):** `docs/superpowers/plans/2026-11-09-plan-g1-game-mode.md` - game mode on the
+  bridge first (no engine game skills yet): `GameMode` / `KeepOut` pure, one gate at `BodyLink::sendDrive`, the
+  ENVELOPE frame, the checker's game flag from `CAUGHT?` (the one game word needing no engine skill, so the stand
+  checks need no person: a stand-in engine, `tools/smoke/fake_person.py`, streams the estimates), 7060 / 7061, a
+  game run's 15 minutes, `game_cap_pct` measured on the floor with `tools/smoke/game_cap.py`.
+
+## 226. Plan G1 built - game mode on the bridge (2026-11-09, branch `plan-g1-game-mode`)
+- Built natively: `GameMode` / `KeepOut`, one gate at `BodyLink::sendDrive`, the ENVELOPE, `CAUGHT?` and the game
+  flag, the engine's `people` / `person` / `game` / `back_ok` messages, `GameController`, the Logo hooks, the cap
+  setting, the wiring; `tools/smoke/fake_person.py` and `game_cap.py`. 986 bridge tests, the bridge builds (`/ai`
+  31 627 B, `/logo` 30 966 B).
+- **Rulings:** the gate a function pointer (no `virtual`: one implementation); `CAUGHT?` level 2 (v1 refuses level
+  3); 7063 for a game's 15 minutes; back_ok asked by the gate (the program's flow unchanged); I2 any STOP releases
+  Held, a run start while Held is 7052; I5 only the Uno's stall is caught; cameras not gated in Held.
+- **Opus final review:** 2 critical (a restarted Uno never re-armed; the arming ack not tied to its envelope) and 7
+  important found and fixed with failing tests first (bridge LLD R34.9). Two fixes live only in the composition root
+  (a stall / a block in a game) - checked on the stand.
+- **Next with the owner:** the stand checks with the stand-in engine, then `game_cap.py` on the floor; then Plan G2
+  (the engine's PersonWatch and FACE / ESCAPE / FOLLOW).
+
+## 227. Plan G2 written - the engine's side of the people games (2026-11-09; owner: "yes" to G2 then G3)
+- `docs/superpowers/plans/2026-11-09-plan-g2-person-watch.md`: `PersonWatch` (pessimistic, the sonar near and
+  ahead, a countdown when last seen close), the person boxes kept before the guard, the room map's free-floor times
+  and `TrustedFloor` (5 s), FACE / ESCAPE / FOLLOW as Z7 skills, the skill server's game messages (people, the person
+  stream only between game on / off, back_ok, the person words only for the game words), and a passed seeing test
+  writing `config/person-seeing.yaml` (a worse result removes it - locked again).
+- Found while planning: the engine already backs up (`curves.py`'s backing, used by Recovery), so ESCAPE needs no
+  new kind of command; the room map knew *that* floor was seen, not *when* - a per-cell time is added.
+- Plan G3 (the Logo words, the lesson, the GAMES card) follows; the real game needs P0 (the owner's lock).
+
+## 228. Plan G2 built - the engine's side of the people games (2026-11-10, branch `plan-g2-person-watch`)
+- Built natively, task by task (AI engine LLD §28.9): `PersonWatch` fed from each used picture's person boxes,
+  the room map's free-floor times and `TrustedFloor`, FACE / ESCAPE / FOLLOW, the skill server's game messages and
+  a passed seeing test writing `config/person-seeing.yaml`. The engine suite: 960 → 1005 tests.
+- Found while building: the gate drops every picture taken spinning faster than 45°/s, so a turning tank sees no
+  one - the game skills remember the person as a floor point, turn by the odometry, and count "lost" only while
+  standing; a simulated person at 60° was outside the camera's ±41° until the camera was panned their way.
+- Calls made (ledger): the pass is keyed to the YOLO-World weights and the calibration date (a taught word keeps
+  it); the stream sends at 10 Hz and streams "unseen" before anyone is seen; FOLLOW stops within setxy's 15 cm of
+  its goal (the goal is never inside the follow distance); ESCAPE's away leg aims 15 cm past `cm`.
+- Next with the owner: G1's stand checks and P0, then `cq-drive serve` from this branch with an adult and
+  `REPEAT 30 [ IF CAUGHT? [ WAIT 3 ] FACE "person WAIT 1 ]` (the floor, STOP in hand); then Plan G3.
+
+## 229. Turning pictures count for the person; ESCAPE turns 90° (owner, 2026-11-10: "yes")
+- Plan G2's final review found two clashes with the bridge's game rules (R34): pictures taken spinning were not
+  used, so during any turn the person's estimate aged past the bridge's 300 ms deadman (FACE's turns stutter, over
+  1 s the game holds, 7052); and ESCAPE's 180° turn put the person behind the camera, where the bridge's "hold, then
+  look" blocks the drive away.
+- Decided: (1) the person check also uses pictures skipped only for turning (the gyro's heading places them, as
+  FIND's glimpses) - no bridge change; (2) ESCAPE turns about 90° to a side with a route, keeps the camera on the
+  person and drives sideways away, then turns back - the person stays in view, R34 unchanged (no exemption
+  loosening a safety rule). AI engine LLD §28.9.
+- As built: ESCAPE picks its side with the sonar after the 90° turn (the camera, kept on the person, never sees
+  beside the tank, and the near 30 cm is its blind zone); a shut side → the other side, both shut → facing the
+  person again, `no_way`; the camera may pan to ±90° on the sideways leg. A sidestep leaves the crawler's path but
+  gains only ~10 cm of distance - to judge on the floor whether ESCAPE should turn a little more than 90°.
+
+## 230. Plan G3 written - the game words, lesson 6 and the GAMES card (2026-11-10; owner: "yes")
+- `docs/superpowers/plans/2026-11-10-plan-g3-game-words.md`: the `person` input type and `FACE` / `ESCAPE` /
+  `FOLLOW` (level 2, 7062), the bridge's `skill_start` for them and `"game":true` on person questions, lesson 6
+  "Chase with the baby", the AI feed's `people` and person distance for the page, and the GAMES card on PLAY.
+- Calls made while planning: the card's distance and lock come from the engine's AI feed (the page already reads
+  it) - the bridge's game event keeps only the state and the caught count; START runs lesson 6's text with the
+  grown-ups' numbers through the page's existing one-line run path; FOLLOW's follow distance stays the engine's
+  default (no Logo input). Built after G1 and G2 are merged (it uses both).
+
+## 231. Plan G3 built - the game words, lesson 6 and the GAMES card (2026-11-10, branch `plan-g3-game-words`)
+- Built natively on a branch that merged G1 and G2 first (not main - the owner asked to build before the tank
+  checks): the `person` input and `FACE` / `ESCAPE` / `FOLLOW` (Tank Logo LLD §27.8), the bridge's `skill_start` for
+  them and `"game":true` on person questions (bridge LLD R34.10), lesson 6, the AI feed's `people` / `person` (AI
+  engine LLD §28.10) and the GAMES card on PLAY.
+- **Calls for the owner to check:** a game word that ends `lost` or `no_way` ends only the word (the program decides;
+  lesson 6 waits and looks again) - otherwise a baby crawling out of view would end the game; lesson 6 counts its
+  minutes with `TIMER` (a turn's length varies); START runs lesson 6 with the grown-ups' numbers clamped.
+- **The tank's source archive** (the `source` partition, bridge LLD R2.3) no longer fit with Spec 10's three plans
+  (1 968 364 B of 1 966 016 B): uv's lock files (~295 KB, regenerated by `uv sync`) stay in git but leave the tank's
+  copy (`**/uv.lock export-ignore`) - 1 872 295 B. Merging G1 and G2 into main alone would have hit the same wall.
+  **Owner, 2026-11-10: "1" - keep the lock files out of the tank's copy** (not a harder compression, not a bigger
+  partition). The `.gitattributes` line goes to main with the first of G1 / G2 / G3 merged.
+- Tests: bridge native 1006, web 142 (+ the GAMES card browser check), logo generator 35, engine 1019.
+
+## 232. Tank check: a page's own STOP released a held game - fixed (2026-11-10)
+- G1's floor checks with the stand-in engine (`fake_person.py`, the stand cap 60 %): 7061 without the seeing pass,
+  7060 without the cap, a 1 m game run, kept away as the person closed in, caught at ~28 cm (the program waited on
+  `CAUGHT?`) and released 2 s after the person was back beyond 50 cm, held 1.0 s after the engine went silent (7052).
+- **Found:** while held, the owner's first stick push did nothing, the second drove. The drive page sends its own
+  `{"t":"stop"}` when a thumb leaves the stick, and G1 released Held on any STOP (a ruling the G3 review let stand).
+  Spec 10 S12 says only a person pressing STOP: a STOP button now sends `"press":true` and only that releases Held
+  (bridge LLD R34.10). **Re-tested on the tank (a5a866f): passed** - held 1.0 s after the silence; the stick pushed
+  and released again and again for 29 s with zero track power; the STOP button released it (game off); the next push
+  drove.
+- **Noted for G1 (not safety):** a game's `FORWARD 10` stops at ~8 cm (the speed clamp under the motion service's
+  learned stop); the caught count carries over from one game to the next.
+
+## 233. The game's speed cap measured on the floor: 45 % (owner, 2026-11-10: "yes save 45")
+- `tools/smoke/game_cap.py` on the floor, straight drive_rate steps, speed from the encoders (counts_per_m 7517):
+  30 % 20.2, 35 % 22.3, 40 % 23.0, 45 % 24.4 (again 25.2, mean 24.8), 50 % 25.6 (again 25.1, mean 25.35), 55 %
+  28.1, 60 % 29.1 cm/s. Picked: the largest % whose mean speed is at most 25 cm/s (owner's target, §223) - **45 %**,
+  saved as `game_cap_pct` after the tank's button.
+- Why not 40 % (owner asked): the cap is the backstop under the engine's own 25 cm/s (`v_cap_cms`); below it the
+  Uno would clip the engine's slow commands and its rate loop would run saturated (bridge LLD R34.2).
+- **Re-measure once with a full battery** (PWM speed rises with the voltage); over 25 cm/s then → 40 %.
+- The first run was wrong and never saved: speeds zig-zagged (60 % 16.9, 65 % 31.2, 70 % 18.7) - the tool's STOP
+  between steps held every other step's start. Fixed: it eases off with drive_rate 0, covers 30-60 % (25 cm/s lies
+  below 50 %), repeats the two steps either side of the target and refuses a table whose speed falls with more power
+  or whose repeats disagree by more than 2 cm/s (tests in `tools/smoke/tests/test_game_tools.py`).
+
+## 234. The seeing test made simple: one crawl, the sonar as the ruler (owner, 2026-11-10: "B")
+- The owner found P0's 40 taped marks too complicated. Decided: **one continuous crawl straight ahead** - from
+  about 2 m to the tank and back, the camera at the driving tilt (-15 deg), the laptop speaking the steps - with the
+  **sonar as the ruler** (no tape). `cq-person-test walk DIR` records it; `cq-person-test walk-score DIR` scores it.
+- Scoring: each picture with the sonar's reading at that moment; the pictures in bands by the sonar's distance -
+  0.3 (0.25-0.40), 0.5 (0.40-0.60), 1.0 (0.85-1.15), 1.5 (1.30-1.70), 2.0 (1.80-2.20) m; P0's bar in each band:
+  at least 5 pictures, the person seen in 8 of 10 (a box cut by the picture's bottom counts as seen, close), and
+  from 0.5 m the camera's distance within 10 cm of the sonar's up to 1 m, 20 % beyond, in 8 of 10 seen. Every band
+  passes → the seeing pass (`config/person-seeing.yaml`, AI engine LLD §28.6); anything less removes it.
+- **Not tested by this (owner accepted):** a person off to the side (the sonar sees only +-12 deg ahead), the level
+  camera, still versus crawling separately. The 40-mark test (`record` / `score`) stays for later.
+
+
+## 235. The first crawl: the camera misses the arms up close - the sonar with a hand allowance (owner, 2026-11-11: "yes")
+- **The crawl (`recordings/walk-20261111-3`, git-ignored):** 4 of 5 bands passed; 0.5 m failed on distance (45 of
+  147 within 10 cm). Seen in every band (147-326 pictures each, 92-100 % seen). The owner stopped about 36 cm from
+  the tank by the sonar.
+- **Why, from the pictures (derived: the camera's distance per picture against the sonar's latest reading before
+  it, YOLO-World, depth tilt fix on):**
+  1. The sonar's beam passes between a crawling person's arms and hits the body; the hands are nearer. Where the
+     camera's box held the hands, sonar minus camera was 0.17 m median (p80 0.20, p95 0.22) at 0.35-0.6 m, 0.10-0.12
+     m median further out.
+  2. Close and still, the detector often boxes only the body and knees, missing the arms: at 0.35-0.40 m by the
+     sonar the camera read **farther** than the sonar in 32 of 49 pictures (about 0.6 m with the hands at ~0.3 m) -
+     the unsafe direction. One-sided re-scoring (farther fails, nearer up to 15 / 20 / 25 cm passes) leaves the
+     camera alone at 8-35 % at 0.35-0.40 m and 47-79 % at 0.5 m: crawling again would not pass.
+  3. "The nearer of camera and sonar" alone is not enough: the sonar sees the body, ~20 cm behind the hands.
+- **Decided (owner, "yes"):**
+  - **A. The tank uses the sonar minus a 20 cm hand allowance up close** (bridge LLD R34.11): in a game, while the
+    person is seen within 12 deg of straight ahead (the sonar's beam), their distance is the nearer of the camera's
+    and the sonar's minus 20 cm (never below 0). Caught therefore fires at a sonar reading of 50 cm or less with the
+    person ahead; the keep-out and the release use the same number. On the bridge, so it holds when the laptop
+    stalls. A wall in front can also count as caught - a stop and a beep, the safe side. **Known limit:** a person
+    very close but outside the beam is the camera's alone (turns keep 35 cm); checked on the floor.
+  - **B. The seeing test scores the camera where the game relies on it** (AI engine LLD §28.11): seen in 8 of 10 in
+    every band (unchanged); distance from 1 m out only, one-sided and bounded - never more than the old tolerance
+    farther (10 cm to 1 m, 20 % beyond), never more than 25 cm nearer (the hands ahead of the body); 0.3 and 0.5 m
+    are seeing only, the sonar rule taking over the distance there. Looser up close by the owner's decision.
+  - **C. Then one more crawl, and a stand check** that a sonar reading under 50 cm with the person ahead catches.
+- **Built and stand-checked 2026-11-11** (bridge `cd53103`, engine `38a7d4b`; flashed over WiFi, app + source):
+  - The first crawl re-scored under B: all 5 bands pass (1.0 m 182/187, 1.5 m 157/161, 2.0 m 315/326 within the
+    one-sided bounds; 0.3 / 0.5 m seen 197/214, 147/151) - the seeing pass written.
+  - Stand check (tank on its stand, nothing drives; a game run asking `SEE? "person` once a second, the laptop
+    speaking the cues; game events read from the bridge): the owner at ~80 cm, no box - playing, no catch (two
+    runs); a box put ~40 cm in front of the sonar - **caught** (the camera still saw the owner at ~80 cm), **the beep
+    heard** (owner); box away - released ~12 s after the cue (beyond 50 cm for 2 s, the reach to take it counted).
+  - Still to do: one more crawl in to ~10 cm to confirm the pass on a fresh recording; the caught count still carries
+    over between games (G1 follow-up).
+  - Flash note: the OTA password is read with `grep '^#define CQ_OTA_PASSWORD'` - a plain grep also caught the
+    comment above it and the upload hung on "Authentication Failed".
+- **The confirming crawl (`walk-20261111-4`) failed 1.5 and 2.0 m on seeing** (61/92, 147/254; distance fine where
+  seen): going back the owner turned round - from behind on all fours YOLO-World saw them 6 of 37 at 1.5 m (coming
+  in, facing: 55 of 55); and at the start, facing the tank at ~2 m with bright light from the doorway behind, 143
+  of 247. Decided (owner, "yes"): the spoken step now says crawl backwards still facing the tank; the light set as
+  the first crawl; one more crawl. If 2 m still misses in that light, options come back to the owner - the test is
+  not loosened. Unseen is safe in a game (forward and turns held after 1 s); far seeing against a bright background
+  is a known limit.
+- **The crawl after that (`walk-20261111-5`, 2026-11-11) passed every band** - the seeing pass written: seen 0.3 m
+  180/182, 0.5 m 200/202, 1.0 m 196/196 (distance 196/196), 1.5 m 62/62 (54/62), 2.0 m 262/302 (238/262). 2 m is
+  the weakest (87 % seen against the 80 % bar).
+
+## 236. FACE on the floor did not turn - an edge sighting, the camera re-centred, three causes behind 7052 (owner, 2026-11-11: "yes")
+- **What happened (floor and stand, 2026-11-11):** `REPEAT 30 [ IF CAUGHT? [ WAIT 3 ] FACE "person WAIT 1 ]` never
+  turned the tank. The first runs were spoiled by our setup: a stopped helper's Python child stayed connected (two
+  skill servers), and `--record` slowed the helper so the person messages arrived over 300 ms old (held at once).
+  The tank takes 4 WebSocket clients: the helper uses 2. With one helper and a scratch log of its link (every
+  skill_start / end / reply, the person message once a second) a stand run showed:
+  1. The owner was ~70 deg to the side. The first picture caught them at the picture's side edge, so the box read
+     31 deg; FACE pans within 35 deg, so it panned the camera and ended `done` - the tank never turned. With the
+     camera panned the whole person was in view: 69 deg.
+  2. The next FACE began by re-centring the camera (`cq-drive serve` sends pan 0 at every word's start), lost the
+     person and ended `lost`.
+  3. The person messages reached the tank 180-310 ms old against the bridge's 300 ms freshness: some were dropped,
+     the drive held, the lease's deadman ended the word, the run ended 7052.
+  4. 7052 "The AI helper stopped answering" was shown for three different things (held at a run's start, the
+     engine's refusal "stale", the deadman) and sent us the wrong way twice.
+- **Checked, not a bug:** the pan's sign. `cam_set` pan -30 points the camera to the tank's left (owner, by eye);
+  telemetry reads servo 120 (= 30 deg left through `from_servo`); the camera model turns the same way.
+- **Decided (owner, "yes"):**
+  1. **FACE never trusts a box touching the picture's side edge** (AI engine LLD §28.12): such a person is at least
+     that far round. FACE turns the tank toward them (from 35 cm, as before) and looks again; it ends `done` only on
+     a sighting not at the side edge (at most 3 looks, then done as it is).
+  2. **Game words keep the camera where it points** at a word's start (pan unchanged, tilt to the driving tilt); the
+     other words still start from straight ahead.
+  3. **7052 split** (Tank Logo LLD §27.9): 7064 "The AI helper couldn't do that just then." (the engine's
+     skill_failed `stale`), 7065 "The game is holding still - press STOP first." (a run started while held), 7066
+     "The game stopped: no news of where the person is. Press STOP to go on." (held during a run). 7052 stays for
+     the deadman and the helper's link closing.
+  4. **The 300 ms freshness:** measure first where the age goes (the picture's capture to arrival, detection, depth,
+     the send); the numbers go to the owner, who decides between a quicker helper and a longer limit (a longer limit
+     needs a longer stopping distance - bridge R34's reaction time).
+- **Built 2026-11-11** (`896a741` the codes, `db5c9be` FACE / the camera; flashed). **Floor run with the owner ~70
+  deg to the side:** never in a single picture (the camera sees +-41 deg), so every FACE ended `lost` and nothing
+  moved - the run did not test the edge fix (our instruction: ~45-50 deg puts them at the picture's edge).
+- **The age measured** (scratch log of `cq-drive serve`, ~30 s of pictures, median / 90th percentile, ms; bridge
+  clock from the capture): arrived at the laptop 92 / ~115, the person estimate 133 / ~155, **sent 182 / ~210**
+  against the bridge's 300. About 50 ms is the stream's fixed 10 Hz beat (a fresh estimate waits up to 100 ms).
+
+## 237. The person sent as soon as it is known; FACE looks toward where they were last seen (owner, 2026-11-11: "yes do all")
+- **The stream sends each new estimate at once** (AI engine LLD §28.13): `PersonStream` checks every
+  `PERSON_POLL_S` (20 ms) and sends when `PersonWatch.last_us` changed, and at least every `PERSON_EVERY_S` (100 ms)
+  otherwise (unseen, the countdown). Saves ~50 ms on average, no safety traded: **the bridge's 300 ms stays.**
+- **FACE looks before it gives up:** nobody in view yet, but the estimate remembers a bearing beyond 30 deg (the
+  person was seen there): the camera pans that way (up to `FACE_LOOK_PAN_DEG` 60, the camera then covers ~100 deg),
+  and FACE waits `FACE_LOOK_S` (1.5 s) for a sighting before `lost`. Once; never a blind turn of the tank.
+- Then the floor re-run with the owner ~45-50 deg to the side (partly in view).
+
+## 238. A tank restart left the person stuck at 0 cm (bug, 2026-11-11)
+- **Seen:** the FACE floor re-run straight after the owner restarted the tank, with the helper (`cq-drive serve`)
+  left running. Every `person` message read `d_cm` 0 while the bearing moved normally (-32 to -39 deg, the owner
+  to the right): the first FACE ended `caught` at once, and the rest ended `done` without a turn (FACE turns only
+  from 35 cm). The program's 120 s ran past the runner's 100 s timer.
+- **Cause:** the bridge's capture clock starts from zero at power-on. `PersonWatch` kept its 0.3 s window of
+  readings across the restart, and a window that drops only entries older than the newest one never dropped the
+  old clock's: the nearest reading from before the restart (the owner handling the tank) stayed the minimum. The
+  pose filter, the object tracker and the sightings already start afresh on a clock going back; the person watch
+  was missed.
+- **Fixed** (AI engine LLD §28.1): a picture more than `RESTART_US` (1 s) older than the last means a restart:
+  `PersonWatch` forgets its window, its coming / going list and its last sighting. The same 1 s rule as the
+  recorder's. Test `test_a_tank_restart_starts_the_watch_afresh`. Safety unchanged (a stuck 0 was the safe side:
+  caught, nothing moved).
+- The FACE re-run at 45-50 deg is still to do; the runner's timer goes to 160 s.
+
+## 239. FACE turned on the floor; a person seen without a distance counts as seen (owner, 2026-11-11: "A")
+- **Floor runs after §238** (helper log with each picture's camera and the tank's heading; the owner seated
+  cross-legged ~1 m away, ~34 deg right, the whole time): **FACE turned the tank ~40 deg right toward the owner**
+  at the start (the box at the picture's right edge, §236's edge rule; the owner saw it turn). Afterwards the
+  owner read ~11 deg left of ahead, which is right (a slight overshoot). The earlier "person on the left"
+  (§238's run) was the same turn: the log samples drives once a second and missed it.
+- **Found:** with the camera straight on a seated adult ~1 m away, the detector's box often covers only the upper
+  body (the crossed legs left out): its bottom is at or above the horizon ("sky") and gave no distance, so the
+  person counted as not seen. The game ended held, 7066, at round 25; one FACE ended `lost`.
+- **Decided (owner, "A"):** a sky person box counts as **seen** (AI engine LLD §28.2):
+  - its bearing from the box's bottom centre through the camera (the ray's direction in the tank's frame);
+  - its distance the **last measured** one (a ranged box) when at most `SKY_HOLD_US` (1 s) old, else
+    `CUT_M` (35 cm, "close", as a box cut by the picture's bottom) - then minus 2 sigma as every reading, so
+    an old or missing distance reads caught;
+  - one more candidate: the nearest of cut / ranged / sky wins (S2, unsure = nearer); `sure` 0.6.
+  - "Last measured" includes the same picture: the detector often gives one person two boxes (an upper-body
+    sky box and a full one), so a sky box beside a measured one takes its distance. Not covered: a different,
+    nearer person seen only from the waist up beside one measured farther (rare; the nearer one's own distance
+    comes back as soon as a box reaches the floor).
+  - The cost (our call, the safe side): a false person box high in the picture, with no person measured in the
+    last second, now reads close and stops the game where it was ignored.
+- **The test's posture:** the floor tests also go on with the owner kneeling or crawling (Spec 10's floor check:
+  an adult crawling), whose hands on the floor give the box's bottom.
+- Spoken cues now in the voice Samantha (owner).
+- **Floor run after §239 (passed, 2026-11-11):** the owner ~0.6-0.7 m away, ~33 deg right. FACE turned the tank
+  once, ~32 deg right, at the start; all 30 FACE words ended `done`, none `lost`, the game never held; every
+  `person` message seen (34 of 34 sampled), reported 38-46 cm (the measured distance less 2 sigma), the bearing
+  settling at 2-3 deg - facing the owner. Sent age ~140-160 ms against the bridge's 300.
+
+## 240. "Kept away" ends a skill word normally (bug, owner 2026-11-11: "yes", then "simplify it")
+- **Seen:** the FACE following round ended 7052 "The AI helper stopped answering" twice, each time as FACE started a
+  turn. With every reply from the bridge logged: the person ~50 deg left at 36 cm (reported), FACE turning; the
+  bridge held the turn (R34: no turn at 35 cm or nearer - the estimate sat on the line), the hold passed
+  `kHoldEndMs` (300 ms) and the keep-out ended the move "kept away"; the helper's next `skill_drive` was refused
+  `NOT_OWNER` ("Another source has control") and the lease ran out: `skill_end` `deadman`, the run 7052.
+- **Cause (bridge):** "kept away" cancelled the motion primitive but never ended the **skill word** (the lease and
+  the runner). Caught already does both (`LogoController::onCaught`); kept away was missed.
+- **Fixed** (bridge LLD R34): `LogoController::onKeptAway` ends a running skill word normally - the lease
+  `skill_end` "ended", the runner's word done, the program goes on - then the motion is cancelled as before.
+  Safety unchanged (the tracks were held either way).
+- **Not done (owner: "simplify"):** a second, wider turn limit in FACE (40 cm) to stay off the bridge's 35 cm. The
+  bridge is the only judge of when a turn is too near; on the line FACE's word ends "kept away", not an error.
+- **Unexplained, to watch:** the earlier 7052 of the same kind came at ~43 cm reported; the bridge's game events
+  (held / released) are logged in full from now on.
+- **FACE following round on `9cd78d6` (passed, 2026-11-11):** the owner from the tank's right round to its left.
+  FACE turned ~23 deg right at the start; one turn held at the 35 cm line ended "kept away" (`skill_end` ended),
+  **no 7052**; caught at 30 cm (raw ~47 cm less the margin) with the beep (owner heard it), held still for the
+  minute the owner stayed near, playing again after they stepped back past 50 cm for 2 s; then two turns left
+  following them. All 30 rounds ran: 27 done, 2 lost (briefly out of view), 1 kept away.
+
+## 241. ESCAPE turns in steps, looking after each (owner 2026-11-12: "a")
+- **Floor run (2026-11-12, `9cd78d6`, `REPEAT 6 [ IF CAUGHT? [ WAIT 3 ] ESCAPE "person 40 WAIT 4 ]`):**
+  - Owner at ~1.1 m (measured): 0.64-0.67 m reported, under `ESCAPE_NEAR_M` 0.70 with the floor behind not
+    trusted, so all six words ended `no_way`, never moved. As designed (S11); the owner sat at ~1.9 m instead.
+  - From ~1.9 m (1.00 m reported) the sidestep began: a spin left at 65 deg/s with the camera panning in 20 deg
+    steps. The helper saw nobody for ~1 s (the spin blurs the pictures; they are dropped above `GATE_DPS`), and
+    the bridge's rule "unseen 1 s: no turn" (R34) cut the turn at ~72 deg, "kept away" (word done, §240).
+  - The tank then stood side-on to the owner; the next five ESCAPEs ended `no_way` "not in view" (ESCAPE starts
+    only with the person ahead; the test program had no FACE, lesson 6 has one each round).
+  - Caught at 14:21:31 when the owner came near (raw ~47 cm): stop + beep, as designed. No 7052, no held.
+- **The problem:** a 90 deg spin at 65 deg/s outlasts the bridge's 1 s unseen limit, so almost every sidestep
+  would be cut half-way.
+- **Options:** A, turn in steps of 30 deg, each followed by a new sighting (chosen); B, a slower spin (unsure the
+  camera keeps up); C, the helper counts the person as seen through its own spin (refused: it weakens the
+  bridge's unseen rule, never trade safety).
+- **Decided (owner: "a"):** ESCAPE's turns (away and back) go in steps of at most `TURN_STEP_DEG` 30 deg. After
+  each step the tank stands still until a sighting newer than the step's end; none within `STEP_LOOK_S` 1.5 s:
+  the word ends `lost` "the person is not in view" (it cannot turn back unseen either; the program goes on). The
+  bridge's rule is unchanged. AI engine LLD §28.14.
+- **Floor run after the steps (2026-11-12, `1a8dbff`, `REPEAT 6 [ IF CAUGHT? [ WAIT 3 ] FACE "person ESCAPE
+  "person 40 WAIT 4 ]`):** round 4's sidestep turned ~82 deg left in steps, looking after each, never cut; drove
+  ~20-25 cm sideways with the camera at its full pan; then nobody was seen for ~1.5 s, the turn back began on
+  that old sighting and the bridge cut it ("kept away"). Rounds 2-3: 0.70 m reported, `no_way` (near); round 1 and
+  5-6: not in view (5-6: the owner ~98 deg aside, beyond FACE's 60 deg look). No 7052, no held, no caught.
+- **Decided (owner: "yes"):** turn only from a fresh sighting. Before every step (the first too), a sighting
+  older than `STEP_FRESH_S` 0.5 s: the tank stands still and looks (the same `STEP_LOOK_S` 1.5 s, else `lost`).
+  AI engine LLD §28.14.
+- **Floor runs after the fresh-sighting rule (2026-11-12, `65f49c9`, the owner sitting still ~1.2-1.3 m ahead):**
+  - Run 1: rounds 1-2 FACE `lost` - the camera began the game ~50 deg aside (where the last run left it) and FACE
+    looks only toward a recent sighting, never straight ahead (to fix: below). Rounds 3-6 ended `no_way` "no way
+    to either side" at once: the route planner found no route to either side spot; cause unknown (no probe yet).
+  - Run 2, with a scratch probe logging each side's route: **two full sidesteps, both `done`**. Round 2 turned
+    left in steps to ~84 deg, the sonar read ~81 cm along the leg (something there): turned through facing the
+    owner to the right, drove ~40 cm, turned back to face them. Round 3 went left, ~40 cm, faced them again (the
+    right side's spot lethal on the map). No cut turn, no 7052, no held, no caught. Rounds 1, 4-6: 0.60-0.72 m
+    reported (raw ~1.0-1.2 m), `no_way` near - as designed.
+- **Still open:** run 1's "no way to either side" (the probe stays in the logger); FACE with no recent sighting
+  should look straight ahead.
+
+## 242. FACE with nobody in view looks straight ahead (owner 2026-11-12: "fix 1 then follow")
+- **Seen (§241, run 1):** the camera began the game ~50 deg aside, where the last run left it (game words keep the
+  camera, §236). FACE looks only toward where the estimate last saw someone aside (§237); with no such sighting it
+  just waited 1 s and ended `lost`, the owner straight ahead and never looked at.
+- **Decided:** nobody in view and no aside sighting to look toward: FACE turns the camera straight ahead (pan 0)
+  once and waits the same `FACE_LOOK_S` 1.5 s for a sighting, else `lost`. The tank never turns blind (§237
+  unchanged). AI engine LLD §28.15.
+
+## 243. A game held at once: a time from the future (bug, 2026-11-12)
+- **Seen:** the first FOLLOW run ended 7066 "no news of where the person is" 19 ms after it began: the game went
+  `arming` -> `held`, never `playing`, before the helper could send one `person` (it starts on the game message).
+- **Cause (bridge):** the link loop takes `now = millis()` once at its top. The Uno's answer to the game's
+  ENVELOPE is handled inside the loop with its own `millis()` (`setGameDone`), so the arming time `m_ack_ms` can be
+  1 ms after the loop's `now`. `GameMode::step(now)` then computed `now - lastHeard()` on unsigned numbers: -1 ms
+  reads as ~49 days, more than `kHeldMs`, so the game was held. A race: it bites only when the millisecond turns
+  over between the loop's top and the answer, which is why earlier games armed fine.
+- **Fixed (bridge LLD R34.12):** one rule in `GameMode`: a time after `now` counts as 0 ms ago (`ago()`), for the
+  held, stale and arming checks. Safety unchanged: the skew is at most a loop (10 ms), and every limit is still
+  timed from the newest news.
+
+## 244. FOLLOW's distance 50 cm (owner 2026-11-12: "make the follow distance about 40cm", then "a")
+- **Seen:** the FOLLOW run on `2c32075` armed and played cleanly (§243 fixed), but the tank never moved: the owner
+  sat ~1.1 m away by the camera, 0.67 m by the pessimistic reading, inside the default follow distance of 1 m;
+  each FOLLOW waited its 10 s facing them, `done`.
+- **Asked:** about 40 cm. Spec 10's S4 keeps FOLLOW at 50 cm or more (`FOLLOW_MIN_M`), and 40 cm is 10 cm from
+  caught (30 cm). The distances are the pessimistic reading: 50 cm is ~80-90 cm by the camera.
+- **Decided (owner: "a"):** the default follow distance `FOLLOW_STOP_CM` 100 -> 50, the nearest S4 allows. S4,
+  caught and the keep-out unchanged. AI engine LLD §28.16.
+- **FOLLOW floor run on `0828791` / `2c32075` (passed, 2026-11-12):** the owner from ~2 m backing away in steps.
+  The game armed and played at once (§243 fixed). FOLLOW drove ~1.26 m in all (odometry), at 17 cm/s, turning
+  to keep the owner ahead (FACE turned ~30 deg once), stopping each time ~0.57-0.6 m reported (~1.0 m by the
+  camera). Caught at 16:04:34 with the tank standing still: the owner came to ~0.54 m (0.34 reported, sonar
+  69 cm), stop + beep; played again after ~6 s once they moved back. The last FOLLOW ended 5 s early, "kept away"
+  (word done, §240) as it began a turn with the owner ~0.7 m reported, 44 deg left - cause not found in the
+  helper's log (the bridge's gate reason is not logged). No 7052, no held.
+
+## 245. Lesson 6 from the GAMES card, first floor run (2026-11-12, `0828791` / `2c32075`)
+- **Start 1 (16:51:45):** held 7066 after 1.2 s. The `person` messages left the helper 450-580 ms after their
+  picture (p90) against the bridge's 300 ms, for the first ~10 s after `/ai` opened (its AI feed connecting);
+  then back to ~180-200 ms. Picture arrival was normal (~105 ms): the helper itself was slow (estimate ~200-325
+  ms, sending later still). To find: what the feed does on connect.
+- **Start 2 (16:52:04, ~31 s, ended by the owner's STOP, 7040):** `HOWFAR` read 61-77 cm (the owner ~1.0-1.2 m by
+  the camera). Below 70: `ESCAPE` every round, all seven `no_way` "near and the floor behind not trusted" - as
+  foreseen: lesson 6 asks ESCAPE only nearer than 70 cm, and ESCAPE sidesteps only from 70 cm (S11). Between:
+  `FACE`. Caught twice: FACE turned ~28 deg right onto the owner at ~0.5 m (0.30 reported), and once with the
+  owner unseen close (0 reported). Each time stop + beep, played on. Never followed (never beyond 100).
+- **So:** lesson 6's numbers must fit ESCAPE's 70 cm rule and the pessimistic reading - to decide (owner).
+
+## 246. A tighter game: one margin rule, and an echo that is not the person (owner 2026-11-13)
+
+The owner found the game kept about a metre of space ("a meter of space is bit too much, let the space be tight") and
+chose to experiment with the numbers while Claude watches the camera pictures, FOLLOW first, ESCAPE after.
+
+**Why a metre.** The engine's pessimistic distance took 2σ off: σ 10 cm up to 1 m but 20 % beyond, so the reading
+jumped at 1 m (1.0 m read 0.80, 1.05 m read 0.63). Everything the games decide (caught 30, FOLLOW's stop 50, ESCAPE's
+sidestep 70, the lesson's 100) sat on that number. **Change:** σ 10 % beyond 1 m (`SIGMA_FAR` 0.20 → 0.10): one rule,
+no jump; at or under 1 m nothing changes, so caught, release and FOLLOW's minimum land where they did. Test
+`test_farther_never_reads_nearer`; `test_beyond_one_metre_the_margin_grows` now 1.5 m → 1.2 (was 0.9).
+
+**The first FOLLOW-game run** (`REPEAT 60 [ IFELSE CAUGHT? [ WAIT 3 ] [ IFELSE HOWFAR "person > 70 [ FOLLOW "person 2 ]
+[ FACE "person ] ] ]`): after one FOLLOW the tank faced a table leg ~35 cm ahead while the person was 1.24 m away, 11°
+off. The sonar rule (§235, R34.11) took any echo in the beam as the person: 0.16 m, caught. The table then hid the
+person, unseen-and-close kept the distance near, and caught never released (74 s, "the tank is stuck").
+
+**Owner (2026-11-13, "yes"):** an echo **more than 50 cm nearer than the camera's distance** is something in between,
+not the person: the engine (`SONAR_AGREE_M` 0.50, against the camera's raw distance) and the bridge
+(`KeepOut::kSonarAgreeCm` 50, against the engine's distance) both leave the camera's number. A crawler's reaching
+arms stay ≤ ~20 cm nearer, so they still count; the obstacle brake still stops the tank at the table. Tests
+`test_an_echo_far_nearer_than_the_camera_is_not_the_person` (engine and bridge).
+
+## 247. FOLLOW was stop-and-go (owner 2026-11-13: "the movement is jerky i.e stop and go why", then "yes fix it")
+
+The second FOLLOW-game run (`4b40ddb`): each `FOLLOW "person 2` stood ~1.3 s and drove 0.3-1 s; some never moved
+with the person ~1.7 m away. **Cause:** every route (`RoamSkill`) starts by standing 1 s with the camera ahead
+(`START_STAND_S`, for WANDER / FIND: still pictures for the map), and FOLLOW makes a new route each time the
+person's spot moves 15 cm (`REPLAN_M`), so a crawler moving away meant a 1 s stand every half second; plus the program
+stopped at the end of every 2 s word.
+
+**Fix:** `RoamSkill(stand_s=…)`, FOLLOW's routes `stand_s=0` (the map is already running, the camera stays on the
+person); a route swap no longer stands. Test `test_follow_keeps_driving_after_a_crawler_moving_away` (a person moving
+away at 12 cm/s: moving within 0.3 s, never standing while more than 0.9 m away). The floor program uses one long
+`FOLLOW "person 10` (FOLLOW stops by itself at its distance). Speed cap and every safety rule unchanged.
+
+## 248. A tight game: caught at 10, two levels while caught, a not-found release (owner 2026-11-13)
+
+The third FOLLOW run (`38997cc`): FOLLOW glides now, but a real catch (the owner's feet 43 cm in front) never
+ended - the owner walked out of the camera's view while the program only ran `WAIT 3`, and unseen-and-close kept the
+distance at the caught level; after 85 s the person messages ran 300-500 ms late and the bridge held (7066, still to
+find). Owner: "caught be 10cm ... at 50cm the tank can easily be cornered"; "let face keep turning while caught and
+there should be two levels: at some distance it should be able to turn and at absolute distance i.e 10cm it should
+stop track, but camera should be still able to turn; if in sweep can't see the person then caught should be released
+and should turn i.e normal face find should start"; then "yes" to the safeguard below.
+
+**The margin was counted twice.** The rules were real-room distances applied to the pessimistic distance (−20 cm
+near). Now the numbers are the worst case and the typical room distance is ~20 cm more:
+
+| Rule | Was | Now (pessimistic cm) | Typical real |
+|---|---|---|---|
+| caught (absolute level) | 30 | 10 | ~30 |
+| a turn on the spot (turn level) | 35 | 15 | ~35 |
+| release when seen beyond, 2 s | 50 | 30 | ~50 |
+| FOLLOW never inside / default | 50 / 50 | 30 / 30 | ~50 |
+| ESCAPE sidesteps from | 70 | 50 | ~70 |
+
+**While caught:** the tracks hold except a turn on the spot with the person seen, fresh (≤ 300 ms) and beyond 15
+cm (FACE keeps them in view). **Not-found release:** out of view for 3 s (`kSweepMs`, FACE's camera sweep left /
+ahead / right takes 1.8 s) **and** last seen beyond 10 cm **and** the sonar ahead clear (no echo inside 30 cm) **and**
+the catch was not a touch → Playing. **Safeguard (owner "yes"):** last seen inside 10 cm and gone - most likely right
+at the tank, too low or beside it - the tracks stay stopped and only the camera looks. **Blind turns** (Playing, out
+of view > 1 s): only when last seen at 30 cm or more and the sonar ahead is clear; FACE's look round then turns in
+30° steps with a look after each (ESCAPE's step method). **Only sightings and touches catch:** the engine's
+unseen countdown (`CLOSE_M` / `CAUGHT_M` / `COUNTDOWN_US`) is removed - an unseen estimate carries the last seen
+distance - else a not-found release would catch again at once. Forward toward the person still ends at its stopping
+distance + 5 cm + the caught level (now 10). The programs say `IF CAUGHT? [ FACE "baby ]` instead of `WAIT 3`;
+lesson 6 becomes `BABYGAME 50 70 5`. Bridge LLD R34.14, AI engine LLD §28.19, Tank Logo LLD §27 (lesson text).
+
+## 249. The person while the camera moves: 7066 found (owner 2026-11-14: "b")
+
+The fourth FOLLOW run (`a6334aa`) ended 7066 within 30 s: when the person left the view, FACE swung the camera
+left / ahead / right, and the engine skips every picture taken while the camera moves (blur, the map's rule) - the
+person watch only took pictures the map used (or skipped only for turning, §229). Each 60-120° swing left it
+~0.7 s without a picture; the person message's age passed 300 ms and after 1 s the bridge held, as designed. This was
+also the "late person messages" of §248.
+
+Options: A, a slower sweep (smaller steps, longer pauses; twice as slow, still a gap); **B, the moving pictures feed
+the person** (owner: "b"); C, a longer deadman on the bridge (weakens a safety rule - not taken).
+
+**B:** the sweep only pans; the tilt, which sets the distance through the floor point, is unchanged. A picture
+skipped for "camera moving" reads each person box through two cameras: the pan where the move started (the last
+still sample) and the pan the servo reports. Per box the pessimistic read: the **nearer** distance, the bearing
+**nearest straight ahead** (0 when the two ends lie either side), a cut box still cut. No box: a fresh "not in view".
+No still sample before the move (start unknown): the picture is not used, as before. The bridge's rules (300 ms
+fresh, 1 s held) are unchanged. AI engine LLD §28.20.
+
+## 250. FOLLOW turned by stopping and spinning (owner 2026-11-14: "it was good except for tank turning, it stops and spins, it should be a smooth turn", then "1")
+
+The fifth FOLLOW run (`4da7f17`, 2.5 min, no 7066): FOLLOW stopped and turned on the spot 9 times. Every one came
+when FOLLOW's spot (the follow distance short of the person) was 15-40 cm ahead and a little aside - inside the
+tightest circle the tank can drive (~55 cm at 25 cm/s; at 18 cm/s none: the inner track can't run slower). No
+curve reaches such a spot; the planner's rule turns on the spot. Banning the spin in the simulator drove the tank
+past a person crawling sideways.
+
+Options: **1, up close the camera turns and the tank holds** (owner: "1"); 2, follow from farther back (a looser
+game); 3, spin without the stop (as many turns).
+
+**1:** when FOLLOW's spot lies inside the tightest circle and the person is within the camera's reach (60°), FOLLOW
+holds still with the camera on them ("watch"); beyond 60° or behind, the route turns on the spot as before. Moving
+farther away, the spot leaves the circle and FOLLOW drives curves after them. FOLLOW's planner also curves up to 90°
+off (the ball chase's 35° rule, §157, stays for FIND / WANDER / EXPLORE). Found while building it: the route aims
+0.5 m along its path, and the planner turned on the spot for any aim inside the tightest circle - from ~27° off -
+so FOLLOW's planner leaves that rule out and holds on its own spot instead. In the simulator a person crawling
+aside at 15 cm/s: no turn on the spot, holds while close, then curves after them, never more than 1 m behind.
+AI engine LLD §28.21.
+
+## 251. FACE lasts at least half a second (owner 2026-11-14: "a")
+
+The sixth FOLLOW run (`ff6e174`): no turn on the spot, four holds with the camera on the person - then 7052 after
+~1 min. The person was 34-39 cm (pessimistic) and in view, so `FACE` was done at once and the program's loop ran
+~10 rounds a second; the engine's messages passed the bridge's 60 per second per client, the bridge refused one
+(`RATE_LIMITED`) - the engine's `skill_done` - the lease's deadman ended the word and the run (7052).
+
+Options: **A, FACE lasts at least 0.5 s** (owner: "a"): already facing, it keeps the camera on the person for
+0.5 s, then done - a child's tight loop runs ~2 a second; B, a higher limit for the engine (a faster loop still
+floods it); C, fewer messages per round (a bigger change, the loop still spins). Lost (not in view 1 s) still ends at
+once. AI engine LLD §28.22.
+
+## 252. FOLLOW keeps its speed near its spot (owner 2026-11-15: "yes")
+
+The seventh FOLLOW run (`554b165`, full battery, 60 rounds, ~2 min 20 s): no turn on the spot, caught 5 times, each
+with the pause, no `RATE_LIMITED` (§251 holds). But for ~37 s the tank stood still with the person 1-1.8 m away
+(pessimistic) and 20-40° aside, the floor ahead clear: FOLLOW sent speed 0 in its "follow" state.
+
+Cause, reproduced in the simulator (a still person 1.35-1.5 m, 25-35° aside: the gap never closed): FOLLOW's spot
+(the follow distance short of the person) was ~0.45 m off - inside the route's last 0.5 m, which runs at the slow
+speed so SETXY stops exactly. At 18 cm/s the tank cannot curve (the inner track's minimum), so it crept almost
+straight, the spot drifted aside into the tightest circle, and §250's hold took over for good.
+
+Owner: "yes" to the recommendation - **FOLLOW's routes keep the normal speed to the spot** (FOLLOW stops by its
+distance to the person, it needs no exact stop); SETXY keeps the slow last stretch, and untrusted seeing still drives
+slowly. In the simulator from 1.5 m at 15-35° aside it now curves in to ~1.1 m, never turning on the spot; within
+~1.35 m and well aside it still holds with the camera on them (§250, 10-20 cm past the follow distance). AI engine LLD
+§28.23.
+
+Also found that morning: macOS's nightly `/tmp` clean-up had removed files from the plan worktrees under the session
+scratchpad (git's link, the Python packages, the model files). Nothing committed was lost; `plan-g3-game-words` was
+checked out again at `~/code/conquorer/wt/` with the models copied from the main checkout.
+
+## 253. Every action button answers when pressed (owner 2026-11-15)
+
+After a 7066 hold the owner pressed STOP on `/ai`: the tank released the game at once (`game` off, the child-play
+envelope cleared), but the page showed nothing - no way to tell the press worked.
+
+Owner: **the same for every button that is an action** (STOP, RUN, START, SAVE, FIND ...): a press must give
+visible feedback. Tab and option choices need nothing more - they already change what is shown. First case: STOP
+releasing a held game.
+
+Found: no page but the drive page has any pressed look (`#stop:active` there only); and the shared link (`cqLink.stop`)
+says something only when the link is down - with the link up a STOP is sent and nothing is shown.
+
+Owner: "yes" to the recommendation (2026-11-15), each rule in one place:
+- **A, one pressed look for every button** (`theme.js` + `theme.css`, on every page): a touch or click gives the
+  button a short press look (a little smaller and brighter, 150 ms), set from the press itself - a CSS `:active`
+  alone does not show on a phone's touch. Tabs and options get it too (one rule; they also show their choice).
+  Disabled buttons do not. The drive page's own `#stop:active` goes.
+- **B, STOP always says what it did** (`cqLink.stop`, on every page with a link): with the link up it waits for
+  the bridge's ack of that stop, then says "Stopped" - or "Game released - ready to play" when the game was held
+  and the bridge's game event turned it off. No ack within 2 s: through its own socket as when the link is down
+  ("Stopping…", then "Stopped" or "Couldn't reach the tank - use another STOP"). Each page shows it where it
+  already shows messages (`/ai` its message line, `/logo` its log, the drive page and `/settings` a toast).
+- No beep (the words are enough). Bridge LLD R31.10.
+
+Then (owner, 2026-11-15: "classic press, only for stop", asked whether a classic click look is a dead art): the
+press look now lasts **while the finger is down** (at least 150 ms - a 150 ms flash was often over before the finger
+lifted), and **STOP alone gets the classic sink**: down 2 px, its glow turned into an inner shadow, a shade darker
+(`bar.css`). The other buttons keep the small press look. No vibration.
+
+## 254. ESCAPE runs: back off at once, turn and run, then search back (owner 2026-11-20)
+
+Floor runs 33-34 (2026-11-15 / 2026-11-20, helper logs `serve32` / `serve33`, not in the repo): ESCAPE moved in 3 of
+11 rounds. A good sidestep took 3.9 s from start to done (helper log times), ~2.5 s of it turning in 30° steps with a
+look after each; the leg is ~55 cm, all of it inside the slow last 0.5 m (`POINT_SLOW_M`), then a 1 s stand. Inside
+50 cm pessimistic it never moved (S7 / S11: no trusted floor behind, never its back to the person).
+
+Owner: **"the escape is too slow, the kid will catch it"** - first make distance, then search back for where the
+person is: back off at once, then turn and run, quickly.
+
+Owner's decisions (2026-11-20), safety relaxed by the owner:
+- **Back off even when the floor behind is not known** (Spec 10 S7 relaxed for ESCAPE's back-off): no trusted-floor
+  check; a wall is found by the tank stalling / not moving ("just keep an eye for stall, i.e. it hit a wall").
+- **It may turn even when the person is out of view, and search** (S11 relaxed: ESCAPE may turn its back while the
+  person is near).
+- **Driving forward after such a turn is not driving blind** - the camera and the sonar look where it goes - so the
+  bridge's "out of view 1 s: hold" (bridge LLD R34, `KeepOut::check`) must let ESCAPE's run go on.
+
+Proposed with these (my calls, for the owner to check before the LLDs):
+1. **Back off:** straight back at once at the game speed, up to 30 cm, the camera on the person. The engine ends it
+   when its own odometry shows no progress for ~0.5 s (a wall) - before the Uno's stall (~3 s), which would count as
+   grabbed (S10). The stall and grabbed stay as the backstop.
+2. **Turn and run:** one smooth turn (no stop-and-look steps) towards the most open way away from the person, picked
+   on the room map; then forward at the game speed, ~80 cm by default (the word's `cm` input), the normal drive
+   checks ahead (sonar stop, the cost map).
+3. **Search back:** turn towards where the person was last seen, then FACE (its look-round). ESCAPE ends facing them,
+   or `lost`.
+4. **Bridge:** forward stays allowed while the person is out of view when they were last seen behind the tank
+   (more than 90° off its heading, followed by the gyro since the sighting), for at most 3 s; otherwise the 1 s hold
+   as today. Blind turns keep today's rule (last seen beyond 30 cm, nothing ahead).
+5. **Speed:** the game cap stays 25 cm/s (owner, 2026-11-08); the time is won by dropping the stops.
+
+## 255. ESCAPE floor run 1: a wall behind; turns past an echo when the child is behind; the run rule ESCAPE only (owner 2026-11-20)
+
+Floor run 36 (helper log `serve34`, not in the repo; Plan G4 flashed): round 1's back-off went at once, 30 cm in
+~1.6 s, and the turn round was one smooth ~180° in ~3 s - but the unseen floor behind left the tank facing a wall
+29 cm ahead (sonar). The bridge's blind-turn rule (R34.14: out of view, a turn only with the sonar ahead clear from
+30 cm - an echo there could be the child) then held every turn: the end of the run's turn, the search back, and
+every FACE of rounds 2-8 (ended by the keep-out as "done", §240) - so each ESCAPE found the child "not in view".
+Nothing unsafe: the tank stood still.
+
+Owner (2026-11-20):
+1. **"yes"** - out of view, a turn passes with an echo ahead **when the engine places the child behind** (90° or more,
+   the bearing from the pose now, AI engine LLD §28.24): the echo cannot be them. Placed in front: the 30 cm rule
+   unchanged.
+2. **"B"** - the 3 s run out of view (R34.15) is **ESCAPE's run only**, not every forward move in a game (a program's
+   FORWARD / GO keep the 1 s hold). The bridge marks an ESCAPE lease (`LogoController` → `GameMode::setEscaping`).
+Bridge LLD R34.16.
+
+## 256. ESCAPE floor run 2: back-off every time, one real run; the run can stand still or find no route (2026-11-22)
+
+Floor run 37 (helper log `serve35`, program `REPEAT 8 [ IFELSE CAUGHT? [ FACE "person ] [ FACE "person ESCAPE
+"person 80 WAIT 2 ] ]`, §255 bridge flashed). Never caught, no touches, the §255 deadlock gone (turns past the wall
+echo passed). Per round (times from the helper's 1 s probe lines, so ±1 s; distances from the engine's pose):
+
+| Round | What happened |
+|---|---|
+| 1 | Person not in view at the start (FACE lost): `no_way`, nothing moved |
+| 2 | Back 30 cm (~2 s), one ~180° turn and run ~47 cm (turn + run ~5 s, run cut at `RUN_MAX_S`), search back: ended facing the person 36 cm away - **the designed ESCAPE** |
+| 3, 4 | Back 30 cm, then **no run route** at 80 cm in any of the 7 directions: search back, `no_way` "no way to run" |
+| 5 | Back 30 cm (the heading drifted ~20° while backing); the run's route skill then **sent no move for ~11 s** (its stuck → look / turn / back recovery, ended `blocked`) while the person came to ~0.5 m; the search found them |
+| 6 | Back 30 cm, a ~180° turn - into a wall **9.5 cm ahead**, on floor never seen (the tank had backed into it): the sonar stopped the run, the search turned back but the person was out of view: `no_way` |
+| 7, 8 | Person not in view: `no_way` |
+
+Findings:
+1. The back-off works every round. But 8 rounds walk the tank ~2 m backwards, into the room's edge: rounds 3-8
+   ran out of room behind.
+2. A run that finds no route at the full length gives up (no shorter run is tried).
+3. The run has no time limit until its first forward move: the route skill's own stuck recovery can stand still
+   for seconds while the child closes in (cause of the zero moves in round 5 not yet known - the helper logs only
+   the route skill's end).
+4. The run's route goes over floor never seen (the tank backed there); the sonar stops it safely, but the run is lost.
+
+## 257. ESCAPE: waits until 80 cm, the run must move, shorter runs, seen floor first (owner 2026-11-22)
+
+From floor run 2 (§256). Owner: **"yes to all 3"**, and **"there should be some distance before it starts its
+escape"** - asked how close: **0.8 m**.
+1. **Waits until 80 cm.** ESCAPE watches the person (FACE's way: the camera, a turn beyond 35°) and starts its
+   back-off only once they are within **0.8 m** of the tank's front (`ESCAPE_FROM_M`, a fresh picture). Nearer at the
+   start: at once, as before. Lost from view while watching: `lost`. No time limit of its own (the game's limit and
+   STOP end it). In run 2 round 2 started running with the person 1.9 m away.
+2. **The run must start moving.** Until the tank has run 10 cm, a run is dropped - and the next option tried from
+   where the tank is - when it sends no forward move within 1 s of its last turn command, when its route skill goes
+   into its stuck recovery, when it ends, or on the wall rule. None left: the search, `no_way` "no way to run".
+3. **Shorter runs:** `cm`, then 50 cm, then 30 cm (those shorter than `cm`).
+4. **Seen floor first:** every run over floor the camera has seen (beyond the tank's own spot, 20 cm) is tried before
+   any over unseen floor; unseen floor stays the fallback (the sonar still stops a run at a wall).
+
+My calls (for the owner to check): at most **3 run tries** per ESCAPE (each costs a turn + 1 s while the child comes);
+all seen-floor options (every length) before any unseen; `RUN_MAX_S` 2.8 s counts from the ESCAPE's first forward move
+over all tries (the bridge's 3 s out of view counts the same way, R34.15). AI engine LLD §28.25.
+
+## 258. ESCAPE floor run 3: waits until 80 cm; a short run picked first, a retry with no time left (2026-11-22)
+
+Floor run 38 (helper log `serve36`, the owner ran `escape_game.logo` from the tank, stopped in round 6; the engine of
+§257, bridge unchanged). Never caught, no touches. Run picks took 1-22 ms. Per round (helper probe lines, ±0.5 s):
+
+| Round | What happened |
+|---|---|
+| 1 | Not in view at the start: `no_way` |
+| 2 | Watched; back-off at **0.72 m**; one turn and an 80 cm run straight away (~47 cm in `RUN_MAX_S`); searched: facing them at 1.07 m - back-off to search ~7 s |
+| 3 | Back-off at **0.78 m** - the person walked to **0.41 m** during the 30 cm back-off (18 cm/s); the pick took a **30 cm run over seen floor before the 80 cm one over unseen** (my "seen first at every length" call); the route skill spun, curved 0.5 s, spun again - the try dropped; the second try (80 cm straight away) was cut at once: `RUN_MAX_S` had run out, counted from the first try's forward move (my call); `no_way` though it moved |
+| 4 | The person walked away and out of view while it watched: FACE's look-round (sweeps, 30° steps) for ~20 s, then a turn the bridge held: `lost` "could not turn to look" |
+| 5 | Back-off at **0.74 m**, then **no option open at all** (no route in any of the 21) - cause not logged (likely the tank backed next to something) |
+| 6 | Watching when the run was stopped |
+
+Findings: the 80 cm start works (0.72-0.78 m). Two of my §257 calls are wrong on the floor: seen floor first at every
+length picks a 30 cm run (with `POINT_DONE_M` 0.15 m and the spin, it hardly moves); `RUN_MAX_S` over all tries
+leaves a second try no time. A walking person outpaces the back-off (18 cm/s).
+
+## 259. ESCAPE: longest run first, no seen-floor preference; forward time summed over tries (owner 2026-11-22)
+
+From floor run 3 (§258). Owner: **"for known floor first you need to follow; you are just escaping - you always move
+back, so the area is always unknown; rest is agreed."**
+1. **No seen-floor preference** (drops §257 item 4): escaping always goes where the tank has not looked. The options are
+   `cm`, then 50 cm, then 30 cm, each in `RUN_TURNS_DEG`'s order; the first open one is taken.
+2. **Forward time summed** (B): the run's 2.8 s (engine) and the bridge's 3 s (R34.15) count **the time actually driving
+   forward**, added over every try of one ESCAPE, not the clock since the first forward move. The blind forward driving
+   per ESCAPE stays ~3 s; a second try gets what is left. Bridge LLD R34.17, AI engine LLD §28.25.
+3. **The helper logs why no option was open** (C): the distance from the tank's centre to the nearest known thing.
+
+## 260. ESCAPE floor run 4: retries work; one run curved towards the person; close up the route skill would not turn (2026-11-22)
+
+Floor run 39 (helper log `serve37`; the tank first moved 1 m out from the wall with `FORWARD 100`, then the owner ran
+`escape_game.logo`; bridge R34.17 and engine §259 flashed). Never caught, no touches.
+
+| Round | What happened |
+|---|---|
+| 1 | Not in view: `no_way` |
+| 2 | Back-off at 0.77 m; try 1 (80 cm straight away) turned ~180° and stood: something 60 cm behind (sonar), dropped after 1 s; try 2 (30 cm) drove ~16 cm; search: facing them at 0.80 m - **the retry works** |
+| 3 | Back-off at 0.80 m; the run's route skill spun 0.2 s, then **curved forward towards the person** for ~0.8 s (72 → 64 cm; the bridge allowed it - seen, beyond the keep-out), then spun to and fro; ended `done` facing them. **S4 broken** (never towards them) |
+| 4 | Started with them at 0.53 m: back-off; then **no option open** - the tank's centre 5 cm from a known thing (backed onto something): `no_way` |
+| 5 | Started at 0.40 m: back-off 33 cm; three tries, the route skill **never turned** (no command), each dropped after 1 s - the person 0.2-0.45 m ahead: `no_way` |
+| 6 | Watching when stopped |
+
+Findings: (1) the run's forward moves are only checked as a route before the run (§254 "never towards"), not while
+driving - the route skill may re-plan or curve; (2) close to the person the route skill will not turn on the spot (its
+own sweep check; cause not logged), so ESCAPE stands where it is most needed.
+
+## 261. ESCAPE turns its back itself; forward only with the person behind; sideways tries (owner 2026-11-22)
+
+From floor run 4 (§260). Owner: **"agree on A and B"**, and **"now it only plans escape backward, but there is always
+sideways too"**.
+- **A. ESCAPE turns itself:** after the back-off (and before each try), ESCAPE turns on the spot to the try's
+  direction (within 10°) - as its search does; a turn the bridge holds (the wall rule) drops the try. Only then does
+  the route skill drive.
+- **B. Forward only with the person behind:** during a run, a forward command while the person's place is less than
+  **90°** off the tank's heading (from its centre) drops the try - the bridge's own line for a run out of view (R34.15).
+- **Sideways:** the run directions are straight away, then **±80°** from it (left first) - sideways, the person
+  ~100° off the heading, clear of B's 90° with the turn's 10° - then ±40°. With 3 tries: back, left, right. Lengths
+  as §259 (80, 50, 30 cm). My calls: ±80° (not 90°) and the order. AI engine LLD §28.25.
+
+## 262. Stuck: go round the person when there is room - a moving-person plan (owner 2026-11-22, design open)
+
+Owner: when ESCAPE is stuck (person ahead and near, no try straight away or sideways open), **go round the person
+when there is room**; **"baby moves, so it needs an expert plan, like a Sidewinder hitting a plane but in reverse"**.
+Not built; design under discussion (no code until the design is agreed). Proposed (my draft, not yet agreed):
+- **The reverse of the missile's rule.** A missile keeps the line of sight to the plane steady (constant bearing,
+  shrinking range = collision). ESCAPE does the opposite: a steady bearing with a shrinking distance means "on a
+  collision course" - turn away so the line of sight keeps turning.
+- **Predict, don't just react:** the person's speed and direction from `PersonWatch` over ~0.5 s; the no-go circle
+  grows by how far they could crawl before the tank is past (reach + speed × time to pass) - a velocity-obstacle
+  check (Fiorini & Shiller 1998) run every tick on the commanded move.
+- **Three layers:** the route round the circle (planner, ~2/s), the per-tick collision-course check (engine), the
+  bridge's keep-out (R34, unchanged).
+- Open: the crawl speed against the tank's 18 cm/s (a faster crawler cannot be passed - then stay and face), the
+  circle size, how noisy the person's speed is, the camera turning to keep them in sight while passing.
+
+## 263. A quicker game: cap 30 cm/s, a 25 cm/s² ramp, FOLLOW brakes late, ESCAPE backs and runs at the cap (owner 2026-11-22)
+
+Owner: "at current speed it's just too slow and boring to play with, baby will get bored easily"; "in follow also I
+found the tank too slow"; **"agree to all"** to my four changes. Why it is slow today (from the code): ESCAPE backs at
+`v_min` 18 cm/s (`curves.ramp` backs only at `v_min`, §165); its run is over unknown floor and the planner's
+`speed_cap` falls to `v_min` on unknown floor (and RoamSkill drives its slow planner while the camera angle is not
+trusted); FOLLOW slows to 18 from 80 cm before its spot (`slow_from_m` 0.80), which is nearly always; the 10 cm/s²
+ramp needs 0.7 s from 18 to 25. The tank's top is ~33.5 cm/s (§70, 7.84 V) - faster needs other motors or gears.
+- **1. The game cap 25 → 30 cm/s** (Spec 10 S1, owner's safety decision): `GAME_V_CAP_CMS` and the game's cruise 30;
+  the bridge's `game_cap_pct` re-measured with `game_cap.py` (target 30 cm/s, steps 50-80 %) **on a full battery**.
+- **2. The game ramp 10 → 25 cm/s²** (owner's safety decision): 18 → 30 in ~0.5 s.
+- **3. FOLLOW brakes late:** its slow-down zone 0.80 → **0.30 m** before its spot.
+- **4. ESCAPE backs off and runs at the game cap:** backing ramps from 18 up to the cap (stops at once, as today);
+  ESCAPE's run is not slowed by unknown floor nor by an untrusted camera angle - behind is always unknown (owner,
+  §261) and the run's route was checked before it starts; near known things still slow it (my call).
+- **The bridge's stopping distance (found writing this, my call: fix it):** `GameController::stopCm` takes the speed
+  as linear in % of the 33.5 cm/s top - 45 % reads 15 cm/s, the tank does ~25 (§233), ~3 cm too little room today.
+  Now every forward move in a game counts at the game's top speed (30 cm/s): pessimistic, one rule; slow moves stop
+  ~3 cm earlier than needed.
+- Unchanged: caught at 10 cm, never towards, turns from 15 cm, the run's 3 s, held when unseen. Floor: the stop roll
+  at 30 cm/s measured with the cap. Plan G4 Tasks 9-10; AI engine LLD §28.26, bridge LLD R34.18, Spec 10 S1 note.
+
+## 264. After the baby game: FIND / WANDER / EXPLORE as Logo programs, then talk to it (owner 2026-11-23)
+
+Owner: **"I will rebuild find, wander and explore - they are easy pickings and clear the architecture - but
+integrating an LLM or SLM is the end goal."** Order after Spec 10's stage (G1-G4 floor-checked and merged):
+1. **FIND, WANDER and EXPLORE as prebuilt Logo programs** over smaller engine words (Spec 10 §6): their own design
+   first; they replace the engine skills only once they match them on the floor and in `--replay`.
+2. **Talk to it** (spec 4's first priority, §194): spoken / typed requests turned into the tank's words by a
+   language model, large or small (an SLM on the laptop is an option) - its own spec. The end goal.
+Stored as before (§194): the cheap missions, guard / teach and repeat, soccer, photographer; going round the baby
+(§262).
+
+## 265. The game cap measured for 30 cm/s: 70 % saved (Plan G4 Task 10, floor 2026-11-23)
+`tools/smoke/game_cap.py` on the floor, bridge and source at a47453b, battery 7.93 V at rest (7.54 V under load).
+How the speeds are derived: each step drives straight (drive_rate, heading held) for 0.6 s to settle, then the
+mean encoder counts of both tracks over a 1.4 s window / time / the tank's 7517 counts per metre; the roll is the
+mean counts in the 1 s ease-off after drive_rate 0.
+1. **First run (refused, nothing saved):** 50 % 23.9, 55 % 26.5, 60 % 28.4, 65 % 27.9, 70 % 25.9 cm/s. The
+   floor ran out: the sonar read 107 cm mid-run and 20 cm in the last step (helper log serve39), so the keep-out
+   braking cut 65 % / 70 % short (70 %'s roll only 3.6 cm). The tool refused it (speed falling with power).
+2. **Turned 180° (owner) and run again:** 50 % 24.3, 55 % 25.0, 60 % 26.3, 65 % 27.9, 70 % 28.8 and again 29.6
+   (mean 29.2) cm/s; rolls 8.7, 8.8, 10.5, 10.8, 12.1 / 12.0 cm. Cap for ≤ 30 cm/s: **70 %, saved with the button**
+   (was 45 % ≈ 25 cm/s, §233). The speed still rises at 70 %, so 30 cm/s lies just above it (~72 %, by eye from
+   the table); the tool's steps stop at 70 %, which keeps the cap at or under the owner's 30.
+3. ~~The roll matches the bridge's stop distance~~ **Corrected (G4 final review I3, §269):** the 12 cm measured is
+   the roll after the stop alone; the keep-out's stopCm (3 + 30 × 0.3 = 12 cm) is the learned roll (3 cm, from slow
+   stops) plus the reaction travel (9 cm). The real travel is ~9 + 12 = 21 cm against 12 counted - the same
+   shortfall as before this branch (~9 cm at the 45 % cap). An owner decision, §269.
+4. **Tool fix:** the save after a long "save?" prompt went to a closed socket (the bridge drops a client silent
+   for 3 s, §142). Now the save opens a fresh connection and keeps it alive, and `--save PCT` saves a cap measured
+   before without driving again (`test_save_takes_a_measured_cap_without_driving_again`).
+Next in Task 10: the owner runs FOLLOW and `escape_game.logo` at the new speed.
+
+## 266. Floor run 40: FOLLOW and ESCAPE at the new speed (Plan G4 Task 10, 2026-11-29)
+Helper log `serve40` (bridge a47453b, game cap 70 %, §265); the owner ran `follow_game` twice and `escape_game`
+twice from the tank (`follow_check.logo` / `escape_game.logo` saved on the tank). Speeds are the engine's commanded
+cm/s from its FOL / ESCT decision lines; phases from the ESCT state changes (1 s resolution).
+1. **The speed is there:** FOLLOW commanded up to 30.0 cm/s (9 of 46 moving decisions at 30), ESCAPE backed at
+   -30 and ran at 30. Never caught in FOLLOW; no touches reported.
+2. **ESCAPE gave up 4 times with `no_way` "the person is not in view"** while the person was 9-48 cm away (the
+   bridge's person stream said seen a moment before and after): the camera's sighting flickers, and ESCAPE judges
+   on the one instant it starts. One of them ended in a catch (person at 9 cm, `caught` 1). The biggest problem.
+3. **A full escape round takes ~10 s:** back 1-2 s, turn to the free side 2-4 s (twice in one round), run ~3 s,
+   look round 2-3 s. The turn and the look are most of it.
+4. **FOLLOW lost the person 4 times** (`lost`), the next FACE found them again within ~2 s.
+5. **3 of 4 runs ended 7046 "The page was closed or hidden"**: the phone's screen locked or it switched away.
+6. Known small items seen again: the caught count carries into the next run (1 at arming), 4 NOT_OWNER nacks.
+
+## 267. ESCAPE waits up to 1 s for a sighting before it gives up (owner approved 2026-11-29 with the test change, from §266.2)
+**The finding (run 40, picture by picture):** each of the 4 `no_way` starts fell on the one picture that missed
+the person, between pictures that saw them (e.g. seen at 37.685 / .793 / .896, missed at .917 - ESCAPE started
+there - seen again at .958). The next sighting came 0.04-0.44 s later every time. ESCAPE's start decides on the one
+instant it begins (`_start`: not seen, or the estimate older than `FRESH_US` 0.3 s → `NO_WAY`).
+**Options:** (a) start from the held estimate (last distance and direction) - acts on a picture up to a second old;
+(b) **wait up to 1 s for a fresh sighting**, standing still, then decide exactly as today; (c) no change (the
+Logo program could repeat the word - every program would have to).
+**Recommendation: (b).** The decision still rests only on a fresh sighting (the M1 rule, `FRESH_US`, is unchanged),
+the wait is the bridge's own unseen time (`kUnseenMs` 1 s, "hold, then look") and the engine's `LOST_S` 1 s, and the
+tank stands still while it waits (STOP is always safe; caught is still only a sighting or a touch, §248). A person
+behind or truly gone still ends `NO_WAY`, 1 s later than today. All 4 starts of run 40 would have run.
+**Test change (owner's decision):** `test_escape_never_starts_on_an_old_estimate` today expects `NO_WAY` on the
+first tick; it would expect no move and `NO_WAY` after the wait - the same "never acts on an old estimate", later.
+
+## 268. Floor run 41: ESCAPE with the start wait - held by a 1 s gap in the pictures (Plan G4 Task 12, 2026-11-29)
+Helper log `serve41` (engine f105c60, bridge a47453b, cap 70 %); the owner ran `escape_game` once from the Logo page
+in the Playwright browser on the laptop. Times are the helper's clock; ages are the person messages' `age_ms`.
+1. **Round 1 went as designed up to the run:** the person seen at 1.40 m at the start (the §267 wait was not needed),
+   watched until 0.80 m (18:31:00.6), backed at up to -30 cm/s for 0.32 m, turned ~180° in 2.7 s (18:31:02.3-04.9),
+   began the run at 22 cm/s.
+2. **Then no fresh picture for ~1 s:** the person messages' age rose from ~200 ms to 311, 423 ... 860 ms
+   (18:31:05.73-06.35); the bridge counts a message as news only while its picture is at most 300 ms old
+   (`GameMode::onPerson`, `kStaleMs`), so 1 s later (`kHeldMs`) the game was **held**, run ended **7066** "no news
+   of where the person is" (18:31:06.447). Just before it the keep-out ended the run's held forward move (`skill_end`
+   "ended", 06.109). Safety did what it is for; the cause is the gap.
+3. **The cause is not found yet:** the engine kept sending (no slow sends); it had no newer picture. The bridge's
+   telemetry in the log also shows a gap (05.678 → 06.109). A camera / WiFi stall at the run's start is the likely
+   one; to check: the stream's frame times on the next run (the helper's arrived ages around the hold).
+4. The game stays held until a person presses STOP (never from a script).
+5. **Later the same evening (18:34-18:39): held again in 5 of 5 tries, most within ~1 s of the start.** The cause
+   this time is the laptop: load average 123 (other projects' builds and lint, a 5-hour training job, a VM, Android
+   Studio - not this project's). The helper's age split shows it: picture → estimate 389 ms median (was ~156) and
+   the person message 469-618 ms old when sent (90th percentile 1.0-1.5 s), so most messages arrive older than the
+   bridge's 300 ms and are not news. The bridge held as designed. Floor tests need a quiet laptop.
+
+## 269. Plan G4 final review (Opus, whole branch 1e68226..f87c135, 2026-11-29)
+Verdict: one critical, three important, five minor; the plan's Review Focus 1-5 and the §267 wait passed.
+- **C1 fixed:** once ESCAPE's run had counted, its route skill's stuck recovery could back straight up 0.20 m at
+  18 cm/s - towards the unseen person (S4); the bridge lets a skill's backing through. The run now ends to the
+  search on its route's recovery or any backward move (`test_escape_run_never_backs_in_its_route_recovery`).
+- **I1 fixed:** the bridge's run limit counted no time for forward messages 251-300 ms apart (`kRunGapMs` 250 vs the
+  drive deadman 300) - a slow laptop (§268.5) drove with the 3 s limit never reached. `kRunGapMs` is now
+  `kRateDeadmanMs`; the engine's `RUN_GAP_S` 0.30 to match (`test_a_run_counts_slow_forward_messages`). The bridge's run
+  can drive ~4 s in all (the first second out of view is not counted, R34.15 note); the engine's 2.8 s ends it first.
+- **I2 fixed:** the out-of-view spot was placed from the pose when the picture was processed, not taken (off by
+  turn rate x latency: ~10-25 deg in ESCAPE's turn). `World` passes the camera's capture pose
+  (`test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at`). ESCAPE's own `Sight` keeps the pose now
+  for in-view sightings (pre-existing, its estimate carries no capture pose) - ruled: deferred.
+- **I3, owner's decision:** the keep-out's stopping distance counts the learned roll (3 cm, slow stops) plus the
+  reaction travel (9 cm at 30 cm/s); the floor measured a 12 cm roll from ~29 cm/s (§265), so the real travel is
+  ~21 cm against 12 counted (the same ~9 cm shortfall as before this branch). §265.3 corrected. Options: (a) as
+  is; (b) count the roll at game speed (a measured 12 cm) - the tank keeps ~9 cm more away; (c) measure the
+  keep-out's own stop at 70 % on the floor first. Recommended: (b), and (c) at the next floor run.
+  **Owner (2026-11-29): (b) and (c).** Built: `GameController::kGameRollCm` 12 - a moving command's stopping distance
+  counts at least 12 cm of roll (the learned roll when larger): 12 + 9 = 21 cm fresh. A forward move with the person
+  ahead is now allowed only beyond ~36 cm (was ~27), so FOLLOW ends ~36 cm away. (c) joins Task 12.
+- **Not written:** the reviewer's extra engine test of a catch during the run through the Logo `onCaught` path
+  (the bridge's own catch tests cover it) - in the ledger.
+- **Minors fixed:** ESCAPE's run speed no longer lowers the near-thing cost on seen floor (the unknown term is left
+  out, not subtracted); `game_cap.py --save` takes only the measured 50-70 % and prints a refusal; `game_limits`
+  keeps a careful file's backing speed; ESCAPE's docstring turn list; the ledger's stale R34.15 line.
+
+## 270. Small fixes after the G4 review (2026-11-29)
+1. **The caught count is per game:** `GameMode::startRun` sets it to 0 (it carried into the next game in runs 40-41;
+   the GAMES card shows it). Test `test_each_game_counts_its_own_catches`.
+2. **The NOT_OWNER nacks stay:** each one in runs 40-41 is a single `skill_drive` that crossed the bridge's
+   `skill_end` in flight; R26.1 answers such a late frame with one NOT_OWNER and drives nothing, on purpose (the
+   server learns its lease is gone; `test_a_late_skill_drive_after_the_skill_ended_drives_nothing`). Harmless.
+
+## 271. FIND / WANDER / EXPLORE as Logo: the decisions so far (owner 2026-11-29, design in progress)
+1. **One way of building:** the thinking lives in Logo; FIND, WANDER and EXPLORE (engine skills from Z5 / Z6 / Z2a,
+   before Spec 10's rule) become **built-in Logo procedures** (`TO FIND :thing ... END`), called like words today,
+   readable, copyable. The old engine skills stay only until the Logo ones match on the floor and in `--replay`,
+   then they are deleted, not kept alongside.
+2. **Every engine capability gets its own Logo word.** What stays in the engine (or bridge) - only what needs
+   pictures or big data, a faster loop than a program, or is a safety promise: seeing (`SEE?`, `HOWFAR`, `WHERE`),
+   the room map's questions (free spot, nearest unseen floor, remembered things, maybes), going to a spot safely,
+   the camera's turn; FACE / FOLLOW stay engine moves (10 Hz steering). Look round, the search order, maybes,
+   checking from near, giving up: Logo. The safety layer under every program is unchanged.
+3. **Lists first (option A):** spots `[x y]` and lists of spots are Logo values, so Tank Logo v1.1 (the list pool,
+   `FIRST` / `ITEM` / `LIST` / `FOREACH` ..., reserved since Revision 2) is built before the FIND library.
+   (B, words that never hand out a spot, and C, both in stages, were the other options.)
+4. **My call, unless the owner says otherwise:** the built-in procedures are protected; a child edits a copy.
+5. **GOTO comes back (owner 2026-11-29):** `GOTO [x y]` and `GOTO "name` (a named place) - go to the spot by a safe
+   route, done or why not. The reason for "no GOTO" (§191: FIND already drives to the thing) no longer holds once
+   FIND is a Logo program that picks its own spots.
+6. **Spec 11 approved in principle (owner 2026-11-29, "seems good"):** the replay uses the tank's Logo runner built
+   for the laptop, +20 % time for the first Logo FIND, the word names as drafted. A spec review comes next, then
+   Part 1 (lists): the Tank Logo LLD and its plan.
+7. **Part 1 drafted:** Tank Logo LLD §28 (Revision N10, lists: cons cells in a 600 KB PSRAM pool, mark-sweep GC,
+   iterator frames for MAP / FILTER / REDUCE / FOREACH, errors 7035-7037). My calls in it: cons cells (O(1) FPUT /
+   BUTFIRST, short lists), one pool shared by the main program and LAUNCH, GC under 15 ms on the tank.
+8. **Spec 11 review (Opus, 2026-11-29): 3 critical, 9 important, 4 minor - all taken into the spec.** The main ones:
+   a blocking GOTO would drive past a ball the camera sees (today's FIND switches to the chase at once) - GOTO takes
+   the thing and ends early on a sighting, a glimpse or a much nearer maybe; spots use SETXY's frame (x right,
+   y ahead) and the engine owns the run frame; the remembered spot comes before the look round (Z8); the look round
+   needs `LOOKSTILL` and a map-checked `SPIN`; glimpses are bearing ranges (`GLIMPSES`); `CHECK` / `RULEOUT` /
+   `MISSED` keep Z9's rules; `FAIL` and `$` helpers are library-only; person words are refused by the find words
+   and every doing word counts as moving for LAUNCH.
+9. **Plan N10 (lists) drafted:** `docs/superpowers/plans/2026-11-29-plan-n10-lists.md`, branch `plan-n10-lists`
+   (stacked on `plan-g4-escape-runs`): the pool, the list words, the template words, the pool under load and across
+   LAUNCH, the pool in PSRAM, a stand check. Waiting for the owner's approval of Spec 11, LLD §28 and the plan.
+10. **Approved (owner 2026-11-29, "yes"):** Spec 11, Tank Logo LLD §28 and Plan N10; Plan N10 starts (native, one Opus final review).
+
+## 272. Plan N10 tank check: lists on the tank (2026-11-30)
+Bridge 4a305a3 + the sweep tweak, OTA app + source; programs sent with `tools/smoke/logo.py run`.
+1. `SAY MAP [? * 2] [1 2 3]` said `2 4 6`; `SAY REDUCE [?1 + ?2] FILTER [? > 1] [1 2 3]` said `5`.
+2. **The collection time:** a program building a 20-item MAP 3000 times (no moves, 30 s) collected twice; the Log
+   tab's "lists" line read the longest collection: **18.3 ms**, then **18.2 ms** after the sweep stopped clearing
+   a freed cell's head (so the time is walking the 50 000 cells in PSRAM, not that write). Over the LLD's 15 ms;
+   **owner (2026-11-30): "that's fine"** - option (a), the target is 20 ms (under one 20 ms motor frame); the pool
+   stays 50 000 cells. (Options were (b) 25 000 cells ~9 ms, (c) collecting in small steps.)
+3. `FOREACH [10 10] [FD ?]` on the floor (owner): the owner saw one move. Run again with the debug stream at 50 Hz
+   (`td_record.py`): **one unbroken drive of 1.1 s, 17.2 cm while driven and 18.5 cm with the roll** (encoders,
+   7517 counts / m) - the track PWM never fell below 104 between the moves; the bridge's log shows two moves started
+   (control taken and released twice). So FOREACH ran both moves; the bridge runs two moves in a row without a
+   visible stop, which reads as one 20 cm move. (The same check with a plain `FD 10 FD 10` was not finished - the
+   recording missed it; the owner asked to rerun the FOREACH instead.)
+4. The source archive outgrew its partition (Plan N10 Task 5): generated test data and docs/reviews left it; ~11 KB
+   headroom - a lasting fix is the owner's to choose (a bigger partition by USB, or more docs out).
+5. **The source archive's space (owner 2026-11-30): left for the end of development** - "unnecessary drag" now; until
+   then, when it no longer fits, more regenerable or historical files leave it (export-ignore).
+6. **The final review's fixes on the tank (2026-11-30):** `LOOK LIST 30 -10`, `LED SENTENCE 255 [128 0]`, `LOOK HOME` -
+   the program ran to the end (before the fix a built list given to LOOK / LED read out of bounds: a reboot).
+
+## 273. Floor run 43: one false close sighting blocked FACE's look round; a lone sighting no longer blocks (owner 2026-12-05)
+
+Helper log `serve43` (laptop load 1.5-5, sent p90 0.21-0.3 s at the start). The owner ran `escape_game` 4 times and
+`follow_game` twice.
+1. **ESCAPE works when the pictures keep coming:** one full round - watched at ~90 cm, backed when the owner stepped
+   to 71 cm, turned, ran, turned back and found them at ~2 m (~11 s), then STOP. Two runs held 7066 after ~10 s: the
+   newest sighting's age climbed 0.4 → 1.0 s while the owner stood still in view (no new picture result for ~1 s) -
+   a stall in the pictures or the laptop (§268), not the game. One run ended 7046: the page was hidden.
+2. **FOLLOW follows:** 97 → 49 cm toward the owner at up to 30 cm/s, then after them to ~1.5 m; no touches. The stop
+   distance (the tape, §269 (c)) is still to measure: the owner kept moving.
+3. **The first FOLLOW never moved:** it started facing away from the owner. While the camera moved, one picture had a
+   person box cut by the picture's bottom - by design a cut box reads `CUT_M` 35 cm minus 2 sigma = **15 cm** - with
+   the sonar ahead at 77 cm and the owner behind: something in the room taken for a person. FACE ended `done` on it,
+   and from then on every FACE's look round stopped after the camera sweep: the tank turns blind only when last seen
+   from 30 cm (`BLIND_TURN_M`, bridge `kBlindTurnCm`, §248), and the last sighting was 15 cm. FOLLOW / FACE ended
+   `lost` four times; the program finished.
+
+**Owner (2026-12-05): "it should also turn and search for the person; only if it has exhausted all 360 should it be
+done"** - FACE already looks a full circle in 30° steps (§248); what stopped it was the one false close sighting.
+Options given: A - a close sighting seen in only one picture no longer blocks the turn (recommended); B - drop the 30 cm
+rule for FACE's look round (not recommended); C - change only the program (does not help). Owner: **A**, after being
+told plainly what it leaves open: the camera does not see the first ~25 cm at its driving tilt and the sonar only
+looks ahead, so a child seen in exactly **one** picture who then stays right beside the tank, out of both, would let
+the tank turn on the spot next to them (out of view for 1 s first, the sonar ahead clear, a turn on the spot at the
+game's speed). A real child close by is normally in many pictures; two or more still block. Owner: "yes".
+
+**The rule (one place each side, the engine mirroring the bridge as for `BLIND_TURN_M`):**
+- The engine counts the pictures with the person in the last 1 s up to each sighting (`PICS_US` 1 s, not "in a
+  row": a flickering child still counts) and sends it as `pics` on the `person` message (capped at 9).
+- A blind turn (out of view, a turn on the spot) needs the last sighting from 30 cm **or** a lone one (`pics` < 2,
+  `CONFIRM_PICS` / `kConfirmPics`), and, as before, the sonar ahead clear (or the person placed behind, R34.16).
+- No `pics` on the message (an older engine): confirmed - the old rule, the safe side.
+- Unchanged: catching (a sighting at 10 cm catches, however many pictures), the keep-out, the held rules, the
+  caught release (§248 still reads the last seen distance).
+- The engine prints each close sighting (under 30 cm) with its reason (cut / sky / measured) and its `pics`, so a
+  false box can be traced.
+Design: AI engine LLD §28.29, bridge LLD R34.19.
+
+## 274. Spec 11 Part 2, the engine words: how a move tells how it ended, and what it watches for (owner 2026-12-07)
+Two questions the LLD could not settle alone (Tank Logo has no optional inputs, and an unused answer is 7004):
+1. **How a moving word says how it ended - option A (owner: "1 A"):** `GOTO`, `GOTO.NEAR`, `GOTO.FOR`, `APPROACH` and
+   `SPIN` are plain commands (`GOTO [100 0]` on its own line). A new reporter **`ENDED`** gives how the last moving word
+   ended: `"done`, `"seen`, `"glimpse`, `"nearer`, `"blocked`, `"outside_area`, `"no_route`, `"time`, `"no_room`,
+   `"lost`. "Could not get there" never ends the program, so the library can try the next spot. The safety ends stay
+   program ends, as today: STOP 7040, caught, the helper lost 7052, the Uno's faults (stall, battery, link loss).
+   (B was: the moving words answer, so every use needs `IF` / `SAY` around it.)
+2. **What a move watches for - option A (owner: "2A"):** a setting word **`LOOKFOR "ball`**, like `AREA`: every
+   following move ends early when the ball is seen (or glimpsed, or a much nearer maybe of it turns up), until
+   `LOOKFOR "` clears it; `LOOKSTILL` reports on the same thing. `GOTO`, `GOTO.NEAR`, `GOTO.FOR` lose their thing
+   input. (B was: the thing always required, `"` for none.)
+3. **My calls (the owner may object):** the engine keeps the run's start (the frame); `SETXY` and `AREA` go through it,
+   the bridge passes run-frame spots through unchanged; list answers stay within the 200-byte message (at most 8 spots
+   from `MAYBES` / `EDGES`, 6 glimpses); a map question gets 1 s, and no answer ends the program 7052 (a made-up empty
+   answer could make FIND give up wrongly).
+Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD R35 (drafts next).
+
+## 275. Spec 11 Part 2 LLD drafts and their builder check (2026-12-07)
+1. Drafts: Tank Logo LLD §29 (the one table of the words, `ENDED`, `LOOKFOR`, lists from the engine), bridge LLD R35
+   (the wire), AI engine LLD §29 (the run's memory `RunBook`, the questions, the five moves).
+2. **Builder check (Opus): 5 critical, 14 important, 9 minor - all taken in.** The main ones: the fixed list buffer
+   held 32 tokens but 6 glimpses need 50 (now 64); the engine's frames must stay under 200 B inbound; the bridge's
+   question window was a fixed 300 ms (now a deadline per question: 1 s for map questions); `AREA` never reached the
+   engine between moves (now `skill_area`, centred on the engine's pose - one frame); everything Logo runs on the
+   link task, not the worker; new skills go before the game words in `SkillKind`; the sonar's stop of a new move
+   comes from the bridge, not the engine; questions must not change the search (`pick` / `commit`); questions run
+   off the engine's loop; `RULEOUT` and a failed `CHECK` must not count a try twice (`CHECK` rules nothing out).
+3. **For the owner:** a person near a new move outside game mode (Tank Logo LLD §29.8, AI engine LLD §29.5).
+4. **A person near a new move - option A (owner 2026-12-07, "A"):** outside game mode, `GOTO`, `GOTO.NEAR`,
+   `GOTO.FOR` and `APPROACH` stop before coming within 30 cm of a person the engine sees and end `ENDED` `"person`;
+   no seeing test is needed (a false sighting only stops the tank); `BLOCKED?` stays the sonar's. (B was: no person
+   rule outside the games, as today's FIND.)
+5. **Approved (owner 2026-12-07, "yes approved"):** Tank Logo LLD §29, bridge LLD R35, AI engine LLD §29. The plan
+   (Plan N11, the engine words) comes next, on branch `plan-s11-engine-words`.
+6. **Plan N11 drafted** (`docs/superpowers/plans/2026-12-07-plan-n11-engine-words.md`, branch `plan-s11-engine-words`):
+   10 tasks - the words and the checker, the bridge's wire, compiling, running (`ENDED`, settings, list answers, the
+   run frame), the engine's run frame and `RunBook`, the search memory moved, the questions, the moves (two tasks),
+   then timing under load, the saved programs' names and the tank checks. The driving tilt's one home is the engine's
+   `DRIVE_TILT_DEG` (not `calibration.yaml`, LLD corrected). Waiting for the owner's review.
+7. **Plan N11 approved (owner 2026-12-07, "yes"):** native execution, one Opus final review.
+
+## 276. Plan N11 built: the engine words (2026-12-07; tank checks pending)
+1. **Built** on `plan-s11-engine-words` (Tasks 1-9, the timing tool of Task 10): the words and checker, the wire,
+   compiling and running (`ENDED`, `LOOKFOR`, list answers, the run frame), the engine's `RunBook`, the questions,
+   and the moves `GOTO` / `GOTO.NEAR` / `GOTO.FOR` / `APPROACH` / `SPIN` / `LOOKSTILL` / `CHECK` with the person rule.
+   As built: Tank Logo LLD §29.9, bridge LLD R35.5, AI engine LLD §29.8. Engine suite 1209 passed; bridge host tests
+   1134+ passed.
+2. **For the owner to know:**
+   - `APPROACH` stops where the chase stops: up to ~12 cm short when it curves in (simulator). The floor check measures it.
+   - `CHECK` does not drive and says TRUE only from near, so a program uses `GOTO.NEAR` first (§277.1: within
+     50 cm of the lens; the library uses 45).
+   - With one memory per run, a second `FIND ball` in the same run may end 7050 sooner (it starts from what the first
+     looked at).
+   - `RULEOUT` marks a remembered thing gone the first two times at a spot, not from the third (our reading of Z9).
+   - `EMPTY?` of a word is still 7012: "no move yet" is `ENDED = "`.
+3. **The final review's fixes (2026-12-07), all of them, each with a test that failed first:**
+   - A question copies the run's memory between the running word's ticks (one lock, held while the skill ticks), so
+     a `WANDER` with a LAUNCHed part asking questions can no longer end the engine's session; a question that breaks
+     answers `stale` and the session goes on.
+   - The bridge ends the run at once with the engine's code when a *question* fails (`MAYBES "zebra` → 7053), not
+     with 7052 a second later.
+   - Questions are answered beside the engine's message reader, so a word started right after a slow question
+     drives at once.
+   - `AREA` before the first pose is kept and centred on the next pose (it was dropped).
+   - Smaller: list answers are clamped to ±1 000 000 cm like number answers; a bad list answer gets `nack
+     BAD_FIELD`; a spot's ±1000 cm range is checked after rounding; `messages.jsonl` stays open for the session;
+     `BLOCKED?` means "the move ended blocked" - the sonar's stop or the engine's own (comment fixed to match the
+     LLD).
+4. **Still to do, one by one with the owner:** the saved programs' names against the new reserved words, OTA flash,
+   `ask_time.py` (quiet and busy laptop), the stand check, the owner's floor checks; then the merge question.
+
+5. **Tank checks (2026-12-13, the tank on the floor, run from `/logo`; the helper from this branch, recording):**
+   - **Saved programs:** `escape_game`, `follow_game`, `test_save` use none of the new words. **OTA flash** OK.
+   - **`ask_time.py asks`** (50 each): quiet laptop (load ~2) worst p90 **284 ms**, max 464 ms; busy (8 `yes`
+     burners on 8 cores, load to 16) worst p90 **336 ms**, max 441 ms - well under `kMapAskMs` 1000.
+   - **Still words:** `SAY POS` `0 0`, `UNSEEN` `25 35`, `EDGES` `[-5 5] [25 35]`, `LOOKSTILL 45 1` FALSE (no
+     ball out), `ENDED` empty before a move. Pass.
+   - **`GOTO [0 100]` + STOP** after ~1.5 s: 7040 "Stopped by you." Pass.
+   - **`AREA 2  LAUNCH [REPEAT 20 [SAY EDGES]]  GOTO.FOR [0 100] 10`:** EDGES answered ~4 / s while driving; drive
+     ticks median 88 ms, longest **174 ms** (< 300 ms). Pass. Ended `done` at `1 88`.
+   - **Found, for the owner:** (a) **`SPIN 90` at a program's start ends `no_room` at once** - `can_spin` wants the
+     whole sweep over seen floor, and beside / behind is never seen at a start, so a fresh `SPIN` can never turn.
+     (b) **`GOTO` stops ~12 cm short** (`GOTO [0 30]` ended at `0 18`, `GOTO.FOR [0 100]` at `1 88`): it ends on
+     SETXY's `POINT_DONE_M` 0.15 (centre within 15 cm), plus ~3 cm coast. (c) One RUN of `SPIN 90` showed two runs
+     on the bridge (22, 23, 11 s apart) - to check whether a second device pressed RUN.
+
+## 277. Spec 11 Part 3 design starts: four decisions (owner 2026-12-08)
+Reading the words for the library (Part 3) showed two N11 words breaking their own LLD and four memory gaps.
+1. **Near is measured from the lens, for every word (owner: "Both from the lens").** `GOTO.NEAR` stopped when the
+   lens was 50 cm from the spot (the centre ~58.5 cm), but `CHECK` counted pictures only with the centre within
+   55 cm, so "GOTO.NEAR 50, then CHECK" answered FALSE. Now `CHECK` counts pictures taken with the lens within
+   **50 cm** of the spot (~3 cm looser than Z9's centre rule); the library goes `GOTO.NEAR :spot 45` first. Fixed on
+   `plan-s11-engine-words`, with a failing test first, before its tank checks. (§276.2's "GOTO.NEAR spot 50 first"
+   would have failed.)
+2. **Compared in simulated rooms, then on the floor (owner: "Simulated rooms"; amends Spec 11 §6).** The replay
+   feeds back recorded inputs and stops at the first different decision, so it cannot judge a FIND that drives
+   differently. Instead: the test simulator (rooms with boxes, walls and a ball) becomes a sim mode of the engine,
+   the tank's own Logo runner is built for the laptop and talks to it as the tank does, and the old FIND and the
+   Logo FIND run from the same starts in the same rooms: found or not, time (+20 %), no touches. Then the floor
+   checks as planned. One Logo (§271.6) stays. Its own plan.
+3. **A developer switch until the replacement (owner: "A developer switch").** A tank setting, off by default: when
+   on, `FIND` / `WANDER` / `EXPLORE` in any program (the lessons too) run the Logo library. Deleted with the old
+   skills.
+4. **The engine keeps the memory (owner: "Fix them in the engine", Spec 11 §4.1).**
+   - On `plan-s11-engine-words` (N11 bugs: its LLD promises Z9's rules): `MISSED` rules a maybe out after its third
+     try (`CHECK_TRIES` 3; a remembered thing is not marked gone).
+   - In Part 3's plan: moves record where the tank has been (so `WANDERSPOT` picks somewhere new) and the edges they
+     reach (so `EDGES` stops offering them); `SPIN` keeps the sightings taken while turning; `APPROACH` can close in
+     on a dim thing `CHECK` confirmed.
+5. **For the owner to know:** a Logo FIND is bounded by the run's 300 s limit (7041); the engine's FIND has none.
+6. **The two N11 fixes are in** (`CHECK_LENS_M` 0.50 in `moves.py`, `RunBook.missed` with `CHECK_TRIES`), each with a
+   test that failed first. The suite ran at load ~50: three speed tests failed (the known load-timed ones); they are
+   re-run on a quiet laptop before the merge.
+
+## 279. The tank's source archive leaves out the tests (owner 2026-12-08)
+1. **Found by the Part 3 builder check:** the archive was already **49 KB over** its partition (2 015 429 B against
+   1 966 016 B, measured as `pack_source.py` does: `git archive --format=tar HEAD`, `gzip.compress(level 9,
+   mtime 0)`), so the bridge build - and N11's OTA flash - would have failed. Bridge LLD R35.5's "~3 KB left" was
+   stale (the docs grew since).
+2. **Owner: "Leave out the tests".** `ai-engine/tests/**` and `firmware/esp32/test/**` are `export-ignore` (they stay
+   in git; on the tank they were of no use without a laptop and git). Measured the same way at `plan-s11-engine-words`
+   after the change: **1 681 806 B, 284 210 B left.**
+3. The rest of the Part 3 builder check's answers (owner 2026-12-08):
+   - **A sonar stop during the Logo FIND ends 7024, like today** ("End 7024, like today"): the comparison stays
+     like-for-like; trying elsewhere is a later improvement.
+   - **A new word `OUTSIDE? "thing`** ("New word OUTSIDE?"): TRUE when the thing was seen this run only outside the
+     play area; the engine remembers it (the engine keeps the memory). The library ends 7054 with it.
+   - **The sim runs in real time** ("Real time, ~5 h"): a full comparison takes up to ~5 h unattended; runs are
+     compared by result, time and touches, not step by step.
+
+## 283. N11 tank check: SPIN over unseen floor, GOTO's finish within 5 cm (owner 2026-12-13, "1 a, 2a")
+Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GOTO` stopped ~12 cm short.
+1. **`SPIN` may sweep unseen floor (owner: option a).** `SpinMove` asked `can_spin` with `seen=True`, so the whole
+   sweep had to be over floor the camera had seen; beside and behind are never seen at a program's start, so a
+   `SPIN` there could never turn (and the Logo FIND's look round would hit the same). Now `SpinMove` asks with
+   `seen=False`, as ESCAPE's run turns (§254): things on the map still refuse the turn (`no_room`), unseen floor
+   does not. The sonar and the bridge's stops stay as they are. A wall beside the tank that no one has seen yet
+   can be touched by a corner in the turn - the play tolerance the owner chose for ESCAPE too.
+2. **`GOTO` finishes within ~5 cm (owner: option a).** `GOTO` used SETXY's finish (`POINT_DONE_M` 0.15: the centre
+   within 15 cm) and the tank coasts on ~3 cm, so `GOTO [0 30]` ended at `0 18`. Now `GOTO` and `GOTO.FOR` (not
+   `GOTO.NEAR`, which ends on the lens's distance, and not `SETXY`) end `done` when the spot is no more than
+   **3 cm ahead** (the coast) and **within 5 cm beside**, or when the tank has **passed** it while within 15 cm
+   of it (it never turns back for a few cm). The last 0.5 m is at the slow speed as today. AI engine LLD §29.10, Tank Logo
+   LLD §29.2. The floor check measures where it ends.
+3. **Floor re-check (2026-12-13, helper with the fix, recording `n11-floor-2`):** `SPIN 90` from a fresh start now
+   turns and ends `done` (it was `no_room`); it overshoots: the strip's heading 327° → 228° (~99°), Logo's
+   `HEADING` 106.46 - to look at (the 5° done band plus the coast at 65 °/s). `GOTO [0 30]` ends `done` at
+   **`0 30`** (it was `0 18`).
+4. **Second re-check (helper restarted, recording `n11-floor-3`):** `SPIN 90` `done`, turned ~103° (strip 229° →
+   126°, `HEADING` 102.93) - the same overshoot, still to decide; `GOTO [0 30]` `done` at **`1 31`**.
+5. **`SPIN` stops early by its coast (owner 2026-12-13, "yes").** The logs: `SPIN 90` sent its stop at 91.2° and
+   85.2° turned and ended at ~106° / ~103° - **15-18° of coast**, turning at a measured ~75-85 °/s (not the 65 °/s
+   asked) with ~0.13 s between ticks. Like the bridge's turns (R18, a learned coast), `SpinMove` now stops when
+   `turned + rate × SPIN_COAST_S >= |deg|`, with `rate` the turn rate measured over the last ~0.2 s and
+   `SPIN_COAST_S` **0.2 s** (fixed, from these two runs; ~16° at 80 °/s). A short spin that never gets up to speed
+   coasts less and stops later, so no angle is cut too soon. The floor check measures where it lands.
+6. **Floor check of the coast stop (recording `n11-floor-4`, after a WAIT 1 to let it settle):** `SPIN 90` →
+   `HEADING` **94.91** (strip 123° → 28°), `SPIN -90` → **-94.04**, then `SPIN 45` → **-41.47** (52.6° turned).
+   90° turns now land 4-5° over (were 13-16°); a 45° turn 7.6° over (its rate is measured later in a short turn).
+   Engine suite 1231 passed.
+7. **Owner (2026-12-13, "yes"): the SPIN result is accepted** as play tolerance (90° turns 4-5° over, 45° ~8°); on
+   to the floor checks with the ball and a person.
+8. **Floor checks with the ball (Plan N11 Task 10 Step 5, recording `n11-floor-4`):**
+   - `AREA 2  LOOKFOR "ball  GOTO [0 150]`: the ball was already in view, so the move ended **`seen`** at once
+     (`POS 0 0`); `WHERE "ball` `-67 123`. (The "seen on the way" case was not set up separately.)
+   - `GOTO.NEAR [-67 123] 50`: `done` at `-38 80` (centre ~52 cm, lens ~44 cm from the spot); **`CHECK "ball` TRUE**;
+     `REMEMBER "ball` `-78 140` (the closer sighting).
+   - `APPROACH "ball 30`: `done` at `3 31` with the ball at `11 69` - the lens **~30 cm** from the ball (sonar 26 cm
+     from the front).
+9. **Floor check d (2026-12-13, run via Playwright, recording `n11-floor-4/word-8-1050`): a person steps in front of a moving `GOTO`.** `AREA 2  GOTO [0 150]  SAY ENDED  SAY POS` said **`person`** at `27 64` after 5.7 s. The owner stepped in about 3.7 s into the run; the person was first seen 0.99 m from the tank's front at 69° to the side, then 0.5-0.65 m as the route turned towards the spot. The move ended on the tick the estimate (measured from the front edge, pessimistic) reached **0.30 m**; the tank was creeping at 18 cm/s and stopped in that tick, so the last 10 cm (0.40 → 0.30 m in one picture) was the person stepping closer, not the tank. Pass: the moves' person rule (§275.4) held. Seen on the way: the route bent away from the straight line from the start (a 60° turn right, then a curve back left), round cost already on the map from the earlier runs in the same session; that is the planner's normal detour, not a fault of this check. **Why (from the log):** the start map still held the ball's marks from check c (blocked cells 35 cm left of the straight line, at (1.15-1.35, 1.20-1.45) m, beside the remembered ball at (1.10, 1.15)); the ball had been moved, but a mark stays until the camera sees that floor empty again, and routes keep about 40 cm from blocked cells (`near_c_m`), so the route ran along y 0.75 m; its first leg was 70° right, so the tank spun first (over 35°). **Owner (2026-12-13): "that is fine, that is also what is thought, and it's good."**
+10. **Plan N11 tank checks done (2026-12-13).** Saved programs clear of the new names; bridge flashed by OTA; map answers p90 ≤ 336 ms busy (limit 1000), drive gaps ≤ 174 ms (limit 300); the questions, `LOOKSTILL`, STOP 7040 pass; `SPIN` and `GOTO` changed on the floor (items 1-7: SPIN over unseen floor, stopping early by its coast, 4-5° over on 90°, accepted; GOTO / GOTO.FOR within ~1 cm); the ball checks (item 8) and the person check (item 9) pass. Not checked separately: a ball that comes into view part way along a `GOTO` (the ball was in view from the start). Open: one RUN press showed as two bridge runs (22 and 23, 11 s apart, item §276.5), not yet explained.
+
+## 284. Plan N11 final review: three fixes before the merge (2026-12-13, owner: "review and merge")
+A code review of the N11 commits (`plan-n10-lists..plan-s11-engine-words`) found three bugs; each fixed with a test that failed first:
+1. **Glimpses piled up between words.** Since the goal follows `LOOKFOR` (§276), every picture between words added the thing's glimpses to the list the next word's first tick gets, and an idle engine's list grew without end; a `GOTO` after `LOOKFOR "ball  RIGHT 90` ended `glimpse` at once. Now between a run's words the glimpses go to the run's book only (as before), and `World.start_word()` starts each word with none.
+2. **A run the engine missed lost its `AREA`.** `AREA` now travels once (`skill_area`); an engine that connected mid-run never got it (nor `skill_run`), and `FIND` / `WANDER` / `EXPLORE` then searched with no play area. Now those words of a run the engine doesn't have end `no_frame` (7064), like the frame words; a word with no run (the old callers) is unchanged.
+3. **`GOTO` could end `seen` on a sighting from before it started.** The goal's fix lasts between words, so a fix up to 3 s old ended the move on its first tick. Now only a sighting since the move started counts (a thing in view still ends it within a picture, as floor check a).
+Engine suite on the result: 1234 passed; ruff and pyright clean.

@@ -101,11 +101,6 @@
   source: MAKE "x 5
   expect: {error: 7027, line: 1, col: 1}
 
-- name: a level-3 list word in v1
-  source: FD FIRST [ 10 20 ]
-  expect: {error: 7030, line: 1, col: 4}
-  version: v1
-
 - name: a range known before running
   source: FD 600
   expect: {error: 7025, line: 1, col: 4}
@@ -299,3 +294,197 @@
     TO F LAUNCH [ OUTPUT 1 ] WAIT 1 OUTPUT 2 END
     SAY F
   expect: {error: 7059, line: 1, col: 15}
+
+# ---- Plan G3: the game words (Tank Logo LLD §27)
+- name: FACE needs a person
+  source: FACE "toy
+  tank: {ai: true, things: {toy: [car, racing car]}}
+  expect: {error: 7062, line: 1, col: 6}
+  message_has: "for a person in a game"
+
+- name: the person is never a thing to FIND
+  source: FIND "baby
+  tank: {ai: true, things: {toy: [car, racing car]}}
+  expect: {error: 7053, line: 1, col: 6}
+
+- name: ESCAPE's distance is 20 to 100 cm
+  source: ESCAPE "baby 10
+  tank: {ai: true}
+  expect: {error: 7025, line: 1, col: 14}
+
+- name: FOLLOW for 1 to 60 seconds
+  source: FOLLOW "kid 90
+  tank: {ai: true}
+  expect: {error: 7025, line: 1, col: 13}
+
+- name: the game words need the AI helper
+  source: FACE "baby
+  expect: {error: 7020, line: 1, col: 1}
+
+
+# v1.1: a word's name as a template (Tank Logo LLD §28.4; N10 final review I3)
+- name: a template word that is not yours
+  source: SAY MAP "DOUBLE [ 1 2 ]
+  expect: {error: 7038, line: 1, col: 9}
+  version: v1.1
+
+- name: a template word with two inputs
+  source: |
+    TO ADD :a :b  OUTPUT :a + :b  END
+    SAY MAP "ADD [ 1 2 ]
+  expect: {error: 7039, line: 2, col: 9}
+  version: v1.1
+
+- name: REDUCE needs a word with two inputs
+  source: |
+    TO DOUBLE :x  OUTPUT :x * 2  END
+    SAY REDUCE "DOUBLE [ 1 2 3 ]
+  expect: {error: 7039, line: 2, col: 12}
+  version: v1.1
+
+- name: a MAP word that gives nothing back
+  source: |
+    TO HI :x  BEEP  END
+    SAY MAP "HI [ 1 2 ]
+  expect: {error: 7005, line: 2, col: 9}
+  version: v1.1
+
+- name: FOREACH takes its steps in [ ], not a word's name
+  source: |
+    TO DOUBLE :x  OUTPUT :x * 2  END
+    FOREACH [ 1 2 ] "DOUBLE
+  expect: {error: 7023, line: 2, col: 17}
+  version: v1.1
+
+# ---- the engine words (Spec 11 Part 2, Tank Logo LLD §29, Plan N11)
+- name: GOTO needs a spot - three numbers are not one
+  source: GOTO [ 1 2 3 ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7067, line: 1, col: 6}
+  message_has: two numbers
+  version: v1.1
+
+- name: GOTO needs a spot - a number is not one
+  source: GOTO 5
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7067, line: 1, col: 6}
+  version: v1.1
+
+- name: GOTO a spot
+  source: GOTO [ 10 20 ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: ok
+  reads: (GOTO {10 20})
+  version: v1.1
+
+- name: GOTO a place by its name
+  source: GOTO "door
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: ok
+  reads: (GOTO "door)
+  version: v1.1
+
+- name: a spot out of range
+  source: GOTO [ 10 2000 ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7067, line: 1, col: 6}
+  version: v1.1
+
+- name: LOOKFOR never a person
+  source: LOOKFOR "person
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7053, line: 1, col: 9}
+  version: v1.1
+
+- name: LOOKFOR an empty word clears it
+  source: LOOKFOR "
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: ok
+  reads: (LOOKFOR ")
+  version: v1.1
+
+- name: LOOKFOR a thing
+  source: LOOKFOR "ball
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: ok
+  reads: (LOOKFOR "ball)
+  version: v1.1
+
+- name: GOTO inside LAUNCH
+  source: LAUNCH [ GOTO [ 0 10 ] ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7057, line: 1, col: 10}
+  version: v1.1
+
+- name: LOOKFOR inside LAUNCH
+  source: LAUNCH [ LOOKFOR "ball ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7057, line: 1, col: 10}
+  version: v1.1
+
+- name: MISSED inside LAUNCH
+  source: LAUNCH [ MISSED [ 0 0 ] ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7057, line: 1, col: 10}
+  version: v1.1
+
+- name: POS inside LAUNCH is no move
+  source: LAUNCH [ SAY POS ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: ok
+  reads: (LAUNCH [ (SAY (POS)) ])
+  version: v1.1
+
+- name: CHECK gives a value
+  source: SAY CHECK "ball [ 10 10 ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: ok
+  reads: (SAY (CHECK "ball {10 10}))
+  version: v1.1
+
+- name: CHECK alone is a value with nowhere to go
+  source: CHECK "ball [ 10 10 ]
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7004, line: 1, col: 1}
+  version: v1.1
+
+- name: CHECK is a word of the tank
+  source: TO CHECK BEEP END
+  expect: {error: 7008, line: 1, col: 4}
+  version: v1.1
+
+- name: GOTO.NEAR needs 20 to 150 cm
+  source: GOTO.NEAR [ 0 10 ] 10
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7025, line: 1, col: 20}
+  version: v1.1
+
+- name: APPROACH needs 28 to 100 cm
+  source: APPROACH "ball 20
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7025, line: 1, col: 16}
+  version: v1.1
+
+- name: SPIN at most a whole turn
+  source: SPIN 400
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7025, line: 1, col: 6}
+  version: v1.1
+
+- name: LOOKSTILL's pan from -90 to 90
+  source: SAY LOOKSTILL 100 1
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7025, line: 1, col: 15}
+  version: v1.1
+
+- name: the engine words need the AI helper
+  source: SAY POS
+  tank: {ai: false}
+  expect: {error: 7020, line: 1, col: 5}
+  version: v1.1
+
+- name: LOOK AHEAD is a preset
+  source: LOOK AHEAD
+  expect: ok
+  reads: (LOOK AHEAD)
+  version: v1.1

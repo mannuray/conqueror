@@ -19,10 +19,13 @@ TYPE_ENUM = {
     "notes": "kNotes",
     "text": "kText",
     "thing": "kThing",
+    "person": "kPerson",
     "list": "kList",
     "block": "kBlock",
     "template": "kTemplate",
     "template-block": "kTemplateBlock",
+    "spot": "kSpot",
+    "place": "kPlace",
 }
 KIND_ENUM = {
     "command": "kCommand",
@@ -125,6 +128,18 @@ def render_words_h(spec: Spec) -> str:
             f"inline constexpr const char* k{cname}[] = {{{', '.join(c_string(v) for v in vals)}}};\n"
         )
         lines.append(f"inline constexpr uint8_t k{cname}Count = {len(vals)};\n")
+    pw = spec.person_words
+    lines.append(f"inline constexpr const char* kPersonWords[] = {{{', '.join(c_string(w) for w in pw)}}};\n")
+    lines.append(f"inline constexpr uint8_t kPersonWordCount = {len(pw)};\n")
+    ew = spec.end_words
+    lines.append(
+        "// How a move ended (ENDED, Tank Logo LLD §29.3); kNone = the empty word, before the first move\n"
+        "enum class EndWord : uint8_t { kNone, "
+        + ", ".join("k" + "".join(p.capitalize() for p in w.split("_")) for w in ew)
+        + " };\n"
+    )
+    lines.append(f"inline constexpr const char* kEndWords[] = {{\"\", {', '.join(c_string(w) for w in ew)}}};\n")
+    lines.append(f"inline constexpr uint8_t kEndWordCount = {len(ew) + 1};\n")
     lines.append("\nstruct Rgb { uint8_t r; uint8_t g; uint8_t b; };  // indexed like kColours\n")
     rgb = [spec.colour_rgb[c] for c in spec.presets["colour"]]
     lines.append(
@@ -158,8 +173,10 @@ def render_words_h(spec: Spec) -> str:
     lines.append(f"inline constexpr uint8_t kNameChars = {lim['name_chars']};\n")
     lines.append(f"inline constexpr int32_t kNumberAbsMaxMilli = {lim['number_abs_max'] * 1000};\n")
     lines.append(f"inline constexpr uint16_t kRunTimeS = {lim['run_time_s']};\n")
+    lines.append(f"inline constexpr uint16_t kGameRunTimeS = {lim['game_run_time_s']};\n")
     lines.append(f"inline constexpr uint8_t kWaitS = {lim['wait_s']};\n")
     lines.append(f"inline constexpr uint8_t kNesting = {lim['nesting']};\n")
+    lines.append(f"inline constexpr uint32_t kListCells = {lim['list_cells']};  // the list pool (LLD §28.3)\n")
     lines.append("\n}  // namespace gen\n}  // namespace logo\n}  // namespace cq\n")
     return "".join(lines)
 
@@ -209,14 +226,14 @@ def render_running_h(spec: Spec) -> str:
     struct_line = (
         "struct RunCase { const char* name; const char* src; const char* does; int end_code; int end_line; "
         "const char* message_has; int distance_cm; unsigned long long cut_short; unsigned long long stuck; "
-        "const char* answers; const char* skill_ends; };\n\n"
+        "const char* answers; const char* skill_ends; bool caught; };\n\n"
     )
     lines = [HEADER, "#pragma once\n\n", struct_line, "static const RunCase kRunCases[] = {\n"]
     for c in spec.run_cases:
         lines.append(
             f"    {{{c_string(c.name)}, {c_string(c.src)}, {c_string(c.does)}, {c.end_code}, {c.end_line}, "
             f"{c_string(c.message_has)}, {c.distance_cm}, {c.cut_short}ULL, {c.stuck}ULL, "
-            f"{c_string(c.answers)}, {c_string(c.skill_ends)}}},\n"
+            f"{c_string(c.answers)}, {c_string(c.skill_ends)}, {'true' if c.caught else 'false'}}},\n"
         )
     lines.append(
         "};\n\n#define LOGO_RUN_CASES(X) "

@@ -22,10 +22,13 @@ TYPES = {
     "notes",
     "text",
     "thing",
+    "person",
     "list",
     "block",
     "template",
     "template-block",
+    "spot",  # [x y] in cm, two numbers -1000..1000 (Tank Logo LLD §29.2, 7067)
+    "place",  # a spot, or a word naming a place on the map (GOTO)
 }
 WHAT = {  # how a missing input is named in messages ("FORWARD needs a distance, like FORWARD 50.")
     "times": "how many times",
@@ -105,6 +108,8 @@ class RunCase:
     answers: str = ""
     # how each FIND / WANDER / EXPLORE / SETXY ends in order: "done not_found stop"
     skill_ends: str = ""
+    # Plan G1: the tank is caught (game mode's CAUGHT?) for the whole run
+    caught: bool = False
 
 
 @dataclass
@@ -120,6 +125,8 @@ class Spec:
     )
     look_deg: dict[str, tuple[int, int]] = field(default_factory=dict[str, tuple[int, int]])
     run_cases: list[RunCase] = field(default_factory=list[RunCase])
+    person_words: list[str] = field(default_factory=list[str])  # the game's person (Tank Logo LLD §27.1)
+    end_words: list[str] = field(default_factory=list[str])  # ENDED's words (Tank Logo LLD §29.3)
 
     def word(self, name: str) -> Word:
         return next(w for w in self.words if w.name == name)
@@ -199,12 +206,15 @@ def _things(d: Any) -> str:
     return out
 
 
+RUNNER_VERSIONS = ("v1", "v1.1")  # the versions the tank's runner builds (Tank Logo LLD §28, Plan N10)
+
+
 def _load_cases(path: Path) -> list[Case]:
     from logogen.emit import normalize_reads  # local import: emit imports model
 
     out: list[Case] = []
     for c in yaml.safe_load(path.read_text()):
-        if str(c.get("version", "v1")) != "v1":
+        if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
             continue
         exp = c["expect"]
         tank = c.get("tank", {})
@@ -251,12 +261,30 @@ SKILL_ENDS = {
     "unknown_thing",
     "stale",
     "learning",  # a teach started between the check and the word (7056, Plan Z2b-1)
+    "refused",  # the engine couldn't do the word just then (7064, design-notes §236)
     "stop",  # not the laptop's end: the STOP key (a tank-side ending)
+    "caught",  # the bridge's game mode caught the tank: the word ends, no error (Tank Logo LLD §27.1)
+    "no_frame",  # the engine has no frame for this run (Tank Logo LLD §29.5)
+    "no_place",  # GOTO "name: no place of that name on the map (7068)
 }
 
 
+def _wire_list(a: list[Any]) -> str:
+    """A list answer as the engine sends it, without spaces: [[120,40],[-30,200]] (whole numbers, nested lists)."""
+    parts: list[str] = []
+    for x in a:
+        if isinstance(x, list):
+            parts.append(_wire_list(cast(list[Any], x)))
+        elif isinstance(x, int) and not isinstance(x, bool):
+            parts.append(str(x))
+        else:
+            raise TypeError(f"world: list answer item {x!r} is not a whole number or a list")
+    return "[" + ",".join(parts) + "]"
+
+
 def _answers(raw: list[Any]) -> str:
-    """world.answers: true / false / a number of cm / null (no answer in time), one per question asked."""
+    """world.answers: true / false / a number of cm / a list (Tank Logo LLD §29.4) / null (no answer in time), one
+    per question asked."""
     out: list[str] = []
     for a in raw:
         if a is None:
@@ -265,22 +293,37 @@ def _answers(raw: list[Any]) -> str:
             out.append("1" if a else "0")
         elif isinstance(a, int):
             out.append(str(a))
+        elif isinstance(a, list):
+            out.append(_wire_list(cast(list[Any], a)))
         else:
-            raise ValueError(f"world: answer {a!r} is not true, false, a number or null")
+            raise ValueError(f"world: answer {a!r} is not true, false, a number, a list or null")
     return " ".join(out)
 
 
-def _skill_ends(raw: list[Any]) -> str:
+def _skill_ends(raw: list[Any], end_words: list[str]) -> str:
+    """world.skill_ends: a SkillEnd name, {ended: <end word>} (skill_done with "ended") or {value: true / false}
+    (skill_done with "value", LOOKSTILL / CHECK) - Tank Logo LLD §29.3."""
+    out: list[str] = []
     for e in raw:
-        if str(e) not in SKILL_ENDS:
+        if isinstance(e, dict):
+            d = cast(dict[str, Any], e)
+            if "ended" in d and str(d["ended"]) in end_words:
+                out.append(f"ended:{d['ended']}")
+            elif "value" in d and isinstance(d["value"], bool):
+                out.append(f"value:{1 if d['value'] else 0}")
+            else:
+                raise ValueError(f"world: skill end {e!r} is not {{ended: <end word>}} or {{value: true / false}}")
+        elif str(e) in SKILL_ENDS:
+            out.append(str(e))
+        else:
             raise ValueError(f"world: skill end {e!r} is not one of {sorted(SKILL_ENDS)}")
-    return " ".join(str(e) for e in raw)
+    return " ".join(out)
 
 
-def _load_run_cases(path: Path) -> list[RunCase]:
+def _load_run_cases(path: Path, end_words: list[str]) -> list[RunCase]:
     out: list[RunCase] = []
     for c in yaml.safe_load(path.read_text()):
-        if str(c.get("version", "v1")) != "v1":
+        if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
             continue
         world: dict[str, Any] = c.get("world", {})
         ends = c["ends"]
@@ -293,7 +336,8 @@ def _load_run_cases(path: Path) -> list[RunCase]:
             cut_short=_bits(world.get("cut_short", [])),
             stuck=_bits(world.get("stuck", [])),
             answers=_answers(world.get("answers", [])),
-            skill_ends=_skill_ends(world.get("skill_ends", [])),
+            skill_ends=_skill_ends(world.get("skill_ends", []), end_words),
+            caught=bool(world.get("caught", False)),
         )
         if ends != "finished":
             case.end_code, case.end_line = int(ends["error"]), int(ends["line"])
@@ -335,8 +379,10 @@ def load(root: Path) -> Spec:
             str(k): (int(v[0]), int(v[1]), int(v[2])) for k, v in raw["colour_rgb"].items()
         },
         look_deg={str(k): (int(v[0]), int(v[1])) for k, v in raw["look_deg"].items()},
+        person_words=[str(w).lower() for w in raw.get("person_words", [])],
+        end_words=[str(w) for w in raw.get("end_words", [])],
     )
-    spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml")
+    spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml", spec.end_words)
     _check_preset_data(spec)
     for r in spec.run_cases:
         if r.end_code and r.end_code not in spec.errors:

@@ -3522,6 +3522,62 @@ sequenceDiagram
 - Flashed over WiFi to the tank 2026-11-05 from 4088d7d.
 - Owner's tank check 2026-11-05 (tank on the floor): STOP on every page, Drive stop / STOP-while-moving / held until the stick is released, WiFi off → OFF in ~4 s and STOP's "Couldn't reach" message, WiFi back by itself, the red chip before the link, the network name on the strip - all pass (design-notes §210).
 
+### R31.10 Every button answers a press (owner 2026-11-15, design-notes §253)
+
+**A - the press look, `cqTheme` (`theme.js` + `theme.css`, every page).** One `pointerdown` listener on the document
+(capture, so a button's own handler that calls `preventDefault` - STOP's - cannot hide it) finds the pressed button
+with `cqTheme.pressTarget(node)` (the nearest `button`, none when disabled) and gives it the class `cq-press` until
+`pointerup` / `pointercancel`, at least `PRESS_MS` = 150 ms in all (`releaseDelay(downMs, nowMs)`); `theme.css`
+draws it (scale .96, brightness 1.15). STOP alone has the classic sink instead (`bar.css` `.cqbar #stop.cq-press`:
+down 2 px, an inner shadow for its glow, brightness .85 - owner "classic press, only for stop"). A keyboard press
+(Enter / Space, a click with `detail` 0) gets 150 ms. CSS `:active` alone is not enough: a phone's browser often does not show it on touch.
+
+**B - STOP's answer, `cqLink.stop(msgs, say)`.** The link keeps the game state from the bridge's `ev` `game` events
+(`game`: "off" until one arrives). Link up and trusted: the stops go out (`press:true`) and one answer is pending -
+the stop's id and whether the game was `held`. The bridge's `ack` of that id says `"Stopped"`, or `"Game released -
+ready to play"` when it was held and a `game` "off" event came before the ack (the bridge ends Held in the stop's own
+handler and acks after the body has stopped). No ack in `ACK_WAIT_MS` = 2000: the own-socket stop as when the link
+is down. A newer press replaces a pending one. `say(text, ok)` is the page's own message place.
+
+```mermaid
+classDiagram
+    class cqTheme {
+        +PRESS_MS: 150
+        +pressTarget(node) Element|null
+        +releaseDelay(downMs, nowMs) number
+        +pick(saved, coarse) string
+        +flip() string
+    }
+    class cqLink {
+        +open(opts) Link
+    }
+    class Link {
+        -game: string
+        -pending: id, held, say, released
+        +stop(msgs, say)
+        +send(msg) bool
+    }
+    cqLink --> Link
+```
+
+```mermaid
+sequenceDiagram
+    participant P as page (STOP)
+    participant L as cqLink
+    participant B as bridge
+    P->>L: stop([stop id n, logo_stop], say)
+    L->>B: stop id n press:true, logo_stop
+    B-->>L: ev game state off (was held)
+    B-->>L: ack id n
+    L->>P: say("Game released - ready to play", true)
+    Note over L,B: no ack in 2 s: stopOnce through its own socket, "Stopping…" then its answer
+```
+
+Tests (Node): `theme.test.js` - `pressTarget` finds the button from a child, none for a disabled button or no button;
+`releaseDelay` keeps a quick tap 150 ms and lifts a long press at once;
+`link.test.js` - link up: nothing said until the ack, then "Stopped"; held then game off then ack: "Game released -
+ready to play"; held and no game off: "Stopped"; no ack in 2 s: the own socket and "Stopping…"; a nack is not the ack.
+
 ## R32. The ROOM tab on the `/ai` page (owner 2026-11-05; design-notes §211, AI engine LLD §23 — draft)
 
 ### R32.1 What changes
@@ -3858,3 +3914,454 @@ sequenceDiagram
 stale 300 ms holds, 1 s holds for good; caught at 30 cm, by stall, by pushing-not-moving; release only after 50 cm for
 2 s; Held refuses the stick too, STOP releases; 7061 without `people`. `KeepOut`: forward towards within ±60° cut by
 the stopping distance, sideways / away allowed, turns from 35 cm.
+
+### R34.9 As built (Plan G1, 2026-11-09, branch `plan-g1-game-mode`)
+- **Classes:** `core::GameMode` / `core::KeepOut` (pure, `test_game_mode` 25), `app::GameController` (hooks only, the
+  gate `gateClamp`, `test_game_controller` 22), `BodyLink::setDriveGate(fn, ctx)` - every DRIVE (the stick's and the
+  motion service's) passes it, a refused one goes out as zeros, an allowed one clamped to the game's cap
+  (`test_drive_gate` 7); the ENVELOPE as an acked op with a game sink that also says whether it was the game's
+  (CHILD_PLAY) or the clearing one; `LinkEventKind::kBodyRestarted` (a HELLO while synced); the codec's `person`
+  message and hello `people` (`ws_codec_person.cpp`); `jsonGame`, `jsonSkillAskBackOk`, `jsonGameEvent`,
+  `LeaseEnd::kCaught`; `LogoController` hooks `game_start / game_ready / game_caught / game_end / game_backing /
+  game_cap`, `endWith`, `onCaught`; `MotionController::keepAway` (the running primitive ends as done); `calib`
+  `game_cap_pct` (button-confirmed, NVS `game_cap`, 0 = not measured); the router's game hooks (STOP, answers, person
+  estimates at receipt). Tank Logo: `CAUGHT?` (level 2), the checker's `game` flag, 7060 / 7061 / 7063 (a game run's
+  15 minutes).
+- **Numbers as built:** caught ≤ 30 cm; released beyond 50 cm for 2 s; an estimate counts by its own time (`at_ms`) -
+  older than 300 ms is not fresh, none fresh for 1 s → Held; arming waits 1.5 s for the ENVELOPE's ack (other acked
+  requests may queue ahead); forward within ±60° only while `d - stop - 5 > 30` with `stop = roll + speed x (0.3 s +
+  the estimate's age)`, speed = v % x 33.5 cm/s / 100; turns from 35 cm; unseen 1 s: no forward, no turn; a hold
+  under a moving command longer than 300 ms ends the move "kept away" (the motion's own no-progress and slip watches
+  never see a long hold) - a running skill word ends with it, normally (`LogoController::onKeptAway`: the lease's
+  `skill_end` "ended", the word done, the program goes on; design-notes §240); back_ok asked for the program's BACK and the stick (not a skill's own drive), a yes for
+  one backward move or 3 s.
+- **Final review (Opus) - fixed:** a restarted Uno re-arms (C1); the arming ack tied to its own envelope (C2); the
+  estimate's age (I1); a run cannot start while Held (I2: 7052); a stall in a game is caught, the program goes on
+  (I3); long holds end the move (I4); in a game the obstacle brake / pushing-not-moving end a move normally, not
+  caught (I5 ruling - only the Uno's stall is "grabbed", narrowing Spec 10 S10); estimates at receipt (I6); the
+  game's cap on every DRIVE and a game's moves, a stopping distance from speed and age (I7). **Corrections to
+  R34.2:** camera moves are **not** gated while Held (a pan / tilt servo cannot hurt anyone - review ruling); any
+  STOP releases Held (also a page's automatic one; nothing moves after it unless a person starts it, and a new game
+  needs the engine).
+- **Owed to the stand / floor (Task 6):** the stand checks with `tools/smoke/fake_person.py`; `game_cap_pct` measured
+  with `tools/smoke/game_cap.py`.
+
+### R34.10 As built (Plan G3, 2026-11-10, branch `plan-g3-game-words`)
+- `skill_start` for the game words: `{"skill":"face","thing":"baby"}`, `escape` with `"cm"`, `follow` with `"s"`
+  (`gameArg`); a `SEE?` / `HOWFAR` of a person word in a game run carries `"game":true` (`LogoController::ask`).
+- **The GAMES card on `/ai` PLAY** (design-notes §224): its moments from the bridge's `ev game` (state, caught count - per game, from 0 at each start, design-notes §270)
+  and the engine's AI feed (`people`, the person's distance and coming / going): NO AI HELPER, LOCKED (no seeing
+  pass), READY, PLAYING, CAUGHT!, HOLDING STILL (STOP to go on); START fetches lesson 6 and runs it through the page's
+  one-line run path with the grown-ups' numbers (clamped: back off 40-150 cm, follow 10 cm beyond up to 300, 1-14
+  minutes); the fixed limits shown, never settable. `/ai` 33 182 B of the 34 KB budget (`AI_BUDGET`, R34.7).
+- **The source archive:** with Spec 10's three plans it no longer fit its partition (1 968 364 B > 1 966 016 B):
+  `**/uv.lock` export-ignore (design-notes §231; owner agreed 2026-11-10) → 1 872 295 B.
+- **Final review fixes (2026-11-10):** a catch during a game word now ends the word for the runner too
+  (`LogoController::onCaught` → `RunController::onSkillEnd(kCaught)`; before, the program waited until 7063); an `/ai`
+  page that says hello gets the game's current state at once (`GameHooks::on_page`, the card after a reload);
+  `/logo#name` never throws on a broken escape and is cleared after use; START keeps the follow distance beyond the
+  back-off one; lesson 6 waits 1 s after an ESCAPE; the skill-name tables are tied to `SkillKind` by `static_assert`;
+  the engine refuses a game word outside the bridge's game mode (7052).
+- **Tank check 2026-11-10, held released by a page's own STOP (design-notes §232) - fixed:** the drive page sends
+  `{"t":"stop"}` by itself when a thumb leaves the stick (also on a mode switch and when hidden), and G1 let any STOP
+  release Held, so a second push drove. Now a STOP **button** says `"press":true` (`cqLink.stop` for every page's
+  STOP, the bar's `stopOnce`, the settings page's Stop, `logo.py`'s Ctrl-C); `GameMode::onStop(press)` releases Held
+  only for a press (S12); every STOP still stops the motors at once, as before. Other STOPs still end Playing /
+  Caught (the run ends with them).
+
+### R34.11 The sonar with a hand allowance (design-notes §235, owner 2026-11-11)
+- `core::withSonar(const PersonEst& e, uint16_t sonar_mm) -> PersonEst` (`keep_out.h`, pure): when `e.seen`,
+  `|e.bearing_deg| <= KeepOut::kSonarConeDeg` (12) and the sonar has an echo (`sonar_mm < 65534`), `d_cm` becomes
+  the nearer of the engine's `d_cm` (when it has one) and `sonar_mm / 10 - KeepOut::kReachCm` (20), never below 0;
+  otherwise `e` unchanged. A stale sonar can only make the distance nearer than the camera's, never farther.
+- `GameController::Hooks::sonar_mm` (the Uno's latest forward reading, `TankSnapshot::fast.dist_mm`);
+  `GameController::onPerson` hands `withSonar(e, sonar)` to `GameMode::onPerson`, so caught (<= 30 cm), the keep-out,
+  the release (>= 50 cm for 2 s) and the pages' distance all use the one number.
+
+```mermaid
+sequenceDiagram
+  participant E as engine (person 10 Hz)
+  participant G as GameController
+  participant U as Uno telemetry (sonar)
+  participant M as GameMode
+  E->>G: person {seen, d_cm, bearing}
+  G->>U: sonar_mm()
+  G->>M: onPerson(withSonar(e, mm))
+  M->>M: d <= 30 cm: caught
+```
+- Tests (`test_game_mode` / `test_keep_out`): ahead with sonar 450 mm and camera 60 cm → 25 cm (caught); bearing 30
+  deg → the camera's; no echo / fault → the camera's; not seen → unchanged; camera nearer than sonar-20 → camera's;
+  seen with no camera distance → the sonar's.
+
+### R34.12 Times from a little later in the same loop (design-notes §243, 2026-11-12)
+`GameMode` compares its times with one helper, `ago(now, then)`: `then` after `now` (an answer handled later in
+the same loop with its own `millis()`) is 0 ms ago, never ~49 days. Used by `step` (arming window, held), `gate`
+and `onPerson` (stale).
+
+```mermaid
+classDiagram
+    class GameMode {
+      +step(now_ms)
+      +gate(m, stop_cm, now_ms) Gate
+      +onPerson(e, now_ms)
+      -ago(now_ms, then_ms)$ uint32_t
+    }
+```
+
+Test (first): `test_an_ack_stamped_after_the_loops_now_does_not_hold` - armed, the ack at 1001, `step(1000)`:
+playing, not held.
+
+### R34.13 An echo far nearer than the camera is not the person (design-notes §246, owner 2026-11-13)
+
+`withSonar` (R34.11) leaves the estimate unchanged when the echo is more than `KeepOut::kSonarAgreeCm` (50 cm) nearer
+than the engine's distance: something stands between (a table leg), and the obstacle brake handles it. Within 50 cm
+the sonar minus the hand allowance still wins. Test `test_an_echo_far_nearer_than_the_camera_is_not_the_person`.
+
+### R34.14 A tight game: caught at 10, two levels while caught, a not-found release (Spec 10 revision 2026-11-13, design-notes §248)
+
+**Numbers** (on the engine's pessimistic distance): `KeepOut::kCaughtCm` 30 → **10**, `kTurnCm` 35 → **15**,
+`GameMode::kReleaseCm` 50 → **30**; new `GameMode::kSweepMs` **3000**, `kClearCm` **30** (the sonar ahead is clear:
+no echo, or one at 30 cm or more; a sonar fault is not clear), `kBlindTurnCm` **30**.
+
+**What catches:** a *seen* estimate at or inside 10 cm (the camera, or the sonar agreeing with it - `withSonar` needs
+`seen`), or the Uno's touch event. An unseen estimate never catches (the engine no longer counts down, AI engine LLD
+§28.19).
+
+**The gate:** arming / held hold; no fresh estimate (300 ms) holds; **caught**: only a turn on the spot, the person
+seen and beyond `kTurnCm`; **playing**: out of view beyond 1 s, a turn on the spot passes when last *seen* at
+`kBlindTurnCm` or more and the sonar ahead is clear (FACE's look round), everything else as `KeepOut::check`.
+
+**Release:** seen at `kReleaseCm` or beyond for 2 s (as before), **or not found**: out of view for `kSweepMs`, last
+seen beyond `kCaughtCm`, the sonar ahead clear, and the catch not a touch. A touch during a catch marks it a touch.
+
+```mermaid
+classDiagram
+  class GameMode {
+    +kReleaseCm = 30
+    +kSweepMs = 3000
+    +kClearCm = 30
+    +kBlindTurnCm = 30
+    +onPerson(e, now)
+    +onSonar(mm)
+    +onCaughtEvent(now)
+    +gate(move, stop_cm, now) Gate
+    +step(now)
+    -caughtGate(move) Gate
+    -playGate(move, stop_cm, now) Gate
+    -notFound(now) bool
+    -aheadClear() bool
+    -m_seen_cm : int16
+    -m_touch : bool
+    -m_sonar_mm : uint16
+  }
+  class KeepOut {
+    +kCaughtCm = 10
+    +kTurnCm = 15
+    +check(e, move, stop_cm, unseen_ms) Gate
+  }
+  class GameController {
+    +onPerson(e, now)
+    +tick(now)
+  }
+  GameController --> GameMode : onSonar before onPerson / step
+  GameMode --> KeepOut : playing moves
+```
+
+```mermaid
+stateDiagram-v2
+  Playing --> Caught: seen at or inside 10 cm, or a touch (beep)
+  Caught --> Caught: turn on the spot only if seen, fresh, beyond 15 cm
+  Caught --> Playing: seen at 30 cm or more for 2 s
+  Caught --> Playing: not found 3 s, last seen beyond 10, sonar clear, not a touch
+  Playing --> Held: no news 1 s
+  Caught --> Held: no news 1 s
+```
+
+Tests (`test_game_mode`): a seen estimate at 10 catches, at 11 not, an unseen one at 5 never; caught turn allowed at
+16 seen and fresh, held at 15, held unseen, forward / back held; not-found release after 3 s only with last seen 11+,
+the sonar clear and no touch; a touch catch never releases unseen; no catch again after a not-found release while
+unseen; playing blind turn allowed with last seen 30 and the sonar clear, held at 29 or with an echo at 29 cm.
+
+### R34.15 A run away out of view (design-notes §254, owner 2026-11-20)
+
+ESCAPE now turns its back and runs (AI engine LLD §28.24). Today, out of view beyond 1 s, `KeepOut::check` holds every
+forward move - so the run would stop 1 s after the person left the picture. The owner: driving forward after such a
+turn is not driving blind (the camera and the sonar look where it goes).
+
+**The rule** (`GameMode::playGate`, playing only): out of view beyond `KeepOut::kUnseenMs` (1 s), a **forward** move
+passes when the latest estimate says the person is **behind** - `|bearing|` at least `kBehindDeg` **90** - for at
+most `kRunAwayMs` **3 s** counted from the first forward move this rule let through (`m_run_since`; the turn before
+it does not count - pictures taken spinning are skipped, so the person is "out of view" from the spin's start). A new
+sighting resets it. The bearing is the engine's, from the tank's pose now to the person's last spot (AI engine LLD
+§28.24), so a turn is followed. After the 3 s, or the person placed in front: held, as today.
+
+Unchanged: backing is never cut by the bearing (the engine decides; ESCAPE's back-off no longer asks `back_ok`, a
+skill's backing never did); blind turns as R34.14 (last seen from 30 cm, nothing ahead); caught, the deadman (300 ms),
+held (1 s no news), the obstacle stop, the cap; an out-of-view estimate never catches.
+
+```mermaid
+classDiagram
+  class GameMode {
+    +kBehindDeg = 90
+    +kRunAwayMs = 3000
+    -playGate(move, stop_cm, now) Gate
+    -runAway(now) bool
+    -m_run_since : uint32
+  }
+  class KeepOut {
+    +kUnseenMs = 1000
+    +check(e, move, stop_cm, unseen_ms) Gate
+  }
+  GameMode --> KeepOut : everything else
+```
+
+```mermaid
+sequenceDiagram
+  participant E as engine (ESCAPE run)
+  participant G as GameMode
+  E->>G: person seen=false, bearing 170 (behind), age fresh
+  E->>G: skill_drive v 56 % forward
+  G->>G: unseen 1.6 s > 1 s, |170| >= 90: first run move, m_run_since = now
+  G-->>E: allow
+  E->>G: skill_drive forward 3.1 s after m_run_since
+  G-->>E: hold (zero), as today
+```
+
+Tests (`test_game_mode`): forward out of view 2 s with bearing 90 allowed, 89 held; 3.0 s after the first such move
+allowed, 3.001 s held, however long the person was out of view before it; a sighting resets the 3 s; bearing -120
+allowed; a turn or a back move unchanged; caught still holds forward behind.
+
+**As built (Plan G4, 2026-11-20):** `GameMode::runAway(now)` sets `m_run_since` on the first forward move it lets
+through; a sighting clears `m_running` (`noteSeen`), as does a new run (`startRun`). `playGate` is no longer `const`.
+Native tests 1029 / 1029.
+
+**Note (G4 final review I1, design-notes §269):** the 3 s counts forward moves once out of view beyond `kUnseenMs`;
+in the first second out of view a forward move goes through `KeepOut::forward` (beyond ±60 deg: allowed) and is not
+counted, so the run can drive up to ~4 s in all. The engine's own `RUN_MAX_S` 2.8 s ends it first.
+
+### R34.16 Turns past an echo when the child is behind; the run rule for ESCAPE only (design-notes §255, owner 2026-11-20)
+
+**Blind turn** (`GameMode::playGate`, out of view beyond 1 s, last seen from `kBlindTurnCm` 30): passes when the sonar
+ahead is clear (as R34.14) **or the latest estimate places the person behind** (`|bearing|` ≥ `kBehindDeg` 90) - an
+echo ahead is then a wall, not them.
+
+**The run away (R34.15) is ESCAPE's only:** `GameMode::setEscaping(bool)` - `LogoController` sets it through the new
+hook `game_escaping` when it starts a skill lease for `ESCAPE` and clears it in `endLease` (every way a lease ends).
+`runAway` passes only while escaping. `startRun` and `toOff` clear it. A program's FORWARD / GO out of view keep the
+1 s hold.
+
+```mermaid
+classDiagram
+  class GameMode {
+    +setEscaping(on)
+    -m_escaping : bool
+    -runAway(now) bool
+    -behind() bool
+  }
+  class GameController {
+    +escaping(on)
+  }
+  class LogoController {
+    -startSkill(a, now)
+    -endLease(tell, why, motion, now)
+  }
+  LogoController --> GameController : hook game_escaping(true / false)
+  GameController --> GameMode : setEscaping
+```
+
+```mermaid
+sequenceDiagram
+  participant L as LogoController
+  participant G as GameMode
+  L->>G: game_escaping(true) (ESCAPE's lease starts)
+  Note over G: out of view, behind: run 3 s, turns past an echo
+  L->>G: game_escaping(false) (endLease, any reason)
+  Note over G: FORWARD out of view: 1 s hold, as R34
+```
+
+Tests (`test_game_mode`): a blind turn with an echo at 29 cm passes with bearing 90, is held with 89; the run passes
+only while escaping (a FORWARD out of view behind, not escaping: held); off and a new run clear escaping.
+(`test_logo_controller`): ESCAPE's lease sets the hook, its end clears it; FACE never sets it.
+
+### R34.17 The run's 3 s is forward time, summed (design-notes §258-§259, owner 2026-11-22)
+
+Floor run 3: ESCAPE's second run try came after its first one's forward move, turns and a stop; R34.15 counted 3 s of
+**clock** from that first move, so the second try had no time left. Now `runAway` adds up the time **actually driving
+forward**: each allowed forward `skill_drive` adds the time since the previous allowed forward one when that was at
+most `kRunGapMs` **300 ms** (= `motion::kRateDeadmanMs`; was 250 - G4 final review I1: messages 251-300 ms apart drove but counted nothing) ago (the engine sends ~every 100 ms); a longer gap (the tank turned or stood) adds
+nothing. Forward passes while the sum is within `kRunAwayMs` 3 s. A sighting (`noteSeen`), a new run and off clear it
+as before. Each stretch's first message adds nothing, so with the engine's 3 tries the forward time is at most ~3.3 s
+(3 s + one ~100 ms message per stretch) - the same blind driving as one 3 s run, now split.
+
+```mermaid
+classDiagram
+  class GameMode {
+    +kRunAwayMs = 3000
+    +kRunGapMs = kRateDeadmanMs (300)
+    -m_run_used_ms : uint32
+    -m_run_last : uint32
+    -m_running : bool
+    -runAway(now_ms) bool
+  }
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> running: forward out of view, escaping, behind (used = 0)
+  running --> running: forward again within 300 ms (used += gap) / after a longer gap (used += 0)
+  running --> held: used > 3 s (KeepOut decides: the 1 s hold)
+  running --> idle: a sighting, a new run, off
+```
+
+Tests (`test_game_mode`): `test_a_run_counts_forward_time_only` (1 s forward, a 1 s turn, then forward passes for ~2 s
+more); `test_a_run_lasts_3_s_from_its_first_forward_move` keeps pinning a continuous run.
+
+### R34.18 The stopping distance at the game's top speed (design-notes §263, owner 2026-11-22)
+
+The game cap rises to 30 cm/s (Spec 10 S1, `game_cap_pct` re-measured). `GameController::stopCm(v)` took the speed as
+linear in % of the 33.5 cm/s top (`kTopCmsX10`); the tank is not linear - 45 % does ~25 cm/s (design-notes §233),
+read as 15 - so the keep-out allowed ~3 cm too little room. Now **every forward move in a game counts at the game's
+top speed, `kGameTopCmsX10` 300**: `stopCm = roll + 30 cm/s x (kReactionMs + the estimate's age)`. Pessimistic and one
+rule; slow moves stop ~3 cm earlier than they need to. `kTopCmsX10` goes (no other user). `tools/smoke/game_cap.py`:
+`TARGET_CMS` 30, `STEPS` 50-80 %, and it prints the roll after the stop at the chosen step (the floor check compares it
+with the learned `roll_cm`).
+
+```mermaid
+classDiagram
+  class GameController {
+    +kReactionMs = 300
+    +kGameTopCmsX10 = 300
+    -stopCm(v) uint16
+  }
+  GameController --> GameMode : gate(m, stopCm(v), now)
+```
+
+Test: `test_stop_cm_counts_the_game_top_speed` (a 45 % move: 30 cm/s x 300 ms = 9 cm + roll, not 4.5).
+
+**Owner (2026-11-29, design-notes §269 b):** `stopCm` counts the roll at the game's top speed, `kGameRollCm` 12 (the
+floor's roll from ~29 cm/s, §265), or the learned roll when larger, for any moving command: fresh 12 + 30 x 0.3 =
+21 cm. Tests: `test_stop_cm_counts_the_roll_at_game_speed`; the two stopping tests and
+`test_forward_close_ahead_ends_kept_away` moved to the new numbers.
+
+### R34.19 A lone close sighting does not block a blind turn (design-notes §273, owner 2026-12-05)
+
+**The message:** `person` gains an optional `"pics"` (0..255, whole): how many pictures had the person in the last
+1 s up to this sighting (AI engine LLD §28.29). `PersonEst::pics` defaults to `kConfirmPics` (2): no key, confirmed -
+the old rule.
+
+**The rule:** `kConfirmPics` = 2 in `keep_out.h`. `GameMode::sighting` keeps `m_seen_pics` beside `m_seen_cm`;
+`blindTurnOk()` = (`m_seen_cm >= kBlindTurnCm` **or** `m_seen_pics < kConfirmPics`) and (the sonar ahead clear or the
+person placed behind). Unchanged: catching at `kCaughtCm` on any sighting, the keep-out, held, the caught release
+(`m_seen_cm`), the 1 s out of view before a blind turn.
+
+```mermaid
+classDiagram
+  class PersonEst {
+    +seen bool
+    +d_cm int16
+    +bearing_deg int16
+    +coming int8
+    +sure uint8
+    +pics uint8 = kConfirmPics
+    +at_ms uint32
+  }
+  class GameMode {
+    -m_seen_cm int16
+    -m_seen_pics uint8
+    -sighting(d_cm, pics)
+    -blindTurnOk() bool
+  }
+  GameMode ..> PersonEst : last sighting's d_cm and pics
+```
+
+**Tests:** a lone 15 cm sighting lets a blind turn pass (sonar clear); a 2-picture one holds; a message without
+`pics` holds (confirmed); the codec reads `pics` and refuses out-of-range values.
+
+## R35. The engine words on the wire (Spec 11 Part 2; design-notes §274, §275; Tank Logo LLD §29, AI engine LLD §29 — approved 2026-12-07)
+
+The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3. This section is the wire and
+the bridge's part: it passes run-frame spots through, reads list answers, keeps a deadline per question, and keeps
+the R26 lease's rules.
+
+### R35.1 What changes
+- Three new bridge → engine messages: `skill_run` (a run starts), `skill_look` (`LOOKFOR`), `skill_area` (`AREA`).
+- `skill_ask` gains new questions with an argument; `skill_answer.value` may be a list.
+- `skill_start` gains new skills; places are **run-frame spots** `[x, y]` in cm, passed through (no `relative()`);
+  `area` leaves `skill_start` (the engine keeps it from `skill_area`).
+- `skill_done` may carry `ended` (a new move's end) and `value` (`LOOKSTILL` / `CHECK`).
+- **`SkillHub` keeps a deadline per question:** `ask(id, q, …)` stores `q`'s deadline (`kAskMs` 300 for `see?` /
+  `howfar` / `back_ok`, `kMapAskMs` 1000 for the rest); `answerFor` and `tick` use it instead of the fixed 300 ms.
+  A map question's timeout ends the program 7052 (Tank Logo LLD §29.3); `see?` / `howfar` keep FALSE / -1.
+- **Unchanged:** the lease (R26.1: one server, its `id`, `skill_drive` every 300 ms, ends on STOP / page / owner /
+  deadman / server gone), `cam_set` only from the lease holder (so `LOOKSTILL` and `CHECK` take a lease - they move
+  the camera), the sonar's stop of a skill's drive (`skillPrimitiveEnded` → `kBlocked`; the runner decides what it
+  means, Tank Logo LLD §29.3), game mode (R34), the Uno. All of it runs on the link task, as today.
+
+### R35.2 Messages (additions to R26.2)
+| Direction | Message | Meaning |
+|---|---|---|
+| bridge → engine | `{"t":"skill_run","run":n}` | at every run's start while a server is connected; the engine's next pose is the run's origin. `n` counts runs (wraps at 65535) |
+| bridge → engine | `{"t":"skill_look","run":n,"thing":"ball"}` | `LOOKFOR`; `"thing":""` clears it |
+| bridge → engine | `{"t":"skill_area","run":n,"r_m":2}` | `AREA`; centred on the engine's pose then; `0` clears it |
+| bridge → engine | `{"t":"skill_ask","id":i,"run":n,"q":q,…}` | `q`: `pos`, `where` / `remember` / `maybes` / `glimpses` (`"thing"`), `inarea?` / `free?` / `ruleout` / `missed` (`"at":[x,y]`), `unseen`, `edges`, `wanderspot`; `see?` / `howfar` / `back_ok` as today (no `run`) |
+| engine → bridge | `{"t":"skill_answer","id":i,"value":v}` | `v`: true / false / a whole number / a list (R35.3); `ruleout` / `missed` answer `true` |
+| bridge → engine | `{"t":"skill_start","id":i,"skill":s,…}` | `goto` (`"to":[x,y]` or `"place":"door"`), `goto_near` (`to`, `"cm"`), `goto_for` (`to`, `"s"`), `approach` (`"thing"`, `"cm"`), `spin` (`"deg"`), `lookstill` (`"pan"`, `"ms"`), `check` (`"thing"`, `"at"`); a move also `"look_for":"ball"`; the new skills and `setxy` (`"to":[x,y]`) carry `"run":n` |
+| engine → bridge | `{"t":"skill_done","id":i,"ended":e,"value":b}` | `ended`: one of Tank Logo LLD §29.3's end words (new moves only; an unknown word → `nack BAD_FIELD`); `value` for `lookstill` / `check` |
+| engine → bridge | `{"t":"skill_failed","id":i,"reason":r,…}` | new `r`: `no_frame` (→ 7052), `no_place` (→ 7068); the rest as R26.2 (`stale` → 7064, as built) |
+
+- **Sizes:** the binding limit is **inbound** - a frame from the engine must be under 200 B (`LinkCommand.text[200]`;
+  a longer one is copied as len 0 and answered `nack INVALID_COMMAND`, `http_server.cpp` `copyText`). The engine
+  trims its list answers to ≤ 190 B (AI engine LLD §29.4). Outbound frames go through `kWsJsonMax` 384 (a `check`
+  start with two 24-byte things is ~192 B; fine).
+
+### R35.3 Reading a list answer
+- **`WireList`** (`core/wire_list.h`, pure): `Tok {kind: open|num|close; int32 n}` × **64**, `n` used, depth ≤ 3.
+  The largest answers: 8 spots = 34 tokens, 6 glimpses = 50.
+- `ws_codec_keys` reads `value` on the link task: a bool, a whole number (as today), or `[` … `]` into a `WireList`
+  passed beside the `WsCommand` (not inside it). Over 64 tokens, deeper than 3, a non-whole number or a string →
+  `nack BAD_FIELD`; the question then times out (7052) - a bad answer is never half-read.
+- `SkillHub::onAnswer` checks the id and gives `LogoController::onSkillAnswer` the value or the `WireList`, which hands
+  it to `RunController::answerList` (Tank Logo LLD §29.4) on the same task.
+
+```mermaid
+classDiagram
+  class WireList { <<core, pure>> +Tok toks[64] +uint8 n +push(kind, n) bool +depthOk() bool }
+  class SkillHub {
+    +runStart(run) Json
+    +look(run, thing) Json
+    +area(run, r_m) Json
+    +ask(id, q, arg, run) Json
+    +start(SkillCall, id, run, now) Json
+    +onAnswer(fd, id, value | WireList) Answer?
+    +onEnd(fd, id, SkillEnd, MoveEnd) ...
+    +tick(now) SkillEnd?
+    -m_ask: id, q, deadline_ms
+  }
+  class MoveEnd { +ended: EndWord +value: bool? }
+  SkillHub ..> WireList
+  SkillHub ..> MoveEnd
+```
+
+### R35.4 Tests (host, C++)
+- `WireList`: `[[120,40],[-30,200]]` → 10 tokens; `[]` → 2; 8 spots → 34 and 6 glimpses → 50 accepted;
+  65 tokens, depth 4, `1.5`, `"a"` → refused.
+- The codec: `skill_answer` with a list value; `skill_done` with `ended:"seen"` and with `value:true`; an unknown
+  `ended` word → `BAD_FIELD`; a 199-byte answer is read, a 200-byte one is refused (`INVALID_COMMAND`).
+- `ws_json_skill`: `skill_start goto` with `to`, `run` and `look_for`; `skill_run`, `skill_look` (and the empty
+  thing), `skill_area` (and 0); a `check` start at the largest values fits `kWsJsonMax`.
+- `SkillHub`: a `maybes` answer after 600 ms is taken, after 1000 ms dropped (timeout); a `see?` answer after 400 ms is
+  dropped (300 ms, unchanged); an answer to the wrong id is dropped; `lookstill` takes and gives back the lease like
+  `find`; STOP during `goto` ends the lease with `skill_end stop`.
+
+### R35.5 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
+- `SkillHub` keeps the state only (`ask(q, thing, now)` picks the wait from `q`: 300 ms for `see?` / `howfar` /
+  `back_ok`, `kMapAskMs` 1000 ms for the rest); the JSON stays in `ws_json_skill`. The per-skill AREA anchor is gone
+  (the engine keeps the area). STOP during a move ends its lease with `skill_end stop`.
+- The source archive fits again (~3 KB left at the time; **stale** - 49 KB over by 2026-12-08, fixed by leaving the tests out: design-notes §279) by leaving generated files out (`export-ignore`: the protocol
+  reference, its Python and C++ outputs, `web/generated/words.json`, `logo/generated/words.h`; owner's §272.5 rule).
+- Known before this plan: `scripts/test_ai_pack.py` still asserts 30 KB for `/ai` (the owner set 34 KB, R34.7).
+- Final review fixes: a `skill_failed` whose id is the question out (`SkillHub::answerFor`) ends the run at once
+  with that reason's code (`RunController::onAskFailed`, 7052 for a reason with none); a bad list answer gets
+  `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
+  checked on the rounded cm.

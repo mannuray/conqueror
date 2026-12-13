@@ -3341,6 +3341,13 @@ classDiagram
   inside 50 cm, the distance keeps falling at the last closing speed (never rising), `sure` falls, and after 1 s
   unseen inside 50 cm it reports `d` = 30 (→ the bridge's Caught: stopped is the safe guess).
 - **Output** `PersonEst(seen, d_cm, bearing_deg, coming, sure, age_ms)` - the `person` message.
+- **A person seen without a distance** (design-notes §239): a box whose bottom is at or above the horizon
+  ("sky") is seen: bearing from its bottom centre's ray in the tank frame; distance the last ranged reading when
+  at most `SKY_HOLD_US` (1 s) old, else `CUT_M`; a candidate with the cut and ranged ones (the nearest wins),
+  `sure` 0.6.
+- **A tank restart** (design-notes §238): a picture more than `RESTART_US` (1 s) older than the last one is from a
+  new clock: the window, the coming / going list and the last sighting are forgotten (as the pose filter and the
+  tracker do).
 
 ### 28.3 The game skills
 - **`FaceSkill`** (`FACE "baby`): ≤ 1 s. The camera pans to the person's bearing (`cam`); beyond the camera's
@@ -3452,3 +3459,1066 @@ trusted and the person far → turns first; not trusted and near → stays, `no_
 person. `FollowSkill`: never a goal inside 50 cm; stops at the follow distance. `FaceSkill`: pans within ±35°, turns
 beyond. The person stream: every used picture, ≥ 5 Hz, only while game on. The hello's `people` follows the pass
 file. Replays (`--replay`) re-run the game skills' decisions as the others.
+
+### 28.9 As built (Plan G2, 2026-11-10, branch `plan-g2-person-watch`)
+- **Where the boxes go.** `World.on_picture` hands each *used* picture's `person` boxes (the guard `clear()` keeps
+  every person box, so Perception is unchanged) with that picture's camera, the sonar and the readout's middle time
+  to `World.person: PersonWatch` (`domain/person.py`); a skipped picture (moving camera, spinning faster than
+  `GATE_DPS`) does not touch it. `SkillInput.person` is `PersonWatch.latest` at the pose's time.
+- **The room map's free-floor time.** `RoomMap.free_us` (per cell, bridge µs; 0 = never): set for floor seen within
+  1.5 m of where the tank stood (`update_picture(..., from_xy)`, `FREE_FROM_M`) and for the shrunk body footprint;
+  any low / high hit resets it to 0. `MapSnapshot.free_us` is its copy. A loaded home never brings free floor back.
+- **`TrustedFloor.ok(room | snapshot, pose, back_m, now_us, max_age_s=5, lim)`** (`domain/drive/trusted.py`): the
+  strip behind the rear edge, `back_m` long and the body's width, sampled every 2 cm; every cell freed within 5 s
+  and not blocked; off the map: no. Straight only (`back_ok` carries `cm`; an arc is checked as its straight strip).
+- **The game skills** (`domain/drive/game_skills.py`): a shared `Sight` keeps the person as a floor point made from
+  each new estimate, and counts unseen time only while the tank is not spinning (no picture is used then) - a turn
+  ends by the odometry toward where they were. `FaceSkill`: within ±35° pans (`cam`, pan = −bearing); beyond, and
+  from 35 cm, turns on the spot to within 10°; nearer than 35 cm only pans (clamped ±35°); `lost` after 1 s unseen.
+  `EscapeSkill(lim, back_m)`: the person must be seen within ±41°, else `no_way` (never backs toward the unknown);
+  trusted floor → straight back at v_min until the odometry moved `back_m`; not trusted and ≥ 70 cm → turn round,
+  `RoamSkill("point")` to a spot `back_m` + 15 cm ahead (setxy's tolerance never makes it short), turn back to face;
+  else `no_way`. `FollowSkill(lim, s, stop_m)`: `stop_m` ≥ 0.50; the goal the follow distance + the front short
+  of the person on the line to the tank (re-planned when it moves 15 cm), `RoamSkill("point")` to it; halts at once
+  inside the follow distance and keeps the camera on them (±60°); `done` at `s`, `lost` after 1 s unseen. All at
+  `v_cap_cms` 25 (`game_limits`). `Result.CAUGHT` (no wire reason: the bridge ended the lease).
+- **The skill server** (`app/game_serve.py`, wired in `app/serve.py`): the hello's `people` = `SeeingPass.passed()`
+  at each connect; `{"t":"game","on"}` turns the person stream on / off, and every new link starts it off (Review
+  Focus 3); the stream sends the newest estimate every 100 ms (`age_ms` from the newest picture, so a frozen camera's
+  grows; nobody seen yet → `seen:false, d_cm:-1`). `skill_ask back_ok cm` → `TrustedFloor` on the live map. The
+  person words `baby` / `person` / `kid` start only `face` / `escape` (`cm`) / `follow` (`s`, `stop_cm`), and
+  answer `SEE?` (seen within 0.5 s) / `HOWFAR` (the pessimistic front-edge cm, −1 unseen) only with `"game":true`;
+  `find "baby` stays `unknown_thing`. `skill_end why:caught` ends the word quietly as `CAUGHT`.
+- **The pass** (`app/seeing_pass.py`): `config/person-seeing.yaml` names the YOLO-World weights' file name and the
+  calibration's date; `cq-person-test score` writes it when the engine's detector passed every mark of the full set,
+  each recorded whole, and removes it on anything less. A taught word (the same weights) keeps it.
+- **Final review fixes (2026-11-10):** the game's person is `nearest_person` - a box cut by the picture's bottom
+  first (close by definition), then the nearest ranged one, a box above the horizon never hiding either (P0's
+  grading keeps `pick_person`); the 0.3 s window reports its **nearest**, not its median (a far parent could hide a
+  flickering near baby); `TrustedFloor` refuses free times ahead of now (from before a bridge restart) and checks
+  5 cm more for the roll after the stop; `back_ok` for an `ARC` is always no until arcs are checked, and a malformed
+  one is answered no at once; ESCAPE starts only on an estimate under 300 ms old; a failing stream says so and goes on.
+- **Owner decisions (2026-11-10, "yes", design-notes §229):** (1) **pictures taken while turning count for the
+  person** - `World` feeds `PersonWatch` from a picture skipped only for "turning" with `camera_turning` (the gyro's
+  heading, as FIND's sightings, §25 A1); blur is why the map skips them, a person is big enough to see through it,
+  so a turn keeps the estimate fresh under the bridge's 300 ms deadman. (2) **ESCAPE turns ~90°, not 180°:** not
+  trusted behind and the person ≥ 70 cm → turn 90° to a side with a route on the cost map (left first), the camera
+  on the person all the while (up to the servo's ±90°: driving sideways they drift behind the side), and **the
+  sonar - now pointing along the leg - decides**: an echo nearer than the leg + 10 cm, turn to the other side
+  (through facing them, never the back); clear, drive `back_m` + 15 cm sideways, then turn back to face them. As
+  built: beside the tank is never in the camera's view while it watches the person (and the near 30 cm is the
+  camera's blind zone), so a look could not choose the side - the sonar does. A sidestep takes the tank out of a
+  crawler's path but gains little distance (~10 cm for a 45 cm leg at 90 cm). Both sides shut, or the leg failing
+  or taking over 10 s: turn back to face them, then `no_way` - never left side-on. The person is never behind the camera, so the bridge's "hold, then
+  look" stays as written (no R34 exemption) and its side is not its back (S11).
+- **Before the owner's decisions (kept for the record):** pictures taken spinning are not used, so during a
+  turn the person's `age_ms` grows - over 300 ms the bridge's deadman holds the turn, over 1 s it holds the game.
+  FACE's long turns and ESCAPE's turn round meet this; ESCAPE's away leg, with the person behind the camera, meets
+  the bridge's "hold, then look" rule. The trusted floor behind needs a recent look back.
+
+### 28.10 As built (Plan G3, 2026-11-10)
+- The AI feed's `status` gains `"people"` (the seeing pass) always and `"person": {seen, d_cm, coming}` only while
+  the bridge's game mode is on - the same pessimistic number the bridge gets (`ServeApp._game_person`); serve sets
+  both on the publisher at each connect.
+
+### 28.11 The walk test scores the camera where the game relies on it (design-notes §235, owner 2026-11-11)
+- `score_walk`: seen in 8 of 10 in every band as before; the distance is scored only in bands centred at
+  `WALK_DIST_FROM_M` (1.0 m) and beyond, and one-sided: `-WALK_NEAR_M (0.25) <= camera - sonar <= tol`, tol 10 cm up
+  to 1 m and 20 % beyond (as before). Nearer within 25 cm is the hands ahead of the body the sonar sees; farther
+  fails. The 0.3 / 0.5 m bands are seeing only: up close the bridge takes the sonar minus 20 cm (bridge LLD R34.11).
+- Tests: a camera 20 cm nearer than the sonar at 1 m passes, 30 cm nearer fails, 15 cm farther fails; the 0.5 m band
+  scores seen only.
+
+### 28.12 FACE and the picture's side edge; game words keep the camera (design-notes §236, owner 2026-11-11)
+- `PersonRange.edge` (`-1` the box touches the picture's right edge, `+1` the left, `0` neither; `EDGE_PX` 4) from
+  `person_range`; `PersonEst.edge` carries the picked person's (not on the wire). `Sight.edge` is the newest
+  sighting's.
+- `FaceSkill`: a sighting at the side edge is never `done`: from `TURN_FROM_M` it turns the tank toward the person
+  (`_spin_to` the sighting's heading) and, the turn done, waits for a sighting newer than the turn's end to decide
+  again; at most `FACE_LOOKS` (3) turns, then `done` as it is. Nearer than `TURN_FROM_M`: the camera pans, `done`
+  as before (the bridge's 35 cm turn rule).
+- `ServeApp._drive_word`: a game word (`GAME_SKILLS`) starts with the camera's current pan
+  (`-World.map_run.camera_pan_left_deg()`, 0 before any telemetry) at the driving tilt; other words pan 0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Look
+  Look --> Done: seen, not at the edge, within 35 deg (camera pans)
+  Look --> Done: nearer than 35 cm (camera pans)
+  Look --> Turn: beyond 35 deg, or at the side edge (from 35 cm)
+  Turn --> Wait: within 10 deg by odometry
+  Wait --> Look: a sighting newer than the turn
+  Wait --> Lost: unseen 1 s
+  Turn --> Done: FACE_LOOKS turns made
+  Look --> Lost: unseen 1 s
+```
+- Tests: an edge sighting at 31 deg turns (not done); a centred one at 31 deg pans and ends done; after the turn a
+  stale sighting does not end it, a new centred one does; three edge turns end done; an edge sighting at 30 cm pans
+  and ends done; a game word's first camera keeps the pan, `find`'s is 0.
+
+### 28.13 The person sent at once; FACE's look (design-notes §237, owner 2026-11-11)
+- `PersonStream.run`: every `PERSON_POLL_S` (0.02 s) - send when `world.person.last_us` differs from the last sent
+  one's, or `PERSON_EVERY_S` (0.1 s) passed since the last send; the game off or no bridge clock: nothing.
+- `FaceSkill`: `at` known, no sighting yet, `inp.person` unseen with `|bearing| > FACE_LOOK_FROM_DEG` (30): once,
+  the camera to `clamp(-bearing, ±FACE_LOOK_PAN_DEG)` (60) and `lost` only after `FACE_LOOK_S` (1.5 s) with no
+  sighting; a sighting goes on as §28.12. No remembered bearing: `lost` after `LOST_S` as before.
+- Tests: a new estimate is sent within 30 ms; nothing new - one message per 100 ms; FACE with the person at 70 deg
+  out of view and a remembered bearing pans, sees, turns, ends done; a remembered bearing with nobody there ends
+  lost by ~1.5 s with the tank still.
+
+### 28.14 ESCAPE turns in steps (design-notes §241, owner 2026-11-12)
+A 90 deg spin at `spin_dps` 65 deg/s takes ~1.4 s with the ramp; the pictures taken spinning faster than
+`GATE_DPS` are dropped, so the person goes unseen longer than the bridge's 1 s and the bridge stops the turn
+(R34 keep-out, "kept away"). ESCAPE now turns (`turn_away` and `turn_back`) in steps:
+
+- A step aims at most `TURN_STEP_DEG` = 30 deg toward the target heading (`_spin_to` ends it within
+  `FACE_DONE_DEG`).
+- After the step the tank stands still (the camera on the person, as before) until `Sight.t_us` is newer than the
+  newest picture time at the step's end (`snap.t_us`, else the last sighting): a picture taken standing still.
+- No such sighting within `STEP_LOOK_S` = 1.5 s: `lost` "the person is not in view".
+- Before every step (the first too): unseen (`Sight.unseen_s`) longer than `STEP_FRESH_S` = 0.5 s, the tank
+  first stands still and looks the same way (design-notes §241, second floor run: the turn back began on a
+  1.5 s old sighting and the bridge cut it).
+- The target within `FACE_DONE_DEG` after a look: the turn is over (the leg starts, or the word ends).
+- Nothing else changes: the sides, the sonar check, the leg, `AWAY_MAX_S`, the bridge's rules.
+
+```mermaid
+stateDiagram-v2
+    [*] --> look: unseen > STEP_FRESH_S
+    [*] --> step: turn_away / turn_back, seen within STEP_FRESH_S
+    step --> look: within FACE_DONE_DEG of the step's heading (stop)
+    look --> step: a newer sighting, target still > FACE_DONE_DEG away
+    look --> over: a newer sighting, target within FACE_DONE_DEG
+    look --> lost: no sighting in STEP_LOOK_S
+    over --> [*]: leg (away) or end (back)
+    lost --> [*]
+```
+
+```mermaid
+classDiagram
+    class EscapeSkill {
+      -_step_th: float|None
+      -_look_us: int|None
+      -_look_s: float
+      -_step_to(now_s, at, th, inp) SkillOut|None
+    }
+    _Base <|-- EscapeSkill
+```
+
+Test (first): `test_escape_turns_in_steps_and_sees_the_person_between_them` - a sim where a spin above
+`GATE_DPS` sees nobody; every turning command comes less than 1 s after a sighting, and the sidestep ends done;
+`test_escape_step_without_a_sighting_is_lost` - hidden after the first step: `lost`, still;
+`test_escape_turns_back_only_from_a_fresh_sighting` - nobody seen while driving the leg: the turn back waits for a
+sighting, never turns more than 1 s after one.
+
+### 28.15 FACE looks straight ahead when nobody is in view (design-notes §242, owner 2026-11-12)
+`FaceSkill._unseen` gains a second look. Nobody in view (`Sight.xy` None):
+- last seen aside (beyond `FACE_LOOK_FROM_DEG`): the camera that way, as §28.13;
+- else: the camera to pan 0 (straight ahead, the drive tilt), once;
+- either look waits `FACE_LOOK_S` 1.5 s for a sighting, then `lost`. The tank never turns on no sighting.
+
+```mermaid
+stateDiagram-v2
+    [*] --> look_aside: nobody in view, last seen beyond 30 deg
+    [*] --> look_ahead: nobody in view, no aside sighting
+    look_aside --> face: a sighting
+    look_ahead --> face: a sighting
+    look_aside --> lost: 1.5 s
+    look_ahead --> lost: 1.5 s
+```
+
+Test (first): `test_face_with_the_camera_aside_looks_straight_ahead_and_finds_them` - the camera at pan 50, the
+person 1 m straight ahead (out of view), nothing known: the camera goes to 0, FACE ends `done` without moving.
+
+### 28.16 FOLLOW's default distance 50 cm (design-notes §244, owner 2026-11-12)
+`game_serve.FOLLOW_STOP_CM` = 50 (was 100): `FOLLOW "baby s` with no distance stops 50 cm short of the person by
+the pessimistic reading (~80-90 cm by the camera). `FollowSkill` still clamps any distance to `FOLLOW_MIN_M` 0.50
+(S4). Test (first): `test_follow_by_default_stops_at_50_cm` - `game_skill("follow", ...)` with no distance has
+`stop_m` 0.50.
+
+### 28.17 One margin rule, and the sonar only when it agrees (design-notes §246, owner 2026-11-13)
+
+- `sigma_m`: 10 cm up to 1 m, 10 % beyond (`SIGMA_FAR` 0.10, was 0.20): the pessimistic distance never jumps nearer
+  as the person moves away. Caught / release / FOLLOW's minimum (all under 1 m) are unchanged.
+- `PersonWatch.update`: the sonar echo ahead replaces the camera's distance only when it is at most `SONAR_AGREE_M`
+  (0.50 m) nearer than it; a farther-off disagreement is furniture between, not the person (the bridge does the same,
+  bridge LLD R34.13).
+
+### 28.18 FOLLOW drives without standing between routes (design-notes §247, owner 2026-11-13)
+
+`RoamSkill` gains `stand_s` (default `START_STAND_S` 1.0 s, unchanged for WANDER / EXPLORE / FIND / SETXY); `FollowSkill`
+makes its point routes with `stand_s=0.0`, so a replan (`REPLAN_M` 0.15 m) swaps the route without a stop.
+
+### 28.19 A tight game: the numbers once, no countdown, FACE sweeps and steps (design-notes §248, owner 2026-11-13)
+
+- **Numbers** (pessimistic distance): `FOLLOW_MIN_M` 0.30, `FOLLOW_STOP_CM` 30, `ESCAPE_NEAR_M` 0.50, `TURN_FROM_M`
+  0.15 (the bridge's turn level, R34.14).
+- **`PersonWatch.latest`:** an unseen estimate carries the last seen distance; the countdown to caught
+  (`CLOSE_M`, `CAUGHT_M`, `COUNTDOWN_US`) is removed - only sightings and touches catch (bridge R34.14).
+- **`FaceSkill` with nobody in view:** a camera sweep - the side last seen first, then ahead, then the other side,
+  `SWEEP_DWELL_S` 0.6 s each (1.8 s, inside the bridge's 3 s `kSweepMs`); not found: when last seen at
+  `BLIND_TURN_M` 0.30 or more, turns in `TURN_STEP_DEG` 30° steps toward the side last seen, a `FACE_STEP_LOOK_S` look
+  after each, at most a full circle, then lost; else lost (the tracks never turn). A sighting at any point takes
+  over (turn to them / done). The steps are `FaceSkill._step` (`FACE_STEP_LOOK_S` 1.0 s still after each).
+
+```mermaid
+stateDiagram-v2
+  [*] --> Sweep: nobody in view
+  Sweep --> Face: seen
+  Sweep --> Step: swept 1.8 s, last seen at 30 cm or more
+  Sweep --> Lost: swept, last seen nearer
+  Step --> Face: seen
+  Step --> Step: 30 degrees, look 1.5 s
+  Step --> Lost: a full circle
+  Face --> Done: facing them
+```
+
+```mermaid
+classDiagram
+  class FaceSkill {
+    +tick(now_s, inp) SkillOut
+    -_unseen(now_s, inp) SkillOut
+    -_sweep_pans(p) list
+    -_look(pan) SkillOut
+    -_step(now_s, at) SkillOut
+    -_sweep_i : int
+    -_steps : int
+  }
+  class _Base {
+    #_spin_to(at, th) SkillOut
+  }
+  _Base <|-- FaceSkill
+```
+
+
+### 28.20 The person in pictures taken while the camera moves (design-notes §249, owner 2026-11-14)
+
+FACE's camera sweep skipped every picture while the servo moved (the map's blur rule), so the person estimate aged
+past the bridge's 300 ms and the game was held (7066). Now a picture skipped for "camera moving" still feeds
+`PersonWatch` - never the map, the tracker or find's maybes.
+
+- `FrameGate.camera_moving(cap_us) -> tuple[CameraModel, CameraModel] | None`: for a picture skipped only for
+  "camera moving", the camera at the pan where the move started (`CameraAngles.still_pan_before`) and at the pan
+  reported now, both with the reported tilt and the pose at the capture; None for any other reason or when the
+  start is unknown. `ObjectPipeline._glimpse` uses it too (one place for the two ends).
+- `moving_range(cams, box) -> PersonRange`: the box through both cameras, pessimistic - the nearer distance (a
+  None one does not hide the other), the bearing nearest 0 (0 when they straddle it), "cut" when either is cut.
+- `PersonWatch.update(boxes, cam, ...)` takes `cam: CameraModel | tuple[CameraModel, CameraModel] | None`; a pair
+  reads each box with `moving_range`. The rest (the 0.3 s nearest window, the sonar, minus 2 sigma) is unchanged.
+- `World.on_picture`: skipped for "camera moving" with a pair from the gate → `person.update(..., pair, ...)`, the
+  person's time advances; the map still skips the picture.
+
+```mermaid
+classDiagram
+    class FrameGate {
+        +camera_for(cap_us) CameraModel|str
+        +camera_turning(cap_us) CameraModel|None
+        +camera_moving(cap_us) tuple~CameraModel,CameraModel~|None
+    }
+    class PersonWatch {
+        +update(boxes, cam: CameraModel|pair|None, sonar_m, t_us) PersonEst|None
+    }
+    class person_module {
+        +person_range(cam, box) PersonRange
+        +moving_range(cams, box) PersonRange
+    }
+    World --> FrameGate : skipped picture
+    World --> PersonWatch : boxes + camera(s)
+    PersonWatch --> person_module
+```
+
+```mermaid
+sequenceDiagram
+    participant P as Perception
+    participant W as World
+    participant G as FrameGate
+    participant PW as PersonWatch
+    participant B as Bridge
+    P->>W: on_picture(f, dets)
+    W->>G: camera_for(cap) = "camera moving"
+    W->>G: camera_moving(cap)
+    G-->>W: (cam at move start, cam at reported pan)
+    W->>PW: update(person boxes, pair, sonar, t)
+    PW-->>W: estimate (nearer distance, bearing nearest ahead), t = this picture
+    W->>B: person {age_ms small}
+```
+
+
+### 28.21 FOLLOW up close: the camera turns, the tank holds (design-notes §250, owner 2026-11-14)
+
+- `Planner(lim, weights=None, spin_from_deg=SPIN_FROM_DEG)`: beyond `spin_from_deg` off, a turn on the spot first.
+  The default planner also turns on the spot for a target inside the tightest circle (`inside_turn`); a curving
+  planner (`spin_from_deg` above the default) does not - a route's aim point 0.5 m ahead is "inside" from ~27°
+  off (found in the simulator: that rule, not the 35°, made the floor run's spins), and FOLLOW holds itself when
+  its spot is inside. `RoamSkill`'s slow planner takes the same `spin_from_deg`.
+- `FOLLOW_SPIN_FROM_DEG = 90`: FOLLOW's routes curve up to 90° off.
+- `FollowSkill.tick`, after the near check: the spot inside the tightest circle and the person within
+  `FOLLOW_PAN_DEG` (60°) → state "watch": hold, the camera on them, the route dropped; else the route as before.
+
+```mermaid
+stateDiagram-v2
+    [*] --> follow
+    follow --> near: within stop_m
+    follow --> watch: spot inside the tightest circle, person within 60 deg
+    watch --> follow: spot outside the circle (they moved away)
+    watch --> follow: person beyond 60 deg (the route turns on the spot)
+    near --> follow: beyond stop_m
+    follow --> [*]: seconds up (done) / unseen 1 s (lost)
+```
+
+```mermaid
+classDiagram
+    class FollowSkill {
+        +seconds: float
+        +stop_m: float
+        -_planner: Planner
+        +tick(now_s, inp) SkillOut
+        -_goal_for(at) XY
+    }
+    class Planner {
+        +spin_from_deg: float
+        +inside_turn(at, target) bool
+        +choose(at, now, target, ...) Command
+    }
+    FollowSkill --> Planner : FOLLOW_SPIN_FROM_DEG
+    FollowSkill --> RoamSkill : route to the spot
+    RoamSkill --> Planner
+```
+
+
+### 28.22 FACE lasts at least half a second (design-notes §251, owner 2026-11-14)
+
+`FACE_MIN_S = 0.5`: `FaceSkill` ends done only from 0.5 s after its first tick; facing them before that, it holds
+with the camera on them (state "watch"). Lost (unseen 1 s) and the turns are unchanged. A program looping on `FACE`
+then runs ~2 rounds a second, under the bridge's 60 messages a second per client (bridge LLD R2.6).
+
+```mermaid
+stateDiagram-v2
+    [*] --> look
+    look --> turn: beyond the pan / at the side edge
+    turn --> look: within 10 deg
+    look --> watch: facing, under 0.5 s since the start
+    watch --> [*]: 0.5 s (done)
+    look --> [*]: facing, 0.5 s or more (done)
+    look --> sweep: not in view
+    sweep --> [*]: not found (lost)
+```
+
+```mermaid
+classDiagram
+    class FaceSkill {
+        -_t0: float|None
+        +tick(now_s, inp) SkillOut
+    }
+    _Base <|-- FaceSkill
+```
+
+### 28.23 FOLLOW's routes keep their speed to the spot (design-notes §252, owner 2026-11-15)
+
+`RoamSkill(..., slow_at_point: bool = True)`: in mode "point" the last `POINT_SLOW_M` (0.5 m) is driven by the slow
+planner so SETXY stops where it was sent. `FollowSkill` builds its routes with `slow_at_point=False`: it stops by its
+distance to the person, not on the spot, and at the slow speed (18 cm/s) the tank cannot curve - a spot ~0.45 m off
+and 25-40° aside drifted inside the tightest circle and FOLLOW held there ("watch", §28.21) with the person 1.5 m
+away. The slow planner for untrusted seeing (`angle_trusted` / `depth_ok` false) is unchanged.
+
+```mermaid
+flowchart TD
+    A[RoamSkill drive tick] --> B{seeing trusted?}
+    B -- no --> S[slow planner]
+    B -- yes --> C{point mode and slow_at_point and within 0.5 m?}
+    C -- yes --> S
+    C -- no --> N[the given planner: FOLLOW curves up to 90 deg]
+```
+
+```mermaid
+classDiagram
+    class RoamSkill {
+        +point: XY|None
+        +slow_at_point: bool
+        +stand_s: float
+        +tick(now_s, inp) SkillOut
+    }
+    class FollowSkill {
+        -_route: RoamSkill|None
+        -_planner: Planner
+    }
+    FollowSkill --> RoamSkill : point route, stand_s 0, slow_at_point False
+```
+
+### 28.24 ESCAPE runs: back off, turn and run, search back (design-notes §254, owner 2026-11-20)
+
+ESCAPE was too slow and too careful: a good sidestep took 3.9 s for ~55 cm (30° steps with a look after each, the whole
+leg inside the slow last 0.5 m, a 1 s stand), and inside 50 cm it never moved (S7 / S11). The owner relaxed both
+**for ESCAPE only**: it backs off over floor it does not know (a wall shows as no progress, the stall is the
+backstop), and it may turn its back and search. Every other word keeps S7 (Logo `BACK` in a game still asks
+`back_ok`).
+
+**`ESCAPE "person cm`** - `cm` (20-100) is now how far it **runs**; the back-off is fixed.
+
+1. **Back off** (`back`): at once, straight back at `v_min` (18 cm/s - backing is only ever straight at `v_min`, the
+   ramp's rule, design-notes §165), up to `BACK_OFF_M` 0.30 m along the start heading (~1.7 s), the camera on the
+   person. No trusted-floor check. **A wall** (`Progress`): commanding a move for at least `WALL_S` 0.5 s and in the
+   last 0.5 s the pose moved less than `WALL_M` 0.02 m **and** turned less than `WALL_DEG` 5° - the back-off ends
+   there. A slipping track can fool the odometry; the back-off is short (~1.7 s) so it ends before the bridge's
+   pushing-but-not-moving (~2 s) or the Uno's stall (~3 s), which count as grabbed (S10) - the floor check will show.
+2. **Run** (`run`): a spot `cm` away from the tank's centre, in the first open direction of: straight away from the
+   person, then ±30°, ±60°, ±90° from it (left first) - open = the cost map has a route to it. A `RoamSkill("point",
+   stand_s=0, slow_at_point=False)` with `Planner(spin_from_deg=60, blind_spin=True)` drives it: a turn on the spot
+   at `spin_dps` (65°/s) while the spot is more than 90° off, then a curve - one smooth turn, no steps. **The camera
+   looks ahead** (pan 0, the driving tilt) for the whole run: the owner's "not driving blind" is the camera and the
+   cost map seeing where the tank goes; a camera kept on the person would leave the way ahead unseen. It ends when
+   the roam is done, after `RUN_MAX_S` **2.8 s of driving forward** (counted from the first forward command - the
+   turn does not count; inside the bridge's 3 s, R34.15), or on the wall rule (no move and no turn for 0.5 s - the
+   bridge holding the tracks or a blind turn looks the same). No open direction: no run.
+3. **Search back** (`search`): a turn on the spot to the heading of the person's last spot, then a `FaceSkill` (its
+   sweep and blind steps, §248). Its `done` is ESCAPE's `done` (facing them) - or `no_way` ("no way to run") when
+   there was no run; its `lost` ESCAPE's `lost`. **The wall rule watches the search too:** a turn the bridge holds
+   (a blind turn needs the sonar ahead clear from 30 cm, R34.14 - the run may end nearer a wall) ends ESCAPE `lost`
+   ("could not turn to look") instead of waiting for ever.
+
+**How long** (from `Limits`, not measured): back-off ~1.7 s, a 90° spin ~1.4 s then the curve, 80 cm at up to
+25 cm/s ~3.5 s, the search's turn back ~2.8 s - about 9-10 s in all, but the first 30 cm in 1.7 s and no stands.
+Measured on the floor in Plan G4 Task 5.
+
+Start as before: the person in view with a fresh picture (else `no_way`, "the person is not in view") - ESCAPE needs
+to know where they are to run away. Constants gone: `ESCAPE_NEAR_M`, `TURN_STEP_DEG` / `STEP_LOOK_S` /
+`STEP_FRESH_S` for ESCAPE (FACE keeps its own steps), `SONAR_SPARE_M`, `AWAY_MAX_S`; `EscapeSkill` no longer takes a
+`TrustedFloor`.
+
+**The person out of view keeps its place** (for the bridge, R34.15): `PersonWatch.update(..., at)` keeps the
+sighting's floor point (from the pose at that picture), and `latest(now_us, at)` gives an out-of-view estimate's
+`d_m` and `bearing_deg` **from the tank's pose now** to that point (the pose when the picture is handled -
+~0.1-0.2 s after it was taken; pictures taken spinning faster than `GATE_DPS` are skipped, so not while spinning) - so after a turn the bridge reads "behind", not
+the stale "ahead". Without a pose both stay the sighting's (as today). `seen` stays false; nothing else changes.
+
+```mermaid
+classDiagram
+  class EscapeSkill {
+    +BACK_OFF_M = 0.30
+    +WALL_S = 0.5
+    +WALL_M = 0.02
+    +WALL_DEG = 5
+    +RUN_MAX_S = 2.8
+    +RUN_TURNS_DEG = (0, 30, -30, 60, -60, 90, -90)
+    +run_m : float
+    +tick(now_s, inp) SkillOut
+    -_back(now_s, at, inp) SkillOut
+    -_run_spot(at, inp) XY or None
+    -_away_all_the_way(at, way) bool
+    -_running(now_s, at, inp) SkillOut
+    -_search(now_s, at, inp) SkillOut
+  }
+  class Progress {
+    +WALL_START_S = 1.0
+    +note(now_s, at, moving)
+    +stuck(now_s) bool
+  }
+  class RoamSkill
+  class FaceSkill
+  class PersonWatch {
+    +update(boxes, cam, sonar_m, t_us, at)
+    +latest(now_us, at) PersonEst
+    -_spot : XY
+  }
+  EscapeSkill --> Progress : the wall rule (back, run)
+  EscapeSkill --> RoamSkill : the run
+  EscapeSkill --> FaceSkill : the search
+  EscapeSkill ..> PersonWatch : via SkillInput.person
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> back: the person in view, a fresh picture
+  [*] --> failed: not in view (no_way)
+  back --> run: 30 cm moved, or a wall (no progress 0.5 s)
+  run --> search: the spot reached, 2.8 s forward, no progress, or no open way
+  search --> done: FACE done (facing them)
+  search --> failed: FACE lost, a held turn (lost), no run (no_way)
+  back --> caught: the bridge (seen within 10 cm, a touch)
+  run --> caught
+```
+
+Tests (`test_game_skills.py`): backs off at once at `v_min` with the floor behind unknown; a wall (the pose stops)
+ends the back-off after ~0.5 s and the run starts; a spin is progress (no false wall while turning); the run goes
+straight away when open, else the next direction (+30° first); the camera looks ahead during the run; no stand
+between the back-off and the run; the run ends 2.8 s after its first forward command, not counting the spin; the
+search turns to the last spot and ends `done` when the person shows up, `lost` when FACE loses them, `lost` when its
+turn is held 0.5 s; no open direction: `no_way` after facing them; near (20 cm) it still backs off. `test_person.py`: an out-of-view estimate after a 180° turn reads `bearing` ~180 and the distance from the new
+pose; without a pose it keeps the sighting's.
+
+**As built (Plan G4, 2026-11-20, branch `plan-g4-escape-runs`).** Two things the simulator showed, added while
+building:
+- **The run's turn may sweep unseen floor.** The route planner's turn-on-the-spot check (`Planner.can_spin`) refused
+  a spin whose back corners sweep floor the camera never saw - always the case behind a tank that has been facing the
+  person - so the run curved forward, towards them. `Planner(blind_spin=True)` (the run only; known things still
+  count) - the owner's "it can turn even if blind". `RoamSkill`'s slow planner copies it.
+- **Never towards them (S4):** a run direction is open only when the cost map has a route to its spot **and no point of
+  that route is nearer the person's last spot than the tank is now** (less `RUN_TOWARDS_M` 0.05 m) - a route round
+  known things behind may lead past the person. None: no run, `no_way` after facing them.
+
+**Final review fixes (2026-11-20):**
+- **The search's FACE starts from nobody in view** (I1): it was handed ESCAPE's `Sight`, whose out-of-view time had
+  grown through the run (a curve is under `GATE_DPS`, so it counts), and ended `lost` on arrival with no look round.
+  Now a new `FaceSkill` knows only the last sighting's time (an older one never counts as new): it sweeps the side the
+  out-of-view estimate now places them first, then its blind steps (§248).
+- **A slow start is not a wall** (M1): the 0.5 s window counts from the first pose change after the command (the real
+  tank starts ~0.3-0.4 s late: the bridge, the Uno, the pose's delay); never moved at all: a wall after `WALL_START_S`
+  1.0 s.
+- **The run turns on the spot beyond 60°** (M2, `RUN_SPIN_FROM_DEG` 90 → **60**, the keep-out's ahead): a ±90° spot
+  right after facing them would have started with a forward curve towards them.
+- `PersonWatch.update` with nobody in the picture answers from the pose too (M4).
+
+In the simulator (80 cm, the person 60 cm ahead): back-off 1.7 s, a 163° spin 2.5 s, then the run; the run's forward
+time from its first forward command; a wall 10 cm behind ends the back-off ~0.5 s after reaching it.
+
+### 28.25 ESCAPE waits until 80 cm; runs that must move, shorter runs, seen floor first (design-notes §256-§257, owner 2026-11-22)
+
+Floor run 2 (§256): ESCAPE ran with the person 1.9 m away; 8 back-offs walked the tank ~2 m back into the room's edge;
+a run with no route at 80 cm gave up; one run's route skill stood still ~11 s in its stuck recovery while the child came
+to 50 cm; one turned into a wall on floor never seen. The owner's four changes:
+
+**1. Watch until near** (`watch`, before `back`). The start check is unchanged (in view, fresh picture, else `no_way`).
+Then, while the person is farther than `ESCAPE_FROM_M` **0.80 m** (their distance from the tank's front, as the
+keep-out measures it), a `FaceSkill` keeps the tank facing them; each time it ends `done` a new one carries on; its
+`lost` is ESCAPE's `lost` ("the person is not in view"). The back-off starts on a **seen, fresh** (`FRESH_US`) estimate
+within 0.80 m **and in the camera's view ahead** (within `VIEW_DEG`: the back-off is straight back, so a person the
+sweep finds aside or behind is faced first - S4, final review I1) - also at the very start. A watch turn the bridge
+holds (the wall rule) ends `lost` ("could not turn to look"), as the search does. The wall rule's `Progress` starts fresh at the back-off (the watch's turns are
+not a back-off).
+
+**2. Run tries** (`run`). The options, in order:
+`[seen floor] x [run_m, 0.50, 0.30 (only those < run_m)] x RUN_TURNS_DEG`, then the same over any floor. An option is
+open as before (a route on the cost map, never towards the person, §28.24); it is **over seen floor** when every
+point of its route sampled every 5 cm, beyond `SEEN_SKIP_M` **0.20 m** from the tank's centre (its own spot, which it
+may have backed onto blind), is on floor the map has seen (`CostMap.seen_at`). Per pick at most 21 options (7 directions x 3
+lengths): the first open seen option is taken, else the first open unseen one; once an unseen fallback is found, an
+option whose spot itself is unseen is not planned (it cannot be over seen floor) - fewer route plans on a map with
+little seen floor (final review I2). An option tried is
+not tried again (by length and turn).
+
+A try **counts** once the tank is `RUN_COUNTS_M` **0.10 m** from where the try began; from then on it ends as before
+(spot reached, `RUN_MAX_S`, the wall rule, the route skill's end) and the search starts. Before it counts, a try is
+**dropped** when:
+- it stood still (no move command) `RUN_START_S` **1.0 s** - since its start or its last turn or forward move;
+- no forward command `RUN_TURN_MAX_S` **3.5 s** after it began (a route skill that only spins; a 180° spin is ~2.8 s);
+- its `RoamSkill` is in its stuck recovery (`state == "recover"`);
+- its `RoamSkill` ends (any result) or the wall rule fires.
+Dropped: the next open option from the pose now, at most `RUN_TRIES` **3** tries; none: the search, then `no_way` ("no
+way to run") when no try counted - also when tries moved the tank, each less than 10 cm (counted per try). `RUN_MAX_S` 2.8 s counts from the ESCAPE's first forward command over all tries
+(the bridge's R34.15 3 s counts the same way).
+
+```mermaid
+classDiagram
+  class EscapeSkill {
+    +ESCAPE_FROM_M = 0.80
+    +RUN_SHORTER_M = (0.50, 0.30)
+    +RUN_GAP_S = 0.30
+    +RUN_COUNTS_M = 0.10
+    +RUN_START_S = 1.0
+    +RUN_TRIES = 3
+    +RUN_TURN_MAX_S = 3.5
+    +run_m : float
+    -_watch : FaceSkill
+    -_tried : set of (length, turn)
+    -_tries : int
+    -_near(inp) bool
+    -_watching(now_s, at, inp) SkillOut
+    -_run_spot(at, inp) ((length, turn), XY) or None
+    -_dropped(now_s) bool
+    -_running(now_s, at, inp) SkillOut
+  }
+  class FaceSkill
+  class RoamSkill {
+    +state : str
+  }
+  class CostMap {
+    +seen_at(x, y) bool
+  }
+  EscapeSkill --> FaceSkill : watch, search
+  EscapeSkill --> RoamSkill : each try
+  EscapeSkill ..> CostMap : routes, seen floor
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> failed: not in view / no fresh picture (no_way)
+  [*] --> back: within 0.8 m
+  [*] --> watch: farther than 0.8 m
+  watch --> back: a fresh sighting within 0.8 m
+  watch --> failed: FACE lost, or a held turn (lost)
+  back --> run: 30 cm, or a wall - pick the first open option
+  run --> run: try dropped before 10 cm (still 1 s, no forward 3.5 s, recover, end, wall) - next option, max 3
+  run --> search: the try counted and ended, or no option left
+  search --> done: facing them (no try counted - no_way)
+  search --> failed: lost
+```
+
+Tests (`test_game_skills.py`): `test_escape_watches_until_near` (1.5 m walking in: no move until the back-off,
+which starts at <= 0.80 m); `test_escape_watch_turns_to_face` (1.5 m, 30° and drifting aside: turns only);
+`test_escape_watch_lost_is_lost`; `test_escape_watch_turn_held_ends_lost`; `test_escape_near_but_aside_watches_first`
+(0.6 m at 95°: no back-off); `test_escape_old_near_sighting_does_not_start_the_back_off`;
+`test_escape_tries_a_shorter_run` (known things 85 cm round the back-off spot, behind and both sides: a shorter run);
+`test_escape_prefers_seen_floor` (seen floor only towards +60°: that way, though straight away is open over unseen
+floor); `test_escape_drops_a_run_that_never_drives` (a route skill that stands still: dropped after ~1 s, the next
+try drives); `test_escape_drops_a_run_in_recovery`; `test_escape_drops_a_run_that_only_spins`;
+`test_escape_run_max_counts_over_tries`; `test_escape_three_tries_then_no_way`. `test_escape_no_open_way_is_no_way`'s
+ring is drawn tighter (0.40 m: a 30 cm run must also have no route) - the owner's shorter runs change what it pins.
+
+**Amendment (owner 2026-11-22, design-notes §258-§259):**
+- **No seen-floor preference:** escaping always goes where the tank has not looked. The options are `run_m`, then
+  0.50, then 0.30 m, each in `RUN_TURNS_DEG`'s order; the first open one (a route, never towards the person) is taken.
+  `SEEN_SKIP_M`, `SEEN_STEP_M` and `_over_seen` are gone; so is `test_escape_prefers_seen_floor`.
+- **`RUN_MAX_S` is forward time, summed:** the run's 2.8 s counts the ticks commanding forward (each adds the time
+  since the previous tick), over every try of one ESCAPE - not the clock since the first forward move, which left a
+  second try no time (floor run 3). The bridge counts the same way (R34.17).
+  `test_escape_run_max_counts_over_tries`: a first try's 0.2 s nudge leaves the second try ~2.6 s.
+
+**Amendment (owner 2026-11-22, design-notes §260-§261): ESCAPE turns its back itself; forward only with the person
+behind; sideways tries.**
+- **`turn` state** (between `back` / a dropped try and `run`): a turn on the spot (`_spin_to`, `spin_dps`) to the
+  heading from the tank's centre to the try's spot, until within `FACE_DONE_DEG` 10°; the wall rule (`Progress`)
+  watching - a held turn drops the try (counts as a try). Then the `RoamSkill` drives (it starts already facing the
+  spot, so it has no turn of its own to refuse - floor run 4 round 5).
+- **B:** in `run`, a route-skill command with `v > 0` while `_behind(at)` is false - the person's place less than
+  `RUN_BEHIND_DEG` **90°** off the heading, from the centre - is never sent: the try is dropped (counted, the next
+  option from the pose now). The route check before the run (never towards) stays.
+- **`RUN_TURNS_DEG` = (0, 80, -80, 40, -40)**: straight away, sideways left / right (the person ~100° off once
+  turned), the diagonals. With `RUN_TRIES` 3 a blocked straight-away run is followed by both sides.
+
+```mermaid
+stateDiagram-v2
+  [*] --> watch: farther than 0.8 m
+  [*] --> back: within 0.8 m
+  watch --> back: within 0.8 m, ahead
+  back --> turn: 30 cm or a wall - pick an option
+  turn --> run: facing the spot (10 deg)
+  turn --> turn: held (wall rule) - next option
+  run --> turn: dropped before 10 cm, or forward with the person < 90 deg off (B) - next option
+  run --> search: counted and ended, or RUN_MAX_S forward
+  turn --> search: no option left / 3 tries
+  search --> done
+  search --> failed
+```
+
+Tests: `test_escape_turns_its_back_itself` (a `turn` state of spins only, then the run starts facing the spot);
+`test_escape_never_drives_forward_with_the_person_ahead` (a route skill that turns back towards them and drives: the
+try dropped, no forward command with them under 90°); `test_escape_runs_sideways_when_behind_is_blocked`; the B
+invariant checked in `test_escape_runs_straight_away_when_open` too.
+
+### 28.26 A quicker game (design-notes §263, owner 2026-11-22)
+
+The owner found the games too slow (ESCAPE ~18 cm/s nearly always, FOLLOW the same) and agreed four changes:
+- **`game_limits(lim)`** sets `v_cap_cms` and `v_cruise_cms` to **`GAME_V_CAP_CMS` 30** (was 25) and
+  `dv_cms_per_s` to **`GAME_RAMP_CMS2` 25** (was the default 10). The yaml's "only more careful" rule (§17.1) is
+  unchanged: the game limits are set in code, after the file.
+- **FOLLOW brakes late:** its planner's `slow_from_m` is **`FOLLOW_SLOW_FROM_M` 0.30** (was 0.80).
+- **Backing ramps up:** a new `Limits.back_cms` (default `v_min_cms`: every other skill backs as today, §165);
+  `curves.ramp` backs straight from standing at `v_min`, then ramps toward `min(-want.v, back_cms)` at
+  `dv_cms_per_s`; a stop or a forward want ends it at once (as today). `game_limits` sets `back_cms` to the cap;
+  ESCAPE's back-off asks `Command(-GAME_V_CAP_CMS, 0)`.
+- **ESCAPE's run keeps its speed:** `Planner(..., unknown_slows=False)` - its `speed_cap` takes the move's highest
+  cost less `CostSettings.unknown_cost` (never under 0), so unknown floor alone does not slow it, near things still
+  do; `RoamSkill(..., slow_untrusted=False)` - the run does not switch to the slow planner while the camera angle is
+  not trusted (the camera looks back at the person). FOLLOW and the other skills keep both rules.
+
+```mermaid
+classDiagram
+  class Limits {
+    +v_cap_cms
+    +v_cruise_cms
+    +dv_cms_per_s
+    +back_cms = v_min_cms
+    +slow_from_m
+  }
+  class Planner {
+    +unknown_slows : bool = True
+    +speed_cap(cost, at, cmd) float
+  }
+  class RoamSkill {
+    +slow_untrusted : bool = True
+  }
+  class EscapeSkill
+  class FollowSkill
+  EscapeSkill --> RoamSkill : run (slow_untrusted False)
+  RoamSkill --> Planner : unknown_slows False for ESCAPE
+  FollowSkill --> Planner : slow_from_m 0.30
+  Planner --> Limits : game_limits (30, 25, back 30)
+```
+
+Tests: `test_game_limits_are_quicker` (30 / 30 / 25 / back 30); `test_backing_ramps_to_back_cms` and
+`test_backing_stays_at_v_min_by_default` (curves); `test_escape_backs_off_at_the_cap` (the back-off's commands reach
+30); `test_speed_cap_ignores_unknown_floor_when_asked` (an all-unknown map: 30 with `unknown_slows=False`, less
+without; a near thing still slows both); `test_roam_keeps_its_planner_untrusted_when_asked`;
+`test_follow_brakes_only_in_the_last_30_cm`.
+
+
+### 28.27 ESCAPE waits for a sighting at its start (design-notes §267, owner approved 2026-11-29)
+
+`EscapeSkill` in state `start`, with no fresh sighting in view (`p is None`, not `seen`, no distance, beyond
+`VIEW_DEG`, or older than `FRESH_US`), no longer ends at once: it commands `STOP` and stays in `start` until
+**`START_WAIT_S` 1.0** (= `LOST_S`, the bridge's `kUnseenMs`) has passed since its first tick, then ends `NO_WAY` with
+today's details. A fresh sighting in view within the wait goes on exactly as today (near: back off; farther: watch).
+Nothing else in ESCAPE changes; FACE and FOLLOW are untouched.
+
+```mermaid
+stateDiagram-v2
+  [*] --> start
+  start --> start : no fresh sighting in view, waited < START_WAIT_S (STOP)
+  start --> failed : no fresh sighting in view for START_WAIT_S (NO_WAY)
+  start --> back : fresh sighting within ESCAPE_FROM_M
+  start --> watch : fresh sighting farther
+```
+
+```mermaid
+classDiagram
+  class EscapeSkill {
+    +state
+    -_start_s : float | None
+    -_start(now_s, at, inp) SkillOut
+  }
+  note for EscapeSkill "START_WAIT_S = 1.0 (= LOST_S)"
+```
+
+Tests: `test_escape_waits_for_a_flickering_sighting` (unseen for the first 0.3 s, then seen at 0.25 m ahead: no
+move while unseen, then the back-off); `test_escape_unseen_never_starts` (unchanged: behind, or nobody - `NO_WAY`,
+never moved); `test_escape_never_starts_on_an_old_estimate` (changed, owner: an old estimate - no move, `NO_WAY`
+once `START_WAIT_S` has passed, not on the first tick).
+
+### 28.28 The G4 final review's fixes (design-notes §269)
+
+- `EscapeSkill._running`: once the try has counted, the route skill's `recover` state or any backward command ends
+  the run to the search; before it counted, the same drops the try (C1, S4: the run never backs).
+- `RUN_GAP_S` 0.30 (= the bridge's `kRunGapMs` = `kRateDeadmanMs`, I1); a longer gap (a turn between tries)
+  counts one tick, not the cap (the bridge counts none).
+- `World` hands `PersonWatch.update` the camera's capture pose (`taken_at(cam)`), not the pose now (I2).
+- `CostMap.outline_cost(xy, unknown_counts=True)` and `Footprint.highest_cost(..., unknown_counts=True)`:
+  `Planner.speed_cap` with `unknown_slows=False` leaves the unknown term out rather than subtracting it (m1).
+- `game_limits` keeps a file's lower `back_cms` (m3).
+
+Tests: `test_escape_run_never_backs_in_its_route_recovery`, `test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at`,
+`test_a_near_thing_on_seen_floor_slows_the_run_as_much_as_any_move`, `test_game_limits_keep_a_careful_files_backing`;
+bridge `test_a_run_counts_slow_forward_messages`.
+
+### 28.29 A lone close sighting does not block FACE's look round (design-notes §273, owner 2026-12-05)
+
+**Why:** one false person box cut by the picture's bottom reads 15 cm (`CUT_M` 35 cm − 2σ); `FaceSkill._unseen` then
+never turned to look (`BLIND_TURN_M`), and the bridge would have refused the turn anyway (R34.14 `blindTurnOk`).
+
+**`PersonWatch`** keeps the times of the pictures with a person (`_pics`, a deque) over `PICS_US` 1 s; each sighting's
+`PersonEst.pics` is their count including it (at least 1). An out-of-view estimate (`latest`) carries the last
+sighting's `pics`. **`PersonEst.wire`** adds `"pics": min(9, pics)` (`PICS_WIRE_MAX`).
+
+**`FaceSkill._unseen`:** after the sweep, the blind steps start when last seen from `BLIND_TURN_M` **or**
+`p.pics < CONFIRM_PICS` (2) - the bridge's R34.19 rule, mirrored. Not found after a full circle: `lost`, as before.
+
+**The trace:** `PersonStream` prints `close sighting: d=… reason=… pics=…` for each seen estimate under
+`BLIND_TURN_M` (`PersonEst.reason`, not on the wire: `""` measured, `cut`, `sky`).
+
+```mermaid
+classDiagram
+  class PersonEst {
+    +seen bool
+    +d_m float
+    +bearing_deg float
+    +coming int
+    +sure float
+    +t_us int
+    +edge int
+    +pics int
+    +reason str
+    +wire(now_us) dict
+  }
+  class PersonWatch {
+    -_pics deque~int~
+    +update(boxes, cam, sonar_m, t_us, at) PersonEst
+    +latest(now_us, at) PersonEst
+  }
+  class FaceSkill {
+    -_unseen(now_s, inp) SkillOut
+  }
+  PersonWatch --> PersonEst : makes (pics over PICS_US)
+  FaceSkill ..> PersonEst : blind steps when d >= BLIND_TURN_M or pics < CONFIRM_PICS
+```
+
+**Tests:** a sighting's `pics` counts the last 1 s (and drops older ones); the wire carries it capped at 9; an
+out-of-view estimate keeps it; FACE turns after the sweep on a lone 15 cm sighting and does not on a 2-picture one.
+
+## 29. The engine words (Spec 11 Part 2; design-notes §271, §274, §275; Tank Logo LLD §29, bridge LLD R35 — approved 2026-12-07)
+
+The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3; the wire in bridge LLD R35.2.
+This section is the engine's part: one run frame, the run's memory, the questions and the moves.
+
+### 29.1 What changes
+- **`RunBook`** (new, `app/run_book.py`): what a search knows across words, for one run - the frame, the area, the
+  `LOOKFOR` thing, looked-at floor, edges reached, maybes and glimpses per thing, visited floor. Today this lives
+  inside one `RoamSkill` (`SearchGoal._looked`, `_edges_reached`, `Candidates`, `WanderGoal`'s novelty) and is lost
+  when the word ends; glimpses and maybes are only gathered while `World.goal` is set; the area is set only inside
+  `_drive_word` (`serve.py:543-545`).
+- **`WordQuestions`** (new, `app/word_questions.py`): the map questions, without side effects, over a `World`
+  snapshot and the `RunBook`.
+- **Five moves** as `Skill`s (`domain/drive/moves.py`): `GotoMove` (goto, goto_near, goto_for), `ApproachMove`,
+  `SpinMove`, `LookStillMove`, `CheckMove` - each a part of today's `RoamSkill`, taken out, not rewritten.
+- `RoamSkill` stays until the Logo library replaces it (Spec 11 §6); it reads and writes the same `RunBook`, so both
+  share one memory during the change-over. Then it is deleted (Part 3's plan).
+
+### 29.2 One run frame
+- `skill_run {run}` → `RunBook.start(run)`; the first `PoseFilter` pose after it is the origin (requests before that
+  pose → `no_frame`). The run frame is x right, y ahead of the origin (Spec 11 §3); the map frame is x ahead, y left,
+  so `RunFrame.to_map([x, y]) = origin ⊕ (y, -x)` and `to_run` the inverse; both in `domain/drive/places.py` beside
+  `to_map` (one place for frames). Glimpse bearings are given in the run frame (0 = ahead at the origin, right +).
+- Requests that carry `run` (bridge LLD R35.2) with a different or unknown run → `skill_failed no_frame` (7052).
+- `setxy`'s `to` arrives in the run frame; `skill_call` (`serve.py:90-116`) converts it with `RunFrame` instead of
+  `to_map(pose, fwd, left)`.
+- **The area** (`skill_area`): `RunBook.area = Area(r_m, centre = the pose now)`; `0` clears it. Every question and
+  every move, old words included, builds its cost maps with it (`CostMaps(..., area)`); `_drive_word` no longer sets
+  and clears `world.area` itself.
+- With `--home`, the home's map frame is unchanged; the run frame sits in it where the run started.
+
+### 29.3 The run's memory: `RunBook`
+| Field | From today's | Filled by |
+|---|---|---|
+| `frame: RunFrame` | - | `skill_run` + the next pose |
+| `area: Area \| None` | `world.area` inside `_drive_word` | `skill_area` |
+| `look_for: str \| None` | `World.goal` | `skill_look`; an old `find` sets it for its run and puts the old one back after |
+| `looked: LookedFloor` | `SearchGoal._looked` | every still picture, whatever word runs (§29.6) |
+| `edges_reached: set[cell]` | `SearchGoal._edges_reached` | `GotoMove` ending at an edge |
+| `maybes: dict[kind, Candidates]` | `RoamSkill`'s `Candidates` (tries, ruled out) | sightings of `look_for`; `RULEOUT` / `MISSED` |
+| `glimpses: dict[kind, GlimpseBook]` | `RoamSkill._new_glimpse` / `_known` | turning pictures, while `look_for` is set |
+| `visited: VisitLog` | `WanderGoal`'s novelty | the pose, every second (never by a question) |
+
+- `World.goal` becomes a view of `RunBook.look_for` (one source), so maybes and glimpses are gathered between
+  moves too - after `LOOKFOR`, not only inside a word.
+- **`RULEOUT spot` / `MISSED spot` take no thing:** they act on every thing's maybes within 30 cm of the spot.
+  `RULEOUT` also marks a remembered thing there gone (`ThingMemory.mark_gone`, Z9's rule: the third ruling-out of a
+  spot leaves memory as it is); `MISSED` counts a try. **`CheckMove` itself rules nothing out** - it answers; the
+  library calls `RULEOUT`, so a try is counted once.
+- A new `skill_run` clears it all; the home's remembered things (`ThingMemory`, Z8) are not in it and stay.
+- **Saving the home** (`_save_home`): after an old word as today; for the new moves at most every 10 s and at a new
+  `skill_run` (not tens of writes per search).
+
+### 29.4 The questions (`WordQuestions`)
+Each answer is in the run frame, whole cm, only reachable spots inside the area, "nearest" by route: one
+`RoutePlanner.costs` pass from the pose per question, then the candidates sorted by their cost.
+
+| q | From |
+|---|---|
+| `pos` | `RunFrame.to_run(pose)` |
+| `where` | `World.recent_sightings` (0.5 s) of the thing, its spot |
+| `inarea?` | the `RunBook` area's circle (TRUE when none) |
+| `remember` | `ThingMemory.of_kind` (this run's and the home's), nearest |
+| `maybes` | `RunBook.maybes[kind].pending()` + `maybes_of(p.maybes(), kind)` + the edge candidate of a thing seen outside the area (as `RoamSkill._inside`), sorted, ≤ 8 |
+| `glimpses` | `RunBook.glimpses[kind]` not looked at again, newest first, ≤ 6, `[[x, y], lo, hi]` |
+| `unseen` | the unlooked-floor choice of `SearchGoal`, as a pure `pick(...)` |
+| `edges` | `ExploreGoal._frontier` + `_big_parts` (one spot per part), minus `edges_reached`, sorted, ≤ 8 |
+| `free?` | the body rule on `CostMaps.base()` |
+| `wanderspot` | `WanderGoal._best` with `RunBook.visited`, as a pure `pick(...)` |
+| `ruleout` / `missed` | §29.3 → `true` |
+
+- **No question changes the search:** `SearchGoal.destination` and `WanderGoal.destination` keep a sticky
+  destination and add cells (`goals.py:88, 248`); they are split into a pure `pick(state) -> spot` and a
+  `commit(spot)` that only the moves and `RoamSkill` call.
+- A person word → `unknown_thing` (7053), as `Names.resolve` today.
+- **Size:** answers are trimmed to 190 B (the bridge reads under 200 B): `SkillLink` encodes, and drops the farthest
+  items until it fits (8 spots at ±1000 cm always fit; 6 glimpses at ±1000 cm and ±180° may lose one).
+- **Off the loop:** a question runs in a worker thread (`asyncio.to_thread`) over the snapshot, so a planner pass
+  never holds up `skill_drive` (the bridge's 300 ms deadman) - a LAUNCHed part may ask while `GOTO` drives.
+- **Time:** the plan measures the answer time and the `skill_drive` gaps on a quiet and on a busy laptop against the
+  bridge's 1 s (design-notes §274.3).
+
+### 29.5 The moves
+| Skill | Taken from | Ends (`ended`) | Camera at the end |
+|---|---|---|---|
+| `GotoMove(to \| place, near_cm?, for_s?)` | `RoamSkill` "point" mode: `_plan`, `_drive`, `_stuck` / `_recover` | `done`, `outside_area`, `no_route` (today's `Result.NO_WAY`), `time`; with `look_for`: `seen` (a sighting), `glimpse` (a new one, `_new_glimpse`), `nearer` (a maybe much nearer than the target, `_nearer`); an unknown place → `skill_failed no_place` | `goto` / `goto_for`: `LOOK AHEAD`; `goto_near`: on the spot |
+| `ApproachMove(thing, cm)` | `_chase` / `ChaseSkill` | `done` (lens at cm, 28-100), `lost` (leaves a maybe in the `RunBook`, Z9 / Z10) | `LOOK AHEAD` |
+| `SpinMove(deg)` | the look round's spin, `can_spin` | `done`, `no_room` | `LOOK AHEAD` |
+| `LookStillMove(pan, ms)` | the look round's still look | value: the `look_for` thing seen in a still picture | stays at pan |
+| `CheckMove(thing, at)` | `_start_check` / `_checking` | value: found (2 close pictures, the lens within 0.50 m - §277.1, ≤ 2 s) - remembered | stays on the spot |
+
+- The sonar's stop is the bridge's (the lease's drive ends `kBlocked`); the engine sees `skill_end` and stops.
+- **A person (owner 2026-12-07, option A, design-notes §275.4):** `GotoMove` and `ApproachMove` stop before coming within 30 cm
+  of a person seen by `PersonWatch` (fed in every mode, `world.py:245-256`) and end `person`. A false sighting only
+  stops the tank, so no seeing test is needed for this. The bridge's keep-out (R34) stays under it in game mode.
+- **The camera** belongs to the move (Spec 11 §4.1): along the route for `GotoMove`, on the spot for `goto_near` /
+  `CheckMove`; `LOOK AHEAD` is the engine's driving tilt (`DRIVE_TILT_DEG`, -15°), which must equal `words.yaml`'s `AHEAD` preset.
+- Old ends unchanged: `stale` → bridge 7064 (`wire_reason`; its comment that says 7052 is corrected),
+  `unknown_thing`.
+- **Replay:** `word_log` / `call_of` record `skill_run` / `skill_look` / `skill_area`, every question and its answer,
+  and the new moves' fields, so `cq-drive --replay` re-runs a Logo search (Spec 11 §6).
+
+```mermaid
+classDiagram
+  class RunBook {
+    +start(run)
+    +frame: RunFrame
+    +area: Area?
+    +look_for: str?
+    +looked: LookedFloor
+    +edges_reached
+    +maybes: dict~kind, Candidates~
+    +glimpses: dict~kind, GlimpseBook~
+    +visited: VisitLog
+    +ruleout(spot) / missed(spot)
+  }
+  class RunFrame { +to_map(spot) Point +to_run(pose) spot }
+  class WordQuestions { +answer(q, arg, snapshot, book) value }
+  class SearchGoal { +pick(state) spot +commit(spot) }
+  class WanderGoal { +pick(state) spot +commit(spot) }
+  class Skill { <<interface>> +tick(SkillInput) Step }
+  class GotoMove
+  class ApproachMove
+  class SpinMove
+  class LookStillMove
+  class CheckMove
+  class RoamSkill { <<until Part 3>> }
+  class ServeApp { -_on_run() -_on_look() -_on_area() -_on_ask() -_on_start() }
+  ServeApp --> RunBook
+  ServeApp ..> WordQuestions
+  WordQuestions ..> RunBook
+  WordQuestions ..> SearchGoal
+  WordQuestions ..> WanderGoal
+  Skill <|.. GotoMove
+  Skill <|.. ApproachMove
+  Skill <|.. SpinMove
+  Skill <|.. LookStillMove
+  Skill <|.. CheckMove
+  Skill <|.. RoamSkill
+  GotoMove ..> RunBook
+  RoamSkill ..> RunBook
+  RunBook --> RunFrame
+```
+
+```mermaid
+sequenceDiagram
+  participant B as bridge
+  participant S as ServeApp
+  participant K as RunBook
+  participant G as GotoMove
+  B->>S: skill_run {run:7}
+  S->>K: start(7); origin = next pose
+  B->>S: skill_area {run:7, r_m:2}
+  S->>K: area = 2 m round the pose
+  B->>S: skill_look {run:7, thing:"ball"}
+  S->>K: look_for = ball (World.goal)
+  B->>S: skill_start {goto_near, run:7, to:[120,40], cm:50, look_for:"ball"}
+  S->>G: SkillRunner.run (LeaseDriver)
+  G-->>B: skill_drive ...
+  Note over G: a sighting of the ball
+  G-->>S: Result ended=seen
+  S-->>B: skill_done {ended:"seen"}
+```
+
+### 29.6 Looked-at floor from every still picture
+Today `SearchGoal.look` marks floor only inside `find`. The `RunBook` marks it from every still picture while a run
+is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with the camera's pan from telemetry
+(`World.camera_pan_left_deg`, not a skill's `_look_pan`), so `UNSEEN` and `EDGES` know what any word - a child's
+`LOOK`, a `LOOKSTILL`, a `GOTO` - has seen.
+
+### 29.7 Tests (to write first)
+- `RunFrame`: origin at a pose turned 90°: `to_map([0, 100])` is 1 m ahead of it; `to_run(to_map(s)) == s`; a
+  request before the first pose → `no_frame`.
+- `RunBook`: `skill_run` clears looked floor, maybes, glimpses, area; `ThingMemory` stays; `World.goal` follows
+  `look_for`; an old `find` puts the old `look_for` back; `RULEOUT` then a `CheckMove` that found nothing counts one
+  try; the third `RULEOUT` of a spot leaves memory.
+- `WordQuestions` on a fixed map: `unseen` / `edges` nearest by route, not by straight line (a wall between); only
+  inside the area set by `skill_area` between moves; `maybes` of a thing other than `look_for`; ≤ 8 spots and the
+  frame ≤ 190 B at ±1000 cm, glimpses trimmed to fit; a person word → `unknown_thing`; `free?` false on a low mark;
+  asking `unseen` / `wanderspot` twice gives the same spot (no side effects).
+- Moves on the replay fixtures (Plans Z6-Z10): `GotoMove` ends `seen` when the ball appears mid-route; `nearer`
+  for a much nearer maybe; `no_route` boxed in; `time` for `goto_for`; `person` with a person 40 cm ahead (§275);
+  `SpinMove` `no_room` beside a wall; `CheckMove` found on 2 close pictures; `ApproachMove` `lost` leaves a maybe.
+- A question during a move: `skill_drive` gaps stay under 300 ms while 10 `edges` questions run.
+- The engine's driving tilt equals the `AHEAD` preset in `logo/spec/words.yaml`.
+- `RoamSkill` unchanged on its own tests while it reads the `RunBook` (the replay of today's floor runs gives the same
+  results); old `setxy` with `skill_run` lands where it did.
+- `ServeApp`: an ask with an old `run` → `no_frame`; `skill_look ""` clears; the replay log holds the new messages.
+
+### 29.8 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
+- **Files:** `app/run_book.py` (`RunBook`: run, frame, area, LOOKFOR, per-thing maybes / glimpses, `ruled`),
+  `domain/drive/places.py` (`RunFrame`), `domain/drive/search_book.py` (`LookedFloor`, `GlimpseBook` with
+  `looked_again`, `VisitLog`, `SearchBook`, `glimpse_known`), `app/word_questions.py`, `domain/drive/moves.py`
+  (`GotoMove`, `ApproachMove`, `SpinMove`, `LookStillMove`, `CheckMove`, `person_too_close`), `tools/smoke/ask_time.py`.
+- **One writer:** during a word only its skill writes the run's memory (from its logged inputs); between words the
+  World does (`World.word_running`). A word's decisions log head carries the memory it started from (`book`).
+- **Moves:** `GotoMove` wraps `RoamSkill`'s point mode (no start stand; `near_m` lets the way end beside a thing's
+  marks); the shared rules are functions (`nearer_candidate`, `glimpse_known`, `GlimpseBook.looked_again`). Every
+  end is `Result.DONE` with `SkillOut.ended` / `value`; stale and cancelled stay failures (7064). `SPIN` is done
+  within 5°, `blocked` if not round in |deg|/65 + 3 s. `LOOKSTILL` / `CHECK` give up after their time + 3 s of
+  unsettled pictures. `CHECK` does not drive: hits count only with the lens within 0.50 m (else FALSE; design-notes §277.1); what it finds is
+  remembered by the serve (`ThingMemory.remember`). `APPROACH` is the chase with `stop_range` = cm: in the
+  simulator it stops up to ~12 cm short when it curves in (the chase's own stop).
+- **The person rule** (§275.4): seen, or out of sight for less than the estimate's `sure` seconds, in the front
+  half, within 30 cm + speed × 0.3 s of the front edge → `GOTO` / `APPROACH` end `person`; the decisions log now
+  keeps `SkillInput.person`.
+- **Serve:** places resolve to their GO THERE spot (`no_place` before any frame); a move's LOOKFOR is its start's
+  `look_for`; the home is saved after a move at most every 10 s (`HOME_SAVE_S`); `record/messages.jsonl` keeps
+  `skill_run` / `skill_look` / `skill_area` and every question with its answer. One `DRIVE_TILT_DEG` (limits.py)
+  for the moves, `RoamSkill` and `person_walk.py`, tested against `words.yaml`'s `AHEAD`.
+- The rulings behind these are in the plan's ledger and design-notes §276.
+- Final review fixes: `SkillRunner(tick_lock=)` holds a `threading.Lock` while the skill ticks in its thread;
+  `wq.copy_book(book, lock)` and RULEOUT / MISSED take it, so a question never copies a dict the skill is
+  growing. Questions go to `ServeApp._asks` (a queue and its own task per session), so a slow one never holds up
+  a `skill_start`, and one that raises answers `stale`. `RunBook.ask_area(r, pose|None)` keeps an AREA asked
+  before any pose for the next one. `messages.jsonl` stays open for the session.
+
+### 29.10 Tank-check changes: SPIN over unseen floor, GOTO's finish (owner 2026-12-13, design-notes §283)
+- **`SpinMove`:** the start's check is `planner.can_spin(at, base, left, |deg|, seen=False)`: the body rule against
+  the map's things only (`Footprint.turn_ok` without the seen-floor sweep). `no_room` = a known thing in the sweep.
+- **`RoamSkill` point finish:** new `done_m` (default `POINT_DONE_M` 0.15 - SETXY unchanged) and `coast_m` (default
+  `None`: today's rule, centre within `done_m`). With `coast_m`: in the tank's frame the spot is `along` ahead and
+  `beside` to the side; `done` only within `POINT_DONE_M` of the spot, and then when `along <= coast_m and
+  |beside| <= done_m`, or `along <= 0` (passed it - a spot far behind the start is never "passed"). `GotoMove` passes `done_m = GOTO_DONE_M` 0.05 and `coast_m = GOTO_COAST_M` 0.03 for
+  `goto` / `goto_for`; `goto_near` keeps its lens rule.
+
+```mermaid
+classDiagram
+  class RoamSkill {
+    +point: XY
+    +done_m: float = POINT_DONE_M
+    +coast_m: float | None = None
+    -_at_point(at) bool
+  }
+  class GotoMove {
+    GOTO_DONE_M = 0.05
+    GOTO_COAST_M = 0.03
+  }
+  class SpinMove {
+    +tick() can_spin(seen=False)
+  }
+  GotoMove --> RoamSkill : point mode, done_m, coast_m
+  SpinMove --> Planner : can_spin(..., seen=False)
+```
+
+- **Tests (first, failing):** `SPIN` turns with nothing seen (was `no_room`); the wall beside still ends `no_room`;
+  the finish rule: 10 cm short not done, 2 cm short 2 cm beside done, 2 cm short 8 cm beside not done, passed 8 cm
+  beside done, passed 20 cm beside not done; SETXY's 15 cm finish unchanged; a simulated `GOTO` ends within 5 cm.
+  `GOTO.NEAR` keeps its old finish.
+- **`SpinMove` stops early by its coast (design-notes §283.5):** each tick it keeps `(now_s, turned)`; `rate` =
+  turned over the last >= `SPIN_RATE_WINDOW_S` 0.2 s; it sends STOP and ends `done` when `turned + rate *
+  SPIN_COAST_S` (0.2 s) `>= |deg|`, or (as before) `turned >= |deg| - SPIN_DONE_DEG`. Test: a heading turning at
+  80 °/s ends `done` with STOP by ~74° of a `SPIN 90`, and one that has barely started is not cut short.
+
+### 29.11 Review fixes before the merge (design-notes §284, 2026-12-13)
+
+```mermaid
+classDiagram
+  class World {
+    +word_running: bool
+    +start_word() clears the glimpses, word_running = True
+    +on_picture() glimpses gathered only while a word runs (or with no run)
+  }
+  class GotoMove {
+    -_t0: float
+    -_seen(now_s, fix) fix.seen_age_s <= now_s - _t0
+  }
+  class skill_call {
+    find / wander / explore of a run not ready -> no_frame
+  }
+  SkillServer --> World : start_word()
+  SkillServer --> skill_call
+```
+
+- **World:** between a run's words a picture's glimpses go to the RunBook only (`_into_book`); `start_word()` (called by
+  the skill server when a word starts) empties the list, so a word's first tick never gets glimpses from before it.
+- **skill_call:** `find`, `wander`, `explore` carrying a `run` the RunBook is not `ready` for end `no_frame` (7064):
+  the engine missed that run's `skill_run` / `skill_area`, so its play area is unknown.
+- **GotoMove `seen`:** a fix counts only if seen since the move's first tick (the goal and its fix last between words).

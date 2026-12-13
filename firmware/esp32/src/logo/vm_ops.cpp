@@ -12,7 +12,8 @@ using OpFn = void (*)(Vm&, const Instr&);
 constexpr OpFn kOps[] = {VmOps::halt,     VmOps::line,     VmOps::pushN, VmOps::pushB, VmOps::pushC, VmOps::arg,
                          VmOps::op,       VmOps::sensor,   VmOps::callB, VmOps::jmp,   VmOps::jz,    VmOps::jnz,
                          VmOps::loopInit, VmOps::loopNext, VmOps::call,  VmOps::tcall, VmOps::ret,   VmOps::retV,
-                         VmOps::effect,   VmOps::stop,     VmOps::fail,  VmOps::untilOver, VmOps::pop, VmOps::resume};
+                         VmOps::effect,   VmOps::stop,     VmOps::fail,  VmOps::untilOver, VmOps::pop, VmOps::resume,
+                         VmOps::iterBegin, VmOps::iterNext, VmOps::iterPut, VmOps::item};
 static_assert(sizeof kOps / sizeof kOps[0] == static_cast<size_t>(OpCode::kCount), "one handler per OpCode");
 
 // The word a condition belongs to (Instr::a of kJz / kJnz), for 7012.
@@ -85,7 +86,7 @@ void VmOps::binary(Vm& vm, Op o) {
 // = and <> take any two values (words without regard to case, lists by their items).
 void VmOps::equality(Vm& vm, Op o) {
   const Value b = vm.pop(), a = vm.pop();
-  const bool same = sameValue(*vm.m_p, a, b);
+  const bool same = sameAny(*vm.m_p, vm.m_pool, a, b);
   vm.push(boolean(o == Op::kEq ? same : !same));
 }
 
@@ -123,6 +124,8 @@ void VmOps::sensor(Vm& vm, const Instr& in) {
     case Sensor::kTilted: vm.push(boolean(s.tilted)); return;
     case Sensor::kBattery: vm.push(num(s.battery_milli)); return;
     case Sensor::kTimer: vm.push(num(s.timer_milli)); return;
+    case Sensor::kCaught: vm.push(boolean(s.caught)); return;
+    case Sensor::kEnded: vm.push(endWordValue(s.ended)); return;
   }
 }
 
@@ -152,6 +155,7 @@ void VmOps::builtin1(Vm& vm, Builtin b) {
 
 void VmOps::callB(Vm& vm, const Instr& in) {
   const Builtin b = static_cast<Builtin>(in.a);
+  if (isListWord(b)) return listWord(vm, b);
   switch (b) {  // VARIANT POINT: built-in reporters
     case Builtin::kRandom: return random(vm);
     case Builtin::kRepcount: vm.push(num(vm.round() * 1000)); return;
@@ -209,7 +213,8 @@ void VmOps::loopNext(Vm& vm, const Instr& in) {
 // CALL p (a = number of inputs, already on the stack).
 void VmOps::call(Vm& vm, const Instr& in) {
   if (vm.m_nf >= Vm::kMaxFrames) return vm.error(7011);
-  vm.m_frames[vm.m_nf++] = Vm::Frame{vm.m_pc, static_cast<uint16_t>(vm.m_sp - in.a), static_cast<int8_t>(in.n), vm.m_nl};
+  vm.m_frames[vm.m_nf++] =
+      Vm::Frame{vm.m_pc, static_cast<uint16_t>(vm.m_sp - in.a), static_cast<int8_t>(in.n), vm.m_nl, vm.m_ni};
   vm.m_pc = vm.m_p->procs[in.n].entry;
 }
 
@@ -220,6 +225,7 @@ void VmOps::tcall(Vm& vm, const Instr& in) {
   for (uint8_t i = 0; i < in.a; ++i) vm.m_stack[f.args_base + i] = vm.m_stack[from + i];
   vm.m_sp = static_cast<uint16_t>(f.args_base + in.a);
   vm.m_nl = f.loop_base;
+  vm.m_ni = f.iter_base;  // one rule for both stacks (N10 review M1)
   f.proc = static_cast<int8_t>(in.n);
   vm.m_pc = vm.m_p->procs[in.n].entry;
 }
@@ -243,6 +249,7 @@ void VmOps::resume(Vm& vm, const Instr&) { vm.push(vm.m_result); }
 
 void VmOps::effect(Vm& vm, const Instr& in) {
   Effect& e = vm.m_effect;
+  vm.m_effect_live = true;  // its inputs are roots until the host takes them
   e.kind = static_cast<EffectKind>(in.a);
   e.n = static_cast<uint8_t>(in.n & 0xFF);
   e.sub = static_cast<uint8_t>((in.n >> 8) & 0xFF);  // kAsk / kSkill: which question / skill

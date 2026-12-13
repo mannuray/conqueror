@@ -534,6 +534,36 @@ void test_learning_only_from_server() {
   TEST_ASSERT_FALSE(h.learning());
 }
 
+
+// ---- Plan N11 (bridge LLD R35.1): a deadline per question
+void test_hub_map_answer_after_600ms_taken() {
+  SkillHub h = hubWithServer();
+  const int32_t q = h.ask(AskQ::kMaybes, "w0", 1000);
+  TEST_ASSERT_TRUE(h.answerFor(kA, q, 1600));
+  TEST_ASSERT_EQUAL(-1, h.tick(1600));
+  TEST_ASSERT_TRUE(h.answerFor(kA, q, 2000));
+}
+void test_hub_map_answer_after_1000ms_dropped() {
+  SkillHub h = hubWithServer();
+  const int32_t q = h.ask(AskQ::kEdges, "", 1000);
+  TEST_ASSERT_TRUE(h.answerFor(kA, q, 1999));
+  TEST_ASSERT_FALSE(h.answerFor(kA, q, 2001));
+}
+void test_hub_see_answer_after_400ms_dropped() {
+  SkillHub h = hubWithServer();
+  const int32_t q = h.ask(AskQ::kSee, "w0", 1000);
+  TEST_ASSERT_FALSE(h.answerFor(kA, q, 1400));
+}
+void test_hub_lookstill_takes_and_returns_lease() {
+  SkillHub h = hubWithServer();
+  const int32_t id = h.newId();
+  TEST_ASSERT_TRUE(h.start(id, 1000));
+  TEST_ASSERT_EQUAL(id, h.leaseId());
+  TEST_ASSERT_TRUE(h.endFor(kA, id));
+  h.endLease();
+  TEST_ASSERT_EQUAL(-1, h.leaseId());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_one_server_only);
@@ -567,5 +597,9 @@ int main() {
   RUN_TEST(test_busy_hello_keeps_the_url);
   RUN_TEST(test_close_clears_url_and_learning);
   RUN_TEST(test_learning_only_from_server);
-  return UNITY_END();
+    RUN_TEST(test_hub_map_answer_after_600ms_taken);
+  RUN_TEST(test_hub_map_answer_after_1000ms_dropped);
+  RUN_TEST(test_hub_see_answer_after_400ms_dropped);
+  RUN_TEST(test_hub_lookstill_takes_and_returns_lease);
+return UNITY_END();
 }

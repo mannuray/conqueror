@@ -27,24 +27,57 @@ constexpr WordUse kUses[] = {
     {"WANDER", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kWander)},
     {"EXPLORE", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kExplore)},
     {"SETXY", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kSetxy)},
+    {"FACE", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kFace)},
+    {"ESCAPE", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kEscape)},
+    {"FOLLOW", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kFollow)},
+    {"GOTO", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kGoto)},
+    {"GOTO.NEAR", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kGotoNear)},
+    {"GOTO.FOR", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kGotoFor)},
+    {"APPROACH", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kApproach)},
+    {"SPIN", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kSpin)},
+    {"LOOKSTILL", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kLookStill)},
+    {"CHECK", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kCheck)},
     {"SEE?", WordRole::kAsk, static_cast<uint8_t>(AskQ::kSee)},
     {"HOWFAR", WordRole::kAsk, static_cast<uint8_t>(AskQ::kHowfar)},
+    {"POS", WordRole::kAsk, static_cast<uint8_t>(AskQ::kPos)},
+    {"WHERE", WordRole::kAsk, static_cast<uint8_t>(AskQ::kWhere)},
+    {"INAREA?", WordRole::kAsk, static_cast<uint8_t>(AskQ::kInarea)},
+    {"REMEMBER", WordRole::kAsk, static_cast<uint8_t>(AskQ::kRemember)},
+    {"MAYBES", WordRole::kAsk, static_cast<uint8_t>(AskQ::kMaybes)},
+    {"GLIMPSES", WordRole::kAsk, static_cast<uint8_t>(AskQ::kGlimpses)},
+    {"UNSEEN", WordRole::kAsk, static_cast<uint8_t>(AskQ::kUnseen)},
+    {"EDGES", WordRole::kAsk, static_cast<uint8_t>(AskQ::kEdges)},
+    {"FREE?", WordRole::kAsk, static_cast<uint8_t>(AskQ::kFree)},
+    {"WANDERSPOT", WordRole::kAsk, static_cast<uint8_t>(AskQ::kWanderspot)},
+    {"RULEOUT", WordRole::kAsk, static_cast<uint8_t>(AskQ::kRuleout)},
+    {"MISSED", WordRole::kAsk, static_cast<uint8_t>(AskQ::kMissed)},
+    fx("LOOKFOR", EffectKind::kLookFor),
     {"REPEAT", WordRole::kRepeat, 0}, {"FOREVER", WordRole::kForever, 0}, {"IF", WordRole::kIf, 0},
     {"IFELSE", WordRole::kIfElse, 0}, {"WHILE", WordRole::kWhile, 0}, {"WAIT UNTIL", WordRole::kWaitUntil, 0},
+    {"MAP", WordRole::kIter, static_cast<uint8_t>(IterKind::kMap)},
+    {"FILTER", WordRole::kIter, static_cast<uint8_t>(IterKind::kFilter)},
+    {"REDUCE", WordRole::kIter, static_cast<uint8_t>(IterKind::kReduce)},
+    {"FOREACH", WordRole::kIter, static_cast<uint8_t>(IterKind::kForeach)},
     {"STOP", WordRole::kStop, 0}, {"OUTPUT", WordRole::kOutput, 0}, {"LAUNCH", WordRole::kLaunch, 0},
     sensor("DISTANCE", Sensor::kDistance), sensor("OBSTACLE?", Sensor::kObstacle),
-    sensor("BLOCKED?", Sensor::kBlocked), sensor("HEADING", Sensor::kHeading), sensor("TILTED?", Sensor::kTilted),
+    sensor("BLOCKED?", Sensor::kBlocked), sensor("CAUGHT?", Sensor::kCaught), sensor("ENDED", Sensor::kEnded), sensor("HEADING", Sensor::kHeading), sensor("TILTED?", Sensor::kTilted),
     sensor("BATTERY", Sensor::kBattery), sensor("TIMER", Sensor::kTimer), builtin("RANDOM", Builtin::kRandom),
     builtin("REMAINDER", Builtin::kRemainder), builtin("ABS", Builtin::kAbs), builtin("ROUND", Builtin::kRound),
-    builtin("REPCOUNT", Builtin::kRepcount),
+    builtin("REPCOUNT", Builtin::kRepcount), builtin("FIRST", Builtin::kFirst), builtin("LAST", Builtin::kLast),
+    builtin("BUTFIRST", Builtin::kButFirst), builtin("BUTLAST", Builtin::kButLast), builtin("ITEM", Builtin::kItem),
+    builtin("COUNT", Builtin::kCount), builtin("EMPTY?", Builtin::kEmptyP), builtin("MEMBER?", Builtin::kMemberP),
+    builtin("LIST", Builtin::kList), builtin("FPUT", Builtin::kFput), builtin("LPUT", Builtin::kLput),
+    builtin("SENTENCE", Builtin::kSentence), builtin("WORD?", Builtin::kWordP), builtin("NUMBER?", Builtin::kNumberP),
+    builtin("LIST?", Builtin::kListP),
 };
 
 }  // namespace
 
-bool Compiler::compile(const Node* program, bool handles_obstacles, Program& out) {
+bool Compiler::compile(const Node* program, bool handles_obstacles, Program& out, bool game) {
   m_out = &out;
   out.clear();
   out.handles_obstacles = handles_obstacles;
+  out.game = game;
   m_failed = false;
   m_ns = 0;
   for (uint8_t i = 0; i < m_parser.procCount(); ++i) {
@@ -70,6 +103,7 @@ bool Compiler::stepNode(Work& w) {
     case NodeKind::kProcCall: return stepProcCall(w);
     case NodeKind::kUnary:
     case NodeKind::kBinary: return stepOperator(w);
+    case NodeKind::kTemplate: return !child(w);  // its one value (LLD §28.4)
     default: return leaf(w);
   }
 }

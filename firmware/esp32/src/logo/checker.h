@@ -19,12 +19,13 @@ struct Caps {
   bool ai = false;      // an AI program (vision words allowed)
   const ThingNames* things = nullptr;  // the AI helper's things; set = literal things are checked (7053)
   bool ai_learning = false;  // the AI helper is learning a word: AI words give 7056 (Tank Logo LLD §24.4)
-  uint8_t version = 1;  // v1: level-3 words other than OUTPUT are reserved (7030)
+  uint8_t version = 2;  // 2 = v1.1, lists built (Plan N10); 1: level-3 words other than OUTPUT reserved (7030)
 };
 
 struct CheckResult {
   bool ok = false;
   bool handles_obstacles = false;  // uses BLOCKED? (design-notes §82 h)
+  bool game = false;               // a game word anywhere: a game run (Tank Logo LLD §27.2, bridge LLD R34)
   uint64_t tail_callees = 0;       // bit i: procedure i is called in tail position
 };
 
@@ -52,7 +53,15 @@ class Checker {
   void visitCall(Node* n, int16_t def, const Caps& caps, CheckResult& r);
   void needsAndLevel(const gen::WordSpec& w, uint16_t tok, const Caps& caps);
   void checkRange(const Node* call, const gen::WordSpec& w, uint8_t i, const Node* c);
-  void checkThing(const gen::WordSpec& w, uint8_t i, const Node* c, const Caps& caps);
+  void checkThing(const gen::WordSpec& w, uint8_t i, const Node* c, const Caps& caps, CheckResult& r);
+  void checkPerson(const gen::WordSpec& w, uint8_t i, const Node* c);
+  void checkSpot(const gen::WordSpec& w, uint8_t i, const Node* c);
+  static bool spotOk(const Node* list);
+  bool thingLiteral(const gen::WordSpec& w, uint8_t i, const Node* c) const;
+  void checkTemplateWord(const gen::WordSpec& w, const Node* call);  // MAP "NAME (LLD §28.4; N10 review I3)
+  static bool isGameWord(const char* name);
+  bool quotedName(const Token& t, char* name, size_t cap) const;
+  static bool personAsked(const gen::WordSpec& w, bool person, CheckResult& r);
   void arcTooTight(const Node* call, const Node* radius);
   void visitInput(const Node* n, int16_t def);
   void listWarning(const Node* list);

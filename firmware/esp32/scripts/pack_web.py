@@ -24,6 +24,7 @@ Also runnable alone: python3 scripts/pack_web.py [project_dir]
 from __future__ import annotations
 
 import gzip
+import json
 import pathlib
 import re
 import struct
@@ -41,7 +42,7 @@ PAGE_BUDGET = 25 * 1024
 HELP_BUDGET = 16 * 1024
 LOGO_BUDGET = 32 * 1024  # Plan N4 (Tank Logo LLD §21.9): /logo, gzipped, words included; R25: 26 KB with icons; R28: 28 KB with the shared look; R29: 30 KB with the top bar; R30: 32 KB with the status strip (owner)
 SETTINGS_BUDGET = 36 * 1024  # Plan M: /settings, gzipped; Plan O (LLD R13.1): 36 KB for four tabs
-AI_BUDGET = 32 * 1024  # Plan Z2b-1 (bridge LLD R27.4, design-notes §200): /ai, gzipped, ai.js and icons in; R32: 30 KB with the ROOM tab; R33: 32 KB with the MARKS layer (owner 2026-11-07)
+AI_BUDGET = 34 * 1024  # Plan Z2b-1 (bridge LLD R27.4, design-notes §200): /ai, gzipped, ai.js and icons in; R32: 30 KB with the ROOM tab; R33: 32 KB with the MARKS layer (owner 2026-11-07); R34.7: 34 KB with the GAMES card (owner 2026-11-09)
 
 
 def png_icon(size: int = 192) -> bytes:
@@ -103,7 +104,9 @@ def assemble_logo(project: pathlib.Path) -> bytes:
         if marker not in text:
             raise SystemExit(f"pack_web: {marker} missing in web/logo.html")
     code = (web / "logo.js").read_text(encoding="utf-8").replace("</", "<\\/")  # never closes its <script>
-    words = (web / "generated" / "words.json").read_text(encoding="utf-8").strip()
+    # Plan N11: the words without the file's indents (the engine words' help kept /logo in its 32 KB)
+    words = json.dumps(json.loads((web / "generated" / "words.json").read_text(encoding="utf-8")),
+                       separators=(",", ":"), ensure_ascii=False)
     words = words.replace("</", "<\\/")  # never closes the <script> it sits in
     return text.replace("<!--CQ:LOGO_JS-->", code).replace("<!--CQ:WORDS-->", words).encode()
 

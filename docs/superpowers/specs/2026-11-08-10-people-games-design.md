@@ -70,7 +70,8 @@ and run again.
 - **S1. Child-play limits on for the whole game.** The Uno's envelope (speed cap, gentle acceleration, `ENVELOPE`
   command, Uno Lite LLD) is **set when a game word first moves the tank and cleared when the program ends or STOP**.
   Today nothing sends `ENVELOPE` (bridge LLD R2: "child-play mode arrives with the phase-4 gateway") - this spec wires
-  it. **Cap (owner, 2026-11-08): 25 cm/s (~75 % of the measured ~33.5 cm/s top) with a gentle 10 cm/s² ramp.**
+  it. **Cap (owner, 2026-11-08): 25 cm/s (~75 % of the measured ~33.5 cm/s top) with a gentle 10 cm/s² ramp.** **Raised (owner, 2026-11-22, design-notes §263): 30 cm/s with a 25 cm/s² ramp** - 25 was too slow to
+  play with.
   Spec 4 §5's "≤ 20 %" (~7 cm/s) cannot move this tank (its slowest smooth speed is ~18 cm/s, design-notes §69 /
   `Limits.v_min_cms`) - it is replaced for this tank. A crawler (~20-40 cm/s) is about as fast as the tank: escapes
   work by starting early, and a determined crawler sometimes catches it - a safe stop and a beep (S3), part of the
@@ -102,6 +103,11 @@ and run again.
   the envelope caps only the top speed, a measured track %) - **owner confirmed 2026-11-09**. S8 - game mode starts
   when the run starts, from a static checker flag (a person word anywhere in the program), not "from the first
   person word" (a `FORWARD` before it would run without the limits).
+- **Correction (owner, 2026-11-20, design-notes §254): ESCAPE runs.** For ESCAPE only, S7 and S11 are relaxed: it backs
+  off at once even over floor it does not know (a wall shows as no progress; the stall stays the backstop), then turns
+  - its back to the person if need be - runs about `cm`, and turns back to find them (2026-11-22, §257: it waits until the person is within 80 cm; shorter runs, seen floor first). The bridge lets ESCAPE's run (only) drive
+  forward out of view for up to 3 s when the person is behind (bridge LLD R34.15 / R34.16), and an out-of-view turn
+  pass an echo ahead when they are placed behind (§255). Every other word keeps S7 / S11.
 - **S8. Every move during a game, not only the game words (builder check, answered by the anti-goals).** From the
   first person word of a program until the program ends or STOP, the program is in **game mode**: every motion it
   makes - `FORWARD`, `GO`, `SETXY`, `LAUNCH` parts, the game words - passes the keep-out (S2) and the child-play
@@ -118,6 +124,21 @@ and run again.
 - **S12. The engine gone mid-game (my call).** The keep-out lives in the engine, so when the engine is lost (7052)
   during game mode the bridge **holds all motion** (like a catch) until a person presses STOP / starts again - ending
   the program alone is not enough.
+
+- **Revision 2026-11-13 (owner, design-notes §248): a tight game, the margin counted once.** The rules' numbers are
+  on the engine's pessimistic distance (the camera's reading less 2σ, ~20 cm near), so S2's "30 cm" was ~50 cm in
+  the room and the tank was cornered at ~50 cm. Now, on the pessimistic distance (typical real ≈ +20 cm; the number
+  itself is the worst case): **caught (S2 / S3) 10 cm**, a turn on the spot from **15 cm**, the release (S9) **30 cm**,
+  FOLLOW (S4) never inside **30 cm**, ESCAPE's sidestep (S11) from **50 cm**. Two levels while caught (S3 / S9):
+  - **The absolute level (≤ 10 cm, and any touch):** the tracks stop; only the camera may move.
+  - **The turn level (seen, fresh, beyond 15 cm):** FACE may turn the tank on the spot while caught so the person
+    stays in view; never forward or back while caught.
+  - **Not found:** a catch is also released when the person stays out of view through FACE's camera sweep (3 s) -
+    only when they were last *seen* outside the absolute level, the sonar ahead is clear, and the catch was not a
+    touch (pushing / stall). Then FACE's normal look round runs; a turn while out of view only when last seen at
+    30 cm or more and the sonar ahead is clear.
+  - Only a sighting (the camera, or the sonar agreeing with it) or a touch catches; "last seen close, now unseen"
+    no longer counts down to caught (it would catch again at once after a not-found release).
 
 ## 5. How it is built (phases)
 

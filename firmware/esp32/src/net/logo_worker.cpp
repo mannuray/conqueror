@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 
@@ -35,6 +36,7 @@ struct Job {
 
 Shared* g = nullptr;
 Run* g_run = nullptr;
+logo::ListPool* g_lists = nullptr;  // Plan N10: the running program's lists (gen::kListCells cells in PSRAM)
 logo::CheckBox* g_box = nullptr;
 SemaphoreHandle_t g_busy = nullptr;    // one job at a time
 SemaphoreHandle_t g_box_mx = nullptr;  // the CheckBox: worker (put) and link task (take, never waits)
@@ -75,6 +77,16 @@ void workerTask(void*) {
 bool logoWorkerBegin() {
   g_run = make<Run>(MALLOC_CAP_SPIRAM);
   if (g_run == nullptr) g_run = make<Run>(MALLOC_CAP_8BIT);
+  void* cells = heap_caps_malloc(sizeof(logo::Cell) * logo::gen::kListCells, MALLOC_CAP_SPIRAM);
+  void* pool = cells != nullptr ? heap_caps_malloc(sizeof(logo::ListPool), MALLOC_CAP_SPIRAM) : nullptr;
+  if (pool != nullptr) {
+    g_lists = new (pool) logo::ListPool(static_cast<logo::Cell*>(cells), logo::gen::kListCells);
+    g_lists->setClock([] { return static_cast<uint32_t>(esp_timer_get_time()); });
+    logf("logo: list pool %u cells (%u KB PSRAM)", static_cast<unsigned>(logo::gen::kListCells),
+         static_cast<unsigned>(sizeof(logo::Cell) * logo::gen::kListCells / 1024));
+  } else {
+    logf("logo: no PSRAM for the list pool - list words end 7035");
+  }
   g = make<Shared>(MALLOC_CAP_SPIRAM);
   if (g == nullptr) {
     logf("logo: no PSRAM for checks (%u bytes) - /logo answers busy", static_cast<unsigned>(sizeof(Shared)));
@@ -142,6 +154,7 @@ bool logoRunReady() { return g_run != nullptr; }
 logo::Program& logoRunningProgram() { return g_run->running; }
 logo::Vm& logoVm() { return g_run->vm; }
 logo::Vm& logoLaunchedVm() { return g_run->launched; }
+logo::ListPool* logoListPool() { return g_lists; }
 
 }  // namespace net
 }  // namespace cq

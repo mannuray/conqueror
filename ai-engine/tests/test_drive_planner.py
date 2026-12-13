@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -259,3 +260,33 @@ def test_a_thing_at_the_front_corner_is_turned_away_from_a_little_first() -> Non
     moves = [m for m in P.fan(at, aim, STOP, None, cost) if m != STOP]
     assert not any(P.foot.allowed(cost, at, roll_out(at, STOP, m, LIM)) for m in moves)
     assert P.choose(at, STOP, aim, cost=cost) == Command(0.0, -LIM.spin_dps)
+
+
+def test_a_follow_planner_curves_up_to_90_deg_and_spins_beyond() -> None:  # design-notes §250 (owner "a")
+    """FOLLOW curves for anything up to 90 deg off, even an aim point inside the tightest circle (FOLLOW holds
+    itself when its spot is inside); behind it, a turn on the spot still."""
+    f = Planner(LIM, spin_from_deg=90.0)
+    aside = (0.085 + 0.60, -0.50)  # 40 deg off: the ball chase's spin
+    c = f.choose((0.0, 0.0, 0.0), Command(25.0, 0.0), aside)
+    assert c.v_cms > 0 and c.w_dps < 0
+    assert f.choose((0.0, 0.0, 0.0), Command(25.0, 0.0), (0.4, 0.3)).v_cms > 0  # an aim inside the circle
+    assert f.choose((0.0, 0.0, 0.0), STOP, (-1.0, -0.2)) == Command(0.0, -LIM.spin_dps)  # behind: spin
+
+
+def test_speed_cap_ignores_unknown_floor_when_asked() -> None:  # design-notes §263: ESCAPE's run
+    lim = replace(LIM, v_cap_cms=30.0, v_cruise_cms=30.0)
+    at, cmd = (0.0, 0.0, 0.0), Command(30.0, 0.0)
+    unseen = map_with([], unseen=True)
+    assert Planner(lim, unknown_slows=False).speed_cap(unseen, at, cmd) == pytest.approx(30.0)
+    assert Planner(lim).speed_cap(unseen, at, cmd) < 29.0
+    near = map_with([(0.45, 0.0)], unseen=True)  # a known thing ahead still slows it
+    assert Planner(lim, unknown_slows=False).speed_cap(near, at, cmd) < 29.0
+
+
+def test_a_near_thing_on_seen_floor_slows_the_run_as_much_as_any_move() -> None:  # G4 final review m1
+    lim = replace(LIM, v_cap_cms=30.0, v_cruise_cms=30.0)
+    at, cmd = (0.0, 0.0, 0.0), Command(30.0, 0.0)
+    near = map_with([(0.45, 0.0)])  # seen floor: only the near cost counts
+    assert Planner(lim, unknown_slows=False).speed_cap(near, at, cmd) == pytest.approx(
+        Planner(lim).speed_cap(near, at, cmd)
+    )

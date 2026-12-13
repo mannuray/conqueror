@@ -16,8 +16,9 @@ namespace logo {
 // What a built-in word compiles to.
 enum class WordRole : uint8_t {
   kNone, kEffect, kRepeat, kForever, kIf, kIfElse, kWhile, kWaitUntil, kStop, kOutput, kLaunch, kSensor, kBuiltin,
-  kAsk,    // SEE? / HOWFAR: a question the laptop answers (arg = AskQ)
-  kSkill   // FIND / WANDER / EXPLORE / SETXY (arg = SkillKind)
+  kAsk,    // SEE? / HOWFAR / POS … / RULEOUT / MISSED: a question the laptop answers (arg = AskQ)
+  kSkill,  // FIND / WANDER / EXPLORE / SETXY, the moves GOTO … CHECK, the game words FACE / ESCAPE / FOLLOW (arg = SkillKind)
+  kIter    // MAP / FILTER / REDUCE / FOREACH (arg = IterKind, LLD §28.4)
 };
 
 class Compiler {
@@ -27,7 +28,7 @@ class Compiler {
   Compiler(const Parser& p, const char* src, const TokenList& toks, Diagnostics& d)
       : m_parser(p), m_src(src), m_toks(toks), m_d(d) {}
   // False when the program does not fit (7010) - the reason is in Diagnostics.
-  bool compile(const Node* program, bool handles_obstacles, Program& out);
+  bool compile(const Node* program, bool handles_obstacles, Program& out, bool game = false);
 
  private:
   struct Work {
@@ -64,10 +65,12 @@ class Compiler {
   // compiler_stmt.cpp
   bool stepCall(Work& w);
   bool stepEffect(Work& w, uint8_t kind, uint8_t sub = 0);
-  bool stepAsk(Work& w, uint8_t sub);
+  bool stepAsk(Work& w, uint8_t kind, uint8_t sub);
   bool stepRepeat(Work& w);
   bool stepForever(Work& w);
   bool stepLaunch(Work& w);
+  bool stepIter(Work& w, uint8_t kind);           // compiler_iter.cpp
+  bool callNamed(const Node* name, uint8_t kind);  // MAP "DOUBLE: ITEM(s), CALL
   bool stepIf(Work& w);
   bool stepIfElse(Work& w);
   bool stepWhile(Work& w);

@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "logo/diag.h"
+#include "logo/list_pool.h"
 #include "logo/program.h"
 
 namespace cq {
@@ -21,6 +22,8 @@ struct Sensors {
   bool tilted = false;
   int32_t battery_milli = 100000;   // %
   int32_t timer_milli = 0;          // seconds since the start
+  bool caught = false;              // game mode: the person has caught the tank (CAUGHT?, bridge LLD R34)
+  gen::EndWord ended = gen::EndWord::kNone;  // how the last new move ended (ENDED, Tank Logo LLD §29.3)
 };
 
 enum class VmStatus : uint8_t { kYield, kLine, kEffect, kHalt, kStop, kError };
@@ -52,6 +55,15 @@ class Vm {
   void inheritInputs(const Vm& from);
   void setStepping(bool on) { m_stepping = on; }
   VmStatus run(uint16_t budget, const Sensors& s);
+  // The list pool and who knows every running part's roots (Tank Logo LLD §28.3): an allocation that finds no cell
+  // asks roots to mark, collects once and tries again; none left: 7035. Without a pool a list word ends 7035.
+  void setPool(ListPool* pool, RootVisitor* roots) {
+    m_pool = pool;
+    m_roots = roots;
+  }
+  // Marks every value this part still holds: its stack (inputs and temporaries), the effect's inputs, the last
+  // answer and a list word's half-built result.
+  void markRoots(ListPool& pool) const;
   const Effect& effect() const { return m_effect; }
   const RunError& error() const { return m_error; }
   uint16_t line() const { return m_line; }
@@ -74,11 +86,21 @@ class Vm {
     uint16_t args_base;
     int8_t proc;  // -1: the program itself
     uint8_t loop_base;
+    uint8_t iter_base = 0;
   };
   struct Loop {
     int32_t count;  // -1: FOREVER
     int32_t round;
   };
+  // A running MAP / FILTER / REDUCE / FOREACH (LLD §28.4): its list and where it is, the item, the result so far.
+  struct Iter {
+    IterKind kind;
+    ListCursor cur;  // the list and where it is
+    Value item;
+    Value acc;      // MAP / FILTER: the kept items in order; REDUCE: the value so far (?1)
+    uint32_t tail;  // MAP / FILTER: acc's last cell (kNoCell while empty) - built forward (review M4)
+  };
+  static constexpr uint8_t kMaxIters = 32;
 
   bool push(Value v);
   Value pop();  // 7014 on an empty stack (never reads past it)
@@ -105,9 +127,16 @@ class Vm {
   uint8_t m_nf = 0;
   Loop m_loops[kMaxLoops];
   uint8_t m_nl = 0;
+  Iter m_iters[kMaxIters];
+  uint8_t m_ni = 0;
   Effect m_effect;
   Value m_result;
   RunError m_error;
+  ListPool* m_pool = nullptr;
+  RootVisitor* m_roots = nullptr;
+  Value m_hold = kEmptyList;  // a list word's result while it is being built (a root)
+  Value m_part = kEmptyList;  // ... and a copy it is making (a root)
+  bool m_effect_live = false;  // m_effect's inputs are roots only until the host has taken them (review M3)
 };
 
 }  // namespace logo

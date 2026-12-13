@@ -5,9 +5,10 @@
 namespace cq {
 namespace core {
 
-SkillHub::Decision SkillHub::onHello(int fd, const char* peer_ip, uint16_t page_port, uint8_t page_proto) {
+SkillHub::Decision SkillHub::onHello(int fd, const char* peer_ip, uint16_t page_port, uint8_t page_proto, bool people) {
   if (m_server >= 0 && m_server != fd) return Decision::kBusy;
   m_server = fd;
+  m_people = people;
   m_page_url[0] = '\0';
   m_page_proto = 0;
   if (peer_ip != nullptr && peer_ip[0] != '\0' && page_port >= 1024) {
@@ -15,6 +16,21 @@ SkillHub::Decision SkillHub::onHello(int fd, const char* peer_ip, uint16_t page_
     m_page_proto = page_proto;
   }
   return Decision::kOk;
+}
+
+bool SkillHub::onPerson(int fd, const PersonEst& e, uint16_t age_ms, uint32_t now) {
+  if (fd < 0 || fd != m_server) return false;
+  m_person = e;
+  m_person.at_ms = now - age_ms;
+  m_has_person = true;
+  return true;
+}
+
+bool SkillHub::takePerson(PersonEst& out) {
+  if (!m_has_person) return false;
+  out = m_person;
+  m_has_person = false;
+  return true;
 }
 
 void SkillHub::onLearning(int fd, bool on) {
@@ -86,6 +102,8 @@ int32_t SkillHub::onClose(int fd) {
   m_page_url[0] = '\0';
   m_page_proto = 0;
   m_learning = false;
+  m_people = false;
+  m_has_person = false;
   return lease;
 }
 
@@ -95,15 +113,16 @@ int32_t SkillHub::newId() {
   return id;
 }
 
-int32_t SkillHub::ask(logo::AskQ, const char*, uint32_t now) {
+int32_t SkillHub::ask(logo::AskQ q, const char*, uint32_t now) {
   if (m_server < 0) return -1;
   m_ask_id = newId();
   m_ask_ms = now;
+  m_ask_wait_ms = logo::isMapAsk(q) ? kMapAskMs : kAskMs;
   return m_ask_id;
 }
 
 bool SkillHub::answerFor(int fd, int32_t id, uint32_t now) const {
-  return m_ask_id >= 0 && id == m_ask_id && fd == m_server && now - m_ask_ms <= kAskMs;
+  return m_ask_id >= 0 && id == m_ask_id && fd == m_server && now - m_ask_ms <= m_ask_wait_ms;
 }
 
 bool SkillHub::start(int32_t id, uint32_t now, int32_t* replaced) {
@@ -123,7 +142,7 @@ bool SkillHub::leaseOk(int fd, int32_t id, uint32_t now) {
 }
 
 int32_t SkillHub::tick(uint32_t now) {
-  if (m_ask_id >= 0 && now - m_ask_ms > kAskMs) m_ask_id = -1;
+  if (m_ask_id >= 0 && now - m_ask_ms > m_ask_wait_ms) m_ask_id = -1;
   if (m_lease_id < 0 || now - m_last_drive_ms <= kDeadmanMs) return -1;
   const int32_t lease = m_lease_id;
   m_lease_id = -1;

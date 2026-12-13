@@ -18,6 +18,7 @@ bool Compiler::leaf(const Work& w) {
     case NodeKind::kQuoted: c = wordConst(t, 1); break;  // without its "
     case NodeKind::kPreset: c = wordConst(t, 0); break;
     case NodeKind::kList: c = listConst(n); break;
+    case NodeKind::kPlaceholder: emit(OpCode::kItem, n->ph); return true;  // ? ?1 ?2 (LLD §28.4)
     default: full(n, "a word of a later version"); return true;  // the checker refuses these first (7030)
   }
   if (c < 0) full(n, "too many words and lists");

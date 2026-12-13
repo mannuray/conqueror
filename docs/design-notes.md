@@ -4592,3 +4592,7 @@ Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GO
    **3 cm ahead** (the coast) and **within 5 cm beside**, or when the tank has **passed** it while within 15 cm
    of it (it never turns back for a few cm). The last 0.5 m is at the slow speed as today. AI engine LLD §29.10, Tank Logo
    LLD §29.2. The floor check measures where it ends.
+3. **Floor re-check (2026-12-13, helper with the fix, recording `n11-floor-2`):** `SPIN 90` from a fresh start now
+   turns and ends `done` (it was `no_room`); it overshoots: the strip's heading 327° → 228° (~99°), Logo's
+   `HEADING` 106.46 - to look at (the 5° done band plus the coast at 65 °/s). `GOTO [0 30]` ends `done` at
+   **`0 30`** (it was `0 18`).

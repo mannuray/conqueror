@@ -4519,6 +4519,21 @@ Spec 11 §4 amended; design: Tank Logo LLD §29, AI engine LLD §29, bridge LLD 
 4. **Still to do, one by one with the owner:** the saved programs' names against the new reserved words, OTA flash,
    `ask_time.py` (quiet and busy laptop), the stand check, the owner's floor checks; then the merge question.
 
+5. **Tank checks (2026-12-13, the tank on the floor, run from `/logo`; the helper from this branch, recording):**
+   - **Saved programs:** `escape_game`, `follow_game`, `test_save` use none of the new words. **OTA flash** OK.
+   - **`ask_time.py asks`** (50 each): quiet laptop (load ~2) worst p90 **284 ms**, max 464 ms; busy (8 `yes`
+     burners on 8 cores, load to 16) worst p90 **336 ms**, max 441 ms - well under `kMapAskMs` 1000.
+   - **Still words:** `SAY POS` `0 0`, `UNSEEN` `25 35`, `EDGES` `[-5 5] [25 35]`, `LOOKSTILL 45 1` FALSE (no
+     ball out), `ENDED` empty before a move. Pass.
+   - **`GOTO [0 100]` + STOP** after ~1.5 s: 7040 "Stopped by you." Pass.
+   - **`AREA 2  LAUNCH [REPEAT 20 [SAY EDGES]]  GOTO.FOR [0 100] 10`:** EDGES answered ~4 / s while driving; drive
+     ticks median 88 ms, longest **174 ms** (< 300 ms). Pass. Ended `done` at `1 88`.
+   - **Found, for the owner:** (a) **`SPIN 90` at a program's start ends `no_room` at once** - `can_spin` wants the
+     whole sweep over seen floor, and beside / behind is never seen at a start, so a fresh `SPIN` can never turn.
+     (b) **`GOTO` stops ~12 cm short** (`GOTO [0 30]` ended at `0 18`, `GOTO.FOR [0 100]` at `1 88`): it ends on
+     SETXY's `POINT_DONE_M` 0.15 (centre within 15 cm), plus ~3 cm coast. (c) One RUN of `SPIN 90` showed two runs
+     on the bridge (22, 23, 11 s apart) - to check whether a second device pressed RUN.
+
 ## 277. Spec 11 Part 3 design starts: four decisions (owner 2026-12-08)
 Reading the words for the library (Part 3) showed two N11 words breaking their own LLD and four memory gaps.
 1. **Near is measured from the lens, for every word (owner: "Both from the lens").** `GOTO.NEAR` stopped when the

@@ -4604,3 +4604,7 @@ Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GO
    `turned + rate × SPIN_COAST_S >= |deg|`, with `rate` the turn rate measured over the last ~0.2 s and
    `SPIN_COAST_S` **0.2 s** (fixed, from these two runs; ~16° at 80 °/s). A short spin that never gets up to speed
    coasts less and stops later, so no angle is cut too soon. The floor check measures where it lands.
+6. **Floor check of the coast stop (recording `n11-floor-4`, after a WAIT 1 to let it settle):** `SPIN 90` →
+   `HEADING` **94.91** (strip 123° → 28°), `SPIN -90` → **-94.04**, then `SPIN 45` → **-41.47** (52.6° turned).
+   90° turns now land 4-5° over (were 13-16°); a 45° turn 7.6° over (its rate is measured later in a short turn).
+   Engine suite 1231 passed.

@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from conqueror_ai.domain.drive.chase import LOST_AFTER_S
-from conqueror_ai.domain.drive.curves import STOP, XYTh
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import DRIVE_TILT_DEG, Limits
 from conqueror_ai.domain.drive.moves import (
@@ -20,6 +20,7 @@ from conqueror_ai.domain.drive.moves import (
     GOTO_DONE_M,
     LOOK_SLACK_S,
     PERSON_STOP_M,
+    SPIN_COAST_S,
     ApproachMove,
     CheckMove,
     GotoMove,
@@ -239,8 +240,14 @@ def test_goto_marks_looked_floor_and_keeps_maybes_inside_the_area() -> None:
 
 
 # ---- SPIN
+def coast(tank: SimTank) -> None:
+    """The sim has no coast: the real tank turns on ~SPIN_COAST_S at the spin rate after the stop (§283.5)."""
+    tank.step(Command(0.0, -LIM.spin_dps), SPIN_COAST_S)
+
+
 def test_spin_turns_right_by_deg_then_done() -> None:
     outs, tank = drive(SpinMove(Planner(LIM), 90.0), open_snap(), 10.0)
+    coast(tank)
     o = end(outs)
     assert (o.result, o.ended, o.cam) == (Result.DONE, "done", (0.0, DRIVE_TILT_DEG))
     assert all(x.cmd.w_dps <= 0 for x in outs)  # right: w - (w + = left)
@@ -258,8 +265,37 @@ def test_spin_no_room_by_wall() -> None:
 def test_spin_turns_over_unseen_floor() -> None:
     """At a program's start nothing beside or behind is seen: SPIN still turns (design-notes §283)."""
     outs, tank = drive(SpinMove(Planner(LIM), 90.0), open_snap(seen=False), 10.0)
+    coast(tank)
     assert end(outs).ended == "done"
     assert -100.0 <= math.degrees(tank.at[2]) <= -85.0
+
+
+def spin_at_rate(deg: float, rate_dps: float, still_s: float = 0.0) -> list[tuple[float, SkillOut]]:
+    """SPIN deg (right), the heading turning at rate_dps after still_s; (turned, out) per tick to the end."""
+    m, snap = SpinMove(Planner(LIM), deg), open_snap()
+    outs: list[tuple[float, SkillOut]] = []
+    for i in range(60):
+        t = i * TICK
+        turned = max(0.0, t - still_s) * rate_dps
+        o = m.tick(t, make_input(at=(0.0, 0.0, -math.radians(turned)), snap=snap, map_ok=True))
+        outs.append((turned, o))
+        if o.result is not None:
+            break
+    return outs
+
+
+def test_spin_stops_early_by_its_coast() -> None:
+    """Turning at 80 deg/s it stops ~16 deg early (design-notes §283.5), not at 85 deg."""
+    turned, o = spin_at_rate(90.0, 80.0)[-1]
+    assert (o.ended, o.cmd) == ("done", STOP)
+    assert 70.0 <= turned <= 80.0
+
+
+def test_spin_not_cut_before_it_moves() -> None:
+    """Still for its first 0.3 s: it keeps turning, never ends at once."""
+    outs = spin_at_rate(30.0, 80.0, still_s=0.3)
+    assert all(o.result is None and o.cmd.w_dps < 0 for _, o in outs[1:4])
+    assert outs[-1][1].ended == "done"
 
 
 def test_spin_zero_is_done() -> None:

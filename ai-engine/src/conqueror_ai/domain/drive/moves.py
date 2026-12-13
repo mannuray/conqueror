@@ -44,6 +44,10 @@ CAM_PAN_MAX_DEG = 90.0  # the camera's reach either side (a spot further round: 
 GOTO_DONE_M = 0.05  # GOTO / GOTO.FOR: the centre within this of the spot (owner, design-notes §283) ...
 GOTO_COAST_M = 0.03  # ... ending this far before it: the tank coasts on after the stop (§276.5)
 SPIN_DONE_DEG = 5.0  # a spin this near its angle is done (play tolerance; the tank coasts on a little)
+SPIN_COAST_S = (
+    0.2  # SPIN stops this many seconds of its turn rate early: it coasts on (floor, design-notes §283.5)
+)
+SPIN_RATE_WINDOW_S = 0.2  # ... the rate measured over at least this long
 SPIN_SLACK_S = 3.0  # a spin not done by its time at spin_dps plus this ends blocked (a held track)
 LOOK_SLACK_S = 3.0  # LOOKSTILL / CHECK: pictures that never settle end it after its time plus this
 CHECK_LOOK_S = 2.0  # CHECK: still pictures this long at most (Tank Logo LLD §29.2, Z9's close look)
@@ -261,6 +265,7 @@ class SpinMove(_Move):
         self.meter = TurnMeter()
         self._t0: float | None = None
         self._last_s: float | None = None
+        self._turns: list[tuple[float, float]] = []  # (now_s, turned): the rate for the coast
 
     @property
     def state(self) -> str:
@@ -289,12 +294,22 @@ class SpinMove(_Move):
                 at, self._costs_for(inp, snap).base(), self.deg < 0, want, seen=False
             ):
                 return self._end("no_room", self.ahead)
-        if turned >= want - SPIN_DONE_DEG:
+        if turned >= want - SPIN_DONE_DEG or turned + self._rate(now_s, turned) * SPIN_COAST_S >= want:
             return self._end("done", self.ahead)
         if now_s - self._t0 >= want / self.lim.spin_dps + SPIN_SLACK_S - 1e-9:
             return self._end("blocked", self.ahead)
         self.cmd = ramp(self.cmd, Command(0.0, -math.copysign(self.lim.spin_dps, self.deg)), dt, self.lim)
         return SkillOut(self.cmd)
+
+    def _rate(self, now_s: float, turned: float) -> float:
+        """The turn rate (deg/s) over the last >= SPIN_RATE_WINDOW_S; 0 until there is that much history."""
+        self._turns.append((now_s, turned))
+        while len(self._turns) > 2 and now_s - self._turns[1][0] >= SPIN_RATE_WINDOW_S - 1e-9:
+            self._turns.pop(0)
+        t0, a0 = self._turns[0]
+        if now_s - t0 < SPIN_RATE_WINDOW_S - 1e-9:
+            return 0.0
+        return max(0.0, (turned - a0) / (now_s - t0))
 
 
 class LookStillMove(_Move):

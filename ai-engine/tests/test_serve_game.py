@@ -15,10 +15,11 @@ import numpy as np
 import pytest
 
 from conqueror_ai.adapters.skill_link import SkillLink
-from conqueror_ai.app import serve
+from conqueror_ai.app import serve, words
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.seeing_pass import SeeingPass, write_pass
-from conqueror_ai.app.serve import ServeApp, SkillCall, skill_call
+from conqueror_ai.app.serve import ServeApp
+from conqueror_ai.app.words import SkillCall, skill_call
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.game_skills import EscapeSkill, FaceSkill, FollowSkill
 from conqueror_ai.domain.drive.skill import Result
@@ -195,10 +196,10 @@ def test_the_game_words_build_the_game_skills() -> None:
     esc = skill_call(serve.Start(1, "escape", "baby", None, None, cm=40.0), BOOK, NAMES)
     fol = skill_call(serve.Start(1, "follow", "person", 5.0, None, stop_cm=20.0), BOOK, NAMES)
     assert isinstance(face, SkillCall) and isinstance(esc, SkillCall) and isinstance(fol, SkillCall)
-    assert isinstance(serve.make_word_skill(face, w, 0), FaceSkill)
-    e = serve.make_word_skill(esc, w, 0)
+    assert isinstance(words.make_word_skill(face, w, 0), FaceSkill)
+    e = words.make_word_skill(esc, w, 0)
     assert isinstance(e, EscapeSkill) and e.run_m == pytest.approx(0.40)  # cm: how far it runs (§28.24)
-    f = serve.make_word_skill(fol, w, 0)
+    f = words.make_word_skill(fol, w, 0)
     assert isinstance(f, FollowSkill) and f.seconds == 5.0 and f.stop_m == pytest.approx(0.30)  # never < 30
 
 

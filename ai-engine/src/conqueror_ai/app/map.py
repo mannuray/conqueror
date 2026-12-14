@@ -210,9 +210,9 @@ def live(a: argparse.Namespace, cal: Calibration, cfg: MapConfig, depth: DepthFn
         rec = SessionRecorder(a.record, {"host": a.host, "what": "cq-map --live", "date": when})
     view = None if a.no_view else RerunView(spawn=True)
     if a.home is not None:
-        from conqueror_ai.app.drive import HOMES
+        from conqueror_ai.app.home import home_store
 
-        run = home_run_map(HomeStore(HOMES), a.home, cal, cfg, depth)
+        run = home_run_map(home_store(), a.home, cal, cfg, depth)
     else:
         run = MapRun(cal, cfg, depth)
     print("watching the map - drive with the phone; Ctrl-C ends it (cq-map never drives)")

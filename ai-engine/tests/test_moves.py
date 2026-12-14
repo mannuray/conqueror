@@ -498,7 +498,7 @@ def test_check_found_on_two_close_pictures_remembered() -> None:
 
 
 def test_remember_found_puts_it_in_memory() -> None:
-    from conqueror_ai.app.serve import remember_found
+    from conqueror_ai.app.words import remember_found
     from conqueror_ai.domain.memory import ThingMemory
 
     mem = ThingMemory([])

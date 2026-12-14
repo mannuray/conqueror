@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from conqueror_ai.app.objects import DepthFn, camera_of, decode
+from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.depth import Seen
 from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.person_guard import clear
+from conqueror_ai.domain.see import DepthFn, camera_of
 from conqueror_ai.domain.types import Detection, TelemSample
 
 if TYPE_CHECKING:

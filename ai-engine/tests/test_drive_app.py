@@ -296,12 +296,12 @@ def test_cq_map_with_a_damaged_home_says_so(tmp_path: Path, monkeypatch: pytest.
     """Plan Z8 final review I2: cq-map --live --home with a damaged home showed a traceback."""
     import sys
 
-    from conqueror_ai.app import drive as app_drive
     from conqueror_ai.app import map as app_map
+    from conqueror_ai.app import paths
 
     (tmp_path / "h").mkdir()
     (tmp_path / "h" / "home.npz").write_bytes(b"not a home")
-    monkeypatch.setattr(app_drive, "HOMES", tmp_path)
+    monkeypatch.setattr(paths, "HOMES", tmp_path)  # the homes folder lives in app.paths (review S-E5)
     monkeypatch.setattr(sys, "argv", ["cq-map", "--live", "--home", "h", "--no-depth", "--no-view"])
     with pytest.raises(SystemExit, match="damaged"):
         app_map.main()

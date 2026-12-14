@@ -4477,3 +4477,8 @@ sequenceDiagram
   J->>G: wire name, run, keys, look_for
   J-->>R: {"t":"skill_start","id":7,"run":3,"skill":"goto_near","to":[x,y],"cm":45}
 ```
+
+- **Size rules (review S-W1, design-notes §290.1):** `scripts/size_check.py` also covers `firmware/esp32/web/*.html|js|css`
+  (not `generated/` or `test/`): 400 lines a file like C++, with per-file budgets from 2026-12-15's sizes for the four
+  long pages (logo.html 780, ai.html 920, basic_drive.html 980, settings.html 1050). `pack_web.py` gives
+  `/manifest.webmanifest` a 384 B gzip budget. No limit is raised without an owner decision.

@@ -89,11 +89,6 @@ Safety features (obstacle brake, deadman, link-loss stop, child-play envelope, g
 3. **Structure, as their own plans (design first):** S-E1 `RouteFollower` + S-E2 `SkillClock`; S-E3..S-E6 the serve split and word table; S-B1..S-B4 the bridge's game / skill-server controllers and the generated word table; U7/U8.
 4. The rest as they come up.
 
-## 7. Status (2026-12-14, branch `fix-review-bugs`, design-notes §286-§289)
-- **Done:** B1-B5; E-E1..E-E5, E-E6, E-E7, E-E8, E-E9; S-E2, S-E3, S-E4, S-E5, S-E7, S-E8, S-E9; E-B1..E-B6; S-B1,
-  S-B2, S-B3, S-B5; S-W1 (two of three points); U1-U10.
-- **Partly:** S-E1 (`RouteFollower` used by SETXY, GOTO, FOLLOW, ESCAPE; WANDER / EXPLORE / FIND still their own drive).
-- **Not done, with reasons:** S-E6 (Perception's own loop - timing against the deadman, needs the tank); S-B4 (needs a
-  schema in `words.yaml`; a golden wire test guards it); S-W1's "HTML pages in the size check"; the generators' shared
-  write/check loop (U10, separate packages).
-- **Tank test pending** for all of it.
+## 7. Status (2026-12-15, branch `fix-review-bugs`, design-notes §286-§290)
+- **Done:** every item - B1-B5; E-E1..E-E9; S-E1..S-E9; E-B1..E-B6; S-B1..S-B5; S-W1; U1-U10.
+- **Tank test pending** for all of it (one test, design-notes §288).

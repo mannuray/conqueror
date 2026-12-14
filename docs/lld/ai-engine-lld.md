@@ -4694,3 +4694,87 @@ sequenceDiagram
 - A picture's JPEG is made by a maker the feed server calls only when a page's slot takes it, once for all pages.
 - The person stream waits on an event (game on, a new picture) with a timeout to `PERSON_EVERY_S`.
 - Not done: Perception owning its loop (S-E6, design-notes §289.2).
+
+### 30.5 RouteFollower's waypoint mode (review S-E1, design-notes §290.1)
+RouteFollower drives SETXY, GOTO, FOLLOW's route and ESCAPE's run with its own `tick()`. In waypoint mode
+(`RouteFollower.waypoints`) it has no point and no tick: RoamSkill (wander, explore, find) runs the tick and its stop
+rules, picks each destination and route, and drives through the same parts - `see` (clock, stale rule), `stand`, `pick`
+(the slow planner while the angle is untrusted or there is no depth), `drive_along` (one step along the caller's route),
+`stuck` (calls `on_stuck`; wander drops its destination), `recover`. No finish, no patience, no no-route timer. A new
+waypoint keeps the pan, the clock and the stand; `retarget()` (FOLLOW) starts the way again. RoamSkill's cmd, state,
+route and dest are its follower's. SETXY is a RoamSkill holding a RouteFollower built by the caller (`follower=`).
+
+```mermaid
+classDiagram
+  class RouteFollower {
+    +point: XY | None
+    +phase: str
+    +cmd: Command
+    +pan: float | None
+    +route / dest
+    +on_stuck
+    +waypoints(planner, cost, stand_s, slow_untrusted, on_stuck)$ RouteFollower
+    +tick(now_s, inp) SkillOut
+    +retarget(point, cmd)
+    +see(now_s, ok)
+    +stand(now_s)
+    +pick(snap) Planner
+    +drive_along(now_s, at, cost, planner, sonar_m, dest, route) SkillOut
+    +stuck(now_s, at) SkillOut
+    +recover(now_s, at, cost) SkillOut
+  }
+  class RoamSkill {
+    +mode
+    +follower: RouteFollower
+    +state / cmd / route / dest «follower's»
+    +tick(now_s, inp) SkillOut
+    -_plan() (dest, route)
+  }
+  RoamSkill *-- RouteFollower : waypoints (wander / explore / find)
+  RoamSkill o-- RouteFollower : SETXY, built by the caller
+  GotoMove *-- RouteFollower
+  FollowSkill *-- RouteFollower : retarget()
+  EscapeSkill *-- RouteFollower
+  RouteFollower *-- Recovery
+  RouteFollower *-- ProgressWatch
+  RouteFollower *-- SkillClock
+```
+
+### 30.6 Perception owns its loop (review S-E6, design-notes §290.1)
+Perception runs its own picture loop beside the link, the stream and telemetry. Each picture is decoded, detected and
+depth-run in worker threads (newest wins), goes into the World on the event loop under the guard, then seeing runs off
+the loop and is applied under the guard. A reader (a word's runner, cq-map, cq-objects) waits with `next_picture`; with
+no reader the pictures still go into the World (serve between words). In cq-drive and serve the guard is the skill's
+tick lock, so the World never changes while a skill ticks. The guard is taken by polling on the event loop (2 ms),
+never in a thread. **Rule: the tick lock is only held by a worker thread that lets go by itself (a tick, a question's
+answer), or by event-loop code that doesn't await (on_picture, apply, a question's copy of the book, the home's prune).**
+
+```mermaid
+sequenceDiagram
+  participant Cam as MjpegSource
+  participant P as Perception loop
+  participant T as worker threads
+  participant L as tick lock
+  participant W as World
+  participant R as SkillRunner
+  participant S as Skill.tick (thread)
+  participant D as LeaseDriver
+  loop every picture
+    Cam->>P: next_frame (newest wins)
+    P->>T: decode, detect / depth
+    T-->>P: rgb, dets, inv
+    P->>L: acquire(blocking=False), polled every 2 ms
+    P->>W: on_picture(...)
+    P->>L: release
+    P->>T: world.see(...)
+    T-->>P: seen
+    P->>L: acquire (polled)
+    P->>W: apply(seen)
+    P->>L: release
+    P-->>R: picture done (next_picture wakes)
+  end
+  R->>W: input() (a copy)
+  R->>S: to_thread(tick) holding the tick lock
+  S-->>R: SkillOut
+  R->>D: drive(cmd), cam (a frame at least every 100 ms; deadman 300 ms)
+```

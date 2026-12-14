@@ -19,13 +19,13 @@ int16_t absI(int16_t v) { return v < 0 ? static_cast<int16_t>(-v) : v; }
 // Same inputs as the full uiTask (app/ui_task.cpp); Lite has no calibration, Override, bump or parking beeps.
 AnnState annState() {
   AnnState s{};
-  s.synced = g_lite.link.synced();
+  s.synced = g_lite_set.link.synced();
   s.blocked = g_lite.safety.blocked;
-  s.lifted = g_lite.tilt.lifted();
-  s.tilted = g_lite.tilt.tilted();
-  s.batt_low = g_lite.batt.level() == BatteryMonitor::Level::kLow;
-  s.batt_crit = g_lite.batt.level() == BatteryMonitor::Level::kCritical;
-  s.usb_power = g_lite.batt.level() == BatteryMonitor::Level::kUsb;
+  s.lifted = g_lite_set.tilt.lifted();
+  s.tilted = g_lite_set.tilt.tilted();
+  s.batt_low = g_lite_set.batt.level() == BatteryMonitor::Level::kLow;
+  s.batt_crit = g_lite_set.batt.level() == BatteryMonitor::Level::kCritical;
+  s.usb_power = g_lite_set.batt.level() == BatteryMonitor::Level::kUsb;
   const uint8_t shown = SelfTest::displayMask(g_lite.self_test.failMask(), s.usb_power);  // spec 02 §D6.3
   s.selftest_critical = g_lite.self_test.locked() && (shown & SelfTest::kCriticalMask) != 0;
   s.reversing = g_lite.fast.pwm_l < 0 && g_lite.fast.pwm_r < 0;
@@ -45,15 +45,13 @@ bool g_servos_attached = true;
 }  // namespace
 
 void playSound(proto::SoundId id, uint8_t prio, uint32_t now_ms) {
-  Note n[SoundSequencer::kMaxNotes];
-  const uint8_t count = soundNotes(id, n);
-  g_lite.sound.play(n, count, prio, now_ms);
+  playCatalogue(g_lite.sound, id, prio, now_ms);
 }
 
 void uiTask() {
   const uint32_t now = port::clock::nowMs();
-  g_lite.led.setMax(kLedMax);
-  g_lite.annunciator.update(annState(), now, g_lite.led, g_lite.sound);
+  g_lite_set.led.setMax(kLedMax);
+  g_lite.annunciator.update(annState(), now, g_lite_set.led, g_lite.sound);
   uint16_t hz = 0;
   if (g_lite.sound.tick(now, hz)) {
     if (hz == 0) {
@@ -62,7 +60,7 @@ void uiTask() {
       port::tone::play(hz);
     }
   }
-  const Rgb c = g_lite.led.output(now);
+  const Rgb c = g_lite_set.led.output(now);
   if (c != g_led_out) {
     port::led::write(c);
     g_led_out = c;
@@ -70,10 +68,10 @@ void uiTask() {
 }
 
 void cameraTask() {
-  g_lite.cam.tick(port::clock::nowMs());
-  g_lite.cam.applyJog();
-  g_lite.cam.step();  // smooth: at most 120 °/s
-  const bool want = g_lite.cam.wantAttached();  // released after 2 s still (spec 02 §D5.4)
+  g_lite_set.cam.tick(port::clock::nowMs());
+  g_lite_set.cam.applyJog();
+  g_lite_set.cam.step();  // smooth: at most 120 °/s
+  const bool want = g_lite_set.cam.wantAttached();  // released after 2 s still (spec 02 §D5.4)
   if (want != g_servos_attached) {
     if (want) {
       port::servos::attach(Axis::kPan);
@@ -85,8 +83,8 @@ void cameraTask() {
     g_servos_attached = want;
   }
   if (!want) return;
-  port::servos::writeUs(Axis::kPan, CamLite::toUs(g_lite.cam.servoPan()));
-  port::servos::writeUs(Axis::kTilt, CamLite::toUs(g_lite.cam.servoTilt()));
+  port::servos::writeUs(Axis::kPan, CamLite::toUs(g_lite_set.cam.servoPan()));
+  port::servos::writeUs(Axis::kTilt, CamLite::toUs(g_lite_set.cam.servoTilt()));
 }
 
 }  // namespace lite

@@ -21,7 +21,7 @@ namespace lite {
 
 namespace {
 void linkWatchTask() {
-  switch (g_lite.link.poll(port::clock::nowMs())) {
+  switch (g_lite_set.link.poll(port::clock::nowMs())) {
     case LinkChange::kLost: g_lite.events.push(proto::EventKind::kLinkLost); break;
     case LinkChange::kRestored: g_lite.events.push(proto::EventKind::kLinkRestored); break;
     case LinkChange::kNone: break;
@@ -30,21 +30,21 @@ void linkWatchTask() {
 
 // LITE-TASKS-BEGIN
 Task g_tasks[] = {
-    {imuTask, 5000UL, 0UL, 0},
-    {irTask, 5000UL, 0UL, 0},
-    {linkWatchTask, 10000UL, 2500UL, 0},
-    {controlTask, 10000UL, 2500UL, 0},
-    {encodersTask, 10000UL, 5000UL, 0},
-    {settingsTask, 20000UL, 7500UL, 0},
-    {ultrasonicTask, 50000UL, 2500UL, 0},
-    {telemetryFastDue, 20000UL, 0UL, 0},  // 50 Hz for the bridge motion service (spec 02 §E4)
-    {buttonTask, 20000UL, 17500UL, 0},
-    {batteryTask, 100000UL, 7500UL, 0},
-    {selfTestRecoverTask, 100000UL, 7500UL, 0},
-    {selfTestTask, 100000UL, 7500UL, 0},
-    {cameraTask, 20000UL, 7500UL, 0},
-    {uiTask, 20000UL, 17500UL, 0},
-    {telemetrySlowDue, 1000000UL, 7500UL, 0},
+    {imuTask, 2, 0, 0},
+    {irTask, 2, 0, 0},
+    {linkWatchTask, 4, 1, 0},
+    {controlTask, 4, 1, 0},
+    {encodersTask, 4, 2, 0},
+    {settingsTask, 8, 3, 0},
+    {ultrasonicTask, 20, 1, 0},
+    {telemetryFastDue, 8, 0, 0},  // 50 Hz for the bridge motion service (spec 02 §E4)
+    {buttonTask, 8, 7, 0},
+    {batteryTask, 40, 3, 0},
+    {selfTestRecoverTask, 40, 3, 0},
+    {selfTestTask, 40, 3, 0},
+    {cameraTask, 8, 3, 0},
+    {uiTask, 8, 7, 0},
+    {telemetrySlowDue, 400, 3, 0},
 };
 // LITE-TASKS-END
 Scheduler g_scheduler(g_tasks, static_cast<uint8_t>(sizeof g_tasks / sizeof g_tasks[0]));

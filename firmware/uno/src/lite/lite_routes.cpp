@@ -32,9 +32,9 @@ proto::AckStatus handleLink(uint8_t type, const uint8_t* p, uint8_t len) {
   constexpr proto::AckStatus kBad = proto::AckStatus::kInvalidCommand;
   switch (static_cast<F>(type)) {
     case F::kHeartbeat: { proto::HeartbeatMsg m{}; return dec(p, len, m) ? proto::AckStatus::kOk : kBad; }
-    case F::kHelloAck: { proto::HelloAckMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.link.onHelloAck(); return proto::AckStatus::kOk; }
-    case F::kHelloReq: { proto::HelloReqMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.link.onHelloReq(); return proto::AckStatus::kOk; }
-    case F::kEspAck: { proto::EspAckMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.link.onEspAck(m.ack_seq); return proto::AckStatus::kOk; }
+    case F::kHelloAck: { proto::HelloAckMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.link.onHelloAck(); return proto::AckStatus::kOk; }
+    case F::kHelloReq: { proto::HelloReqMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.link.onHelloReq(); return proto::AckStatus::kOk; }
+    case F::kEspAck: { proto::EspAckMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.link.onEspAck(m.ack_seq); return proto::AckStatus::kOk; }
     default: return proto::AckStatus::kUnavailable;
   }
 }
@@ -52,7 +52,7 @@ proto::AckStatus handleMotion(uint8_t type, const uint8_t* p, uint8_t len) {
       g_lite.teleop_v = clampDriveLite(m.v);  // ±100 (the decoder accepts −128)
       g_lite.teleop_w = clampDriveLite(m.w);
       g_lite.teleop_auto = m.src == static_cast<uint8_t>(proto::Source::kAuto);
-      g_lite.latch.onDriverCommand(g_lite.teleop_v, g_lite.teleop_w);  // the driver's own 0/0 frees the latch (§F4)
+      g_lite_set.latch.onDriverCommand(g_lite.teleop_v, g_lite.teleop_w);  // the driver's own 0/0 frees the latch (§F4)
       return st;
     }
     case F::kStop: {
@@ -60,21 +60,21 @@ proto::AckStatus handleMotion(uint8_t type, const uint8_t* p, uint8_t len) {
       if (!dec(p, len, m)) return kBad;
       g_lite.teleop_v = 0;
       g_lite.teleop_w = 0;
-      g_lite.latch.clear();  // spec 02 §F4: STOP frees the stall / runaway latch
+      g_lite_set.latch.clear();  // spec 02 §F4: STOP frees the stall / runaway latch
       g_lite.arbitrator.onNetworkStop();
       return proto::AckStatus::kOk;
     }
-    case F::kBrake: { proto::BrakeMsg m{}; if (!dec(p, len, m)) return kBad; return g_lite.envelope.setBrake(m.on != 0); }
+    case F::kBrake: { proto::BrakeMsg m{}; if (!dec(p, len, m)) return kBad; return g_lite_set.envelope.setBrake(m.on != 0); }
     case F::kEnvelope: {
       proto::EnvelopeMsg m{};
       if (!dec(p, len, m)) return kBad;
-      const proto::AckStatus st = g_lite.envelope.set(m.speed_cap, m.accel_cap, m.lock_brake);
+      const proto::AckStatus st = g_lite_set.envelope.set(m.speed_cap, m.accel_cap, m.lock_brake);
       if (st == proto::AckStatus::kOk) {
         const uint16_t packed = static_cast<uint16_t>(m.speed_cap | (static_cast<uint16_t>(m.accel_cap) << 8u));
-        g_lite.events.push(proto::EventKind::kEnvelopeChanged, static_cast<int16_t>(packed), g_lite.envelope.flags());
+        g_lite.events.push(proto::EventKind::kEnvelopeChanged, static_cast<int16_t>(packed), g_lite_set.envelope.flags());
         g_lite.slow.env_speed_cap = m.speed_cap;
         g_lite.slow.env_accel_cap = m.accel_cap;
-        g_lite.slow.env_lock_brake = g_lite.envelope.flags();
+        g_lite.slow.env_lock_brake = g_lite_set.envelope.flags();
       }
       return st;
     }
@@ -88,11 +88,11 @@ proto::AckStatus handleCamera(uint8_t type, const uint8_t* p, uint8_t len) {
   constexpr proto::AckStatus kBad = proto::AckStatus::kInvalidCommand;
   const uint32_t now = port::clock::nowMs();
   switch (static_cast<F>(type)) {
-    case F::kCamJoy: { proto::CamJoyMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.cam.joy(m.x, m.y, m.active != 0, now); return proto::AckStatus::kOk; }
-    case F::kCamSet: { proto::CamSetMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.cam.set(m.pan, m.tilt); return proto::AckStatus::kOk; }
-    case F::kCamNudge: { proto::CamNudgeMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.cam.nudge(m.dpan, m.dtilt); return proto::AckStatus::kOk; }
-    case F::kCamHome: { proto::CamHomeMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.cam.home(); return proto::AckStatus::kOk; }
-    case F::kCamLock: { proto::CamLockMsg m{}; if (!dec(p, len, m)) return kBad; g_lite.cam.lock(m.on != 0); return proto::AckStatus::kOk; }
+    case F::kCamJoy: { proto::CamJoyMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.cam.joy(m.x, m.y, m.active != 0, now); return proto::AckStatus::kOk; }
+    case F::kCamSet: { proto::CamSetMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.cam.set(m.pan, m.tilt); return proto::AckStatus::kOk; }
+    case F::kCamNudge: { proto::CamNudgeMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.cam.nudge(m.dpan, m.dtilt); return proto::AckStatus::kOk; }
+    case F::kCamHome: { proto::CamHomeMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.cam.home(); return proto::AckStatus::kOk; }
+    case F::kCamLock: { proto::CamLockMsg m{}; if (!dec(p, len, m)) return kBad; g_lite_set.cam.lock(m.on != 0); return proto::AckStatus::kOk; }
     default: return proto::AckStatus::kUnavailable;
   }
 }
@@ -137,7 +137,7 @@ proto::AckStatus handleUi(uint8_t type, const uint8_t* p, uint8_t len) {
     case F::kLed: {
       proto::LedMsg m{};
       if (!dec(p, len, m) || m.mode > static_cast<uint8_t>(proto::LedMode::kPulse)) return kBad;
-      g_lite.led.set(LedLayer::kCustom, {static_cast<proto::LedMode>(m.mode), {m.r, m.g, m.b}, m.period_ms, m.duration_ms}, now);
+      g_lite_set.led.set(LedLayer::kCustom, {static_cast<proto::LedMode>(m.mode), {m.r, m.g, m.b}, m.period_ms, m.duration_ms}, now);
       return proto::AckStatus::kOk;
     }
     case F::kSound: {
@@ -181,7 +181,7 @@ proto::AckStatus handle(uint8_t type, const uint8_t* p, uint8_t len) {
         return proto::AckStatus::kUnavailable;
       }
       if (g_lite.moving) return proto::AckStatus::kBusy;
-      g_lite.self_test_pending = true;
+      g_lite_set.self_test_pending = true;
       return proto::AckStatus::kOk;
     }
     default: return proto::AckStatus::kUnavailable;
@@ -203,8 +203,8 @@ void applySettings() {
   const LiteSettings& s = g_lite.settings.values();
   g_lite.encoders_enabled = s.encoders_enabled != 0;
   g_lite.gyro_zero.seed(s.gyro_bias_z);
-  g_lite.heading.configure(headingGainsFromMilli(s.heading_kp_milli, s.rate_kp_milli));
-  g_lite.cam.setTrim(s.pan_trim, s.tilt_trim);
+  g_lite_set.heading.configure(headingGainsFromMilli(s.heading_kp_milli, s.rate_kp_milli));
+  g_lite_set.cam.setTrim(s.pan_trim, s.tilt_trim);
 }
 
 }  // namespace lite

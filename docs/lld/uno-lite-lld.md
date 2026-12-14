@@ -7,7 +7,7 @@
 - **Drivable, no bells and whistles:** IR remote, phone/web `DRIVE`/`STOP`, gyro straight-line hold, encoders, camera positioning, a few LED states, one beep.
 - **Every safety rule of the full firmware stays:** deadman, link-loss stop, STOP, obstacle brake, child-play envelope caps, battery low/critical, lift/tilt stop, boot self-test lock. No Override mode.
 - **Same protocol to the ESP32** (framing, CRC, frame types, HELLO handshake, heartbeats, telemetry frames). Unimplemented frames → `ACK UNAVAILABLE`.
-- **Budget:** ≤ **28 KB flash**, ≤ **1.5 KB static RAM** (ATmega328P: 32 KB incl. 0.5 KB bootloader, 2 KB RAM). The size gate fails the build above that.
+- **Budget:** ≤ **30 KB flash** (was 28 KB; §24), ≤ **1.5 KB static RAM** (ATmega328P: 32 KB incl. 0.5 KB bootloader, 2 KB RAM). The size gate fails the build above that.
 - **Whole-number maths only** in Lite code (no `float`/`double`; the float library costs ~7 KB). Units: % as `int8_t`, PWM as `int16_t`, angles in centi-degrees (`int32_t`), rates in raw gyro counts.
 
 ## 2. Build and source layout
@@ -615,3 +615,38 @@ sequenceDiagram
 - **`follow` and `average` are `noinline`** (one copy for both axes: −88 B).
 - **Flash 31 602 B** (+226 B; the budget raised to 300 B by the owner), RAM 1564 B. Uno native 303/303.
 - **Results:** §137.
+
+## 24. Back under budget, the size gate in the build (review 2026-12-14, design-notes §286)
+
+The budget in §1 / §2 (28 672 B) was raised to **30 720 B flash** in `size_gate.py` as features grew (§21-§23) without this
+LLD following; the gate was never run by the build, so by 2026-12 the Lite was at 31 602 B flash and 1 564 B static RAM
+(over both). Now: **flash ≤ 30 720 B, static RAM ≤ 1 536 B**, checked by every `pio run` (`post:scripts/size_gate_post.py`
+for `uno` and `mega`; an over-budget build fails).
+
+```mermaid
+classDiagram
+  class LiteApp {
+    all members zero at start (.bss)
+    events, acks, writer, parser, ramps, guards, sound ...
+  }
+  class LiteAppSet {
+    members with non-zero defaults (.data)
+    link, tilt, range, batt, latch, envelope
+    self_test_pending, heading, cam, led
+  }
+  class Task {
+    fn
+    period_q : uint16 (x 2.5 ms)
+    phase_q : uint16 (x 2.5 ms)
+    next_due_us : uint32
+  }
+  class Scheduler
+  Scheduler --> Task
+  LiteApp .. LiteAppSet : g_lite / g_lite_set
+```
+
+Measured savings (no default or safety rule changed): `g_lite` split so its zero part is `.bss` (-560 B flash); a frame
+built straight into the TX buffer, room checked before a sequence number is spent (-184 B); task periods in 2.5 ms steps
+(-60 B RAM); the Override / bump / parking / calibrating annunciator branches left out of the Lite, whose inputs are
+always 0 there (-240 B); Timer0's compare registers written directly for D5 / D6 on the Uno only (the Mega keeps
+`analogWrite`; -146 B); one `playCatalogue()` helper (-114 B). Result: **30 434 B flash, 1 494 B static RAM**.

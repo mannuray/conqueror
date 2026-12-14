@@ -42,7 +42,6 @@ struct LiteApp {
   EventQueue events;
   AckQueue acks;
   RejectLimiter rejects;
-  LinkSession link;
   proto::TelemFastMsg fast{};
   proto::TelemSlowMsg slow{};
   bool fast_due = false;
@@ -59,27 +58,20 @@ struct LiteApp {
   bool save_requested = false;
   GyroZeroLite gyro_zero;
   YawLite yaw;
-  TiltLite tilt;
-  RangeLite range;
-  BatteryMonitor batt;
   EncoderLite enc_l;
   EncoderLite enc_r;
   StallGuardLite stall;      // spec 02 §F1.2 (only with encoders enabled)
   TrackSyncLite sync;        // §F1.1 straight driving: encoders inside, gyro outside
   RunawayGuardLite runaway;  // §F1.3
-  MotionLatchLite latch;     // owner (§F4): stall / fault / runaway stop both tracks until released
   bool imu_ok = false;
   uint8_t imu_fail_streak = 0;
   NecDecoder nec;
   IrEvent ir_event{};
   bool ir_pending = false;
-  Envelope envelope;
   Arbitrator arbitrator;
   SafetySupervisor supervisor;
   SafetyStatus safety{};
   SelfTest self_test;
-  bool self_test_pending = true;
-  HeadingHoldLite heading;
   RampLite ramp_l;
   RampLite ramp_r;
   MotionTimer motion;
@@ -90,15 +82,27 @@ struct LiteApp {
   bool deadman_latched = false;
   bool soft_stop = false;
   proto::OwnerHintValue owner_hint = proto::OwnerHintValue::kNone;
-  CamLite cam;
-  LedSequencer led;
   Annunciator annunciator;  // full firmware LED + sound rules (spec 02 §A9, §D4)
   SoundSequencer sound;
   uint8_t toggle_seq = 0;  // +1 per IR mute toggle → confirm blinks
   bool toggle_on = false;
   // LITE-STATE-END
 };
+// Members with non-zero defaults: kept apart so g_lite (all zero) goes to .bss.
+struct LiteAppSet {
+  LinkSession link;
+  TiltLite tilt;
+  RangeLite range;
+  BatteryMonitor batt;
+  MotionLatchLite latch;
+  Envelope envelope;
+  bool self_test_pending = true;
+  HeadingHoldLite heading;
+  CamLite cam;
+  LedSequencer led;
+};
 extern LiteApp g_lite;
+extern LiteAppSet g_lite_set;
 
 void setup();
 void loop();

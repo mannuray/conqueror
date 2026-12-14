@@ -4,7 +4,7 @@ namespace cq {
 
 void Scheduler::start(uint32_t now_us) {
   for (uint8_t i = 0; i < m_count; ++i) {
-    m_tasks[i].next_due_us = now_us + m_tasks[i].phase_us;
+    m_tasks[i].next_due_us = now_us + m_tasks[i].phase_q * 2500UL;
   }
 }
 
@@ -12,14 +12,15 @@ uint8_t Scheduler::runDue(uint32_t now_us) {
   uint8_t ran = 0;
   for (uint8_t i = 0; i < m_count; ++i) {
     Task& t = m_tasks[i];
+    const uint32_t period_us = t.period_q * 2500UL;
     if (static_cast<int32_t>(now_us - t.next_due_us) < 0) {
       continue;
     }
     t.fn();
     ++ran;
-    const uint32_t next = t.next_due_us + t.period_us;
+    const uint32_t next = t.next_due_us + period_us;
     if (static_cast<int32_t>(now_us - next) >= 0) {
-      t.next_due_us = now_us + t.period_us;
+      t.next_due_us = now_us + period_us;
       ++m_overruns;
     } else {
       t.next_due_us = next;

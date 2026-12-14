@@ -14,6 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from conqueror_ai.app.questions import SEEN_S
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.game_skills import BLIND_TURN_M, EscapeSkill, FaceSkill, FollowSkill
 from conqueror_ai.domain.drive.limits import Limits
@@ -25,7 +26,6 @@ from conqueror_ai.domain.person import PersonEst, PersonWatch
 PERSON_WORDS = frozenset({"baby", "person", "kid"})  # the game's person (Tank Logo LLD §27)
 PERSON_EVERY_S = 0.1  # the stream: at least 10 times a second (>= 5 Hz, R34.2), unseen too
 PERSON_POLL_S = 0.02  # ... and each new estimate as soon as it is made (§237); the clock not ready: retry
-SEEN_S = 0.5  # SEE? "baby: a picture with the person this recently
 FOLLOW_STOP_CM = 30.0  # FOLLOW's default follow distance: the nearest S4 allows (design-notes §244, §248)
 NO_PICTURE_AGE_MS = 60_000  # the stream's age before any picture: never fresh
 

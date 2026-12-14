@@ -274,3 +274,19 @@ def test_a_word_sets_its_thing_and_end_word_puts_the_runs_lookfor_back() -> None
     assert w.map_run.room is room and w.memory is mem
     w.load_home(None, None)
     assert w.map_run.room is room and w.memory is mem
+
+
+def test_the_skill_link_does_not_import_the_feed_server_and_seen_s_is_one() -> None:
+    """Review 2026-12-14 S-E9: the page protocol is its own constant; SEE?'s window is one number."""
+    import subprocess
+    import sys
+
+    from conqueror_ai.app import game_serve, questions
+
+    assert game_serve.SEEN_S is questions.SEEN_S
+    code = (
+        "import sys; import conqueror_ai.adapters.skill_link; "
+        "print('conqueror_ai.adapters.feed_server' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"

@@ -59,9 +59,16 @@ class SkillOut:
     detail: str = ""  # what failed, for the CLI and (Plan Z2) skill_failed
     ended: str | None = None  # a move's end word (Tank Logo LLD §29.3), with result DONE
     value: bool | None = None  # LOOKSTILL / CHECK's answer
-    found: tuple[float, float] | None = (
-        None  # the word's thing confirmed here: the serve remembers it (CHECK)
-    )
+    found: tuple[float, float] | None = None  # CHECK's thing confirmed here: the serve remembers it
+
+
+class TickSink(Protocol):
+    """Takes each tick after its command went out: the decisions log, the viewer, the /ai pages (review
+    2026-12-14 S-E9: one protocol for all three)."""
+
+    def tick(
+        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
+    ) -> None: ...
 
 
 @runtime_checkable

@@ -16,7 +16,8 @@ from typing import Any, Protocol
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-PROTO = 1
+from conqueror_ai.adapters.page_proto import PROTO
+
 PATH = "/feed"
 FRAME = "frame"  # the outbox slot of the binary frames
 MAP = "map"  # the ROOM tab's map frame (LLD §23.2)

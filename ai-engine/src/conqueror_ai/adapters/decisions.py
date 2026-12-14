@@ -15,7 +15,7 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import IO, Any, Protocol, cast
+from typing import IO, Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -24,7 +24,7 @@ from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.goal import TargetFix
-from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut
+from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, TickSink
 from conqueror_ai.domain.objects import Glimpse
 from conqueror_ai.domain.person import PersonEst
 from conqueror_ai.domain.room_map import MapSnapshot
@@ -259,14 +259,8 @@ class ReplayReport:
     replayed: SkillOut | None = None
 
 
-class _View(Protocol):
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None: ...
-
-
 def replay(
-    path: Path, make: Callable[[dict[str, Any], int], Skill], view: _View | None = None
+    path: Path, make: Callable[[dict[str, Any], int], Skill], view: TickSink | None = None
 ) -> ReplayReport:
     """The logged inputs into a fresh skill, made from the log's first line (mission, limits, cost settings)
     and its seed."""

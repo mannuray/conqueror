@@ -1,5 +1,6 @@
 #include "domain/input/ir_controller.h"
 #include "domain/lite/drive_mix_lite.h"
+#include "domain/lite/drive_pipeline_lite.h"
 #include "domain/lite/encoder_lite.h"
 #include "domain/ui/catalogues.h"
 #include "lite/lite_app.h"
@@ -115,56 +116,40 @@ void ownershipStep(uint32_t now) {
   }
 }
 
-struct DriveOut {
-  int16_t pm_l;  // ramped track targets, 0.1 %
-  int16_t pm_r;
-  int16_t pwm_l;  // after deadband: asked of the supervisor
-  int16_t pwm_r;
-  bool capped;
-};
-
-// 2. heading hold → mix → caps → ramp → PWM (whole numbers only)
-DriveOut driveTargets(const LiteSettings& s) {
-  DriveOut d{};
-  const int8_t v = g_lite.teleop_v;
-  const int8_t steer = steerLite(v, g_lite.teleop_w, s.reverse_steer == 0, g_lite.teleop_auto);  // car-style
-  int8_t w_steer = 0, w_ctrl = 0;
-  g_lite_set.heading.freezeIntegral(g_lite.safety.blocked || g_lite_set.latch.latched());  // plan J review M2
-  g_lite_set.heading.teleop(v, steer, imuUsable(), g_lite.yaw.yawCdeg(), g_lite.yaw.rateDdps(), w_steer, w_ctrl);
-  if (g_lite.runaway.step(g_lite_set.heading.holding(), g_lite_set.heading.errorCdeg(), w_ctrl)) {  // spec 02 §F1.3
-    g_lite.events.push(proto::EventKind::kHeadingFault, static_cast<int16_t>(g_lite_set.heading.errorCdeg() / 100));
-    g_lite_set.latch.trip(MotionLatchLite::Reason::kHeading, -1);
-  }
-  Tracks t = liteMix(v, w_steer, w_ctrl, g_lite.teleop_auto, s.turn_full);  // §F1.4
-  if (w_steer == 0 && !g_lite.teleop_auto) t = balanceTracks(t, s.track_balance);  // §F5.1 (straight only)
-  const bool straight = g_lite.encoders_enabled && !g_lite.stall.faulted(0) && !g_lite.stall.faulted(1) &&
-                        w_steer == 0 && t.l != 0 && t.r != 0 && ((t.l > 0) == (t.r > 0)) && !g_lite_set.latch.latched();
-  t = g_lite.sync.apply(t, straight, g_lite.enc_l.count(), g_lite.enc_r.count(), g_lite.enc_l.cps(),
-                        g_lite.enc_r.cps(), s.track_balance);  // §F1.1 + §F5.1: count ratio, gyro outside
-  const uint8_t degraded_pct = !imuUsable() ? 30 : (g_lite_set.range.fault() ? 50 : 100);
-  const uint8_t cap_pct = g_lite_set.envelope.speedCap() < degraded_pct ? g_lite_set.envelope.speedCap() : degraded_pct;
-  t = capLite(t, cap_pct, g_lite_set.range.distMm(), s.obstacle_stop, s.obstacle_slow, g_lite_set.envelope.brakeOn(), d.capped);
-  const uint16_t accel_env_pct_s = g_lite_set.envelope.accelCap();  // the envelope may only tighten the global limit
-  const uint16_t accel_pct_s =
-      (accel_env_pct_s != 0 && accel_env_pct_s < s.accel_limit) ? accel_env_pct_s : s.accel_limit;
-  if (g_lite_set.latch.latched()) {  // floor test 2026-10-17: while both tracks are cut the ramps must not keep the old
-    g_lite.ramp_l.reset();       // targets - a STOP / release would otherwise ramp DOWN from them and re-run the
-    g_lite.ramp_r.reset();       // motors (seen: -249 / 249 for 0.3 s after a heading fault). Start from standstill.
-    g_lite_set.heading.reset();
-    t.l = t.r = 0;
-  }
-  d.pm_l = g_lite.ramp_l.step(t.l, accel_pct_s);
-  d.pm_r = g_lite.ramp_r.step(t.r, accel_pct_s);
-  if (g_lite.soft_stop && d.pm_l == 0 && d.pm_r == 0) g_lite.soft_stop = false;
-  const bool moving_l = g_lite.encoders_enabled ? g_lite.enc_l.moving() : g_lite.moving;
-  const bool moving_r = g_lite.encoders_enabled ? g_lite.enc_r.moving() : g_lite.moving;
-  d.pwm_l = toPwmLite(d.pm_l, moving_l, s.db_start[d.pm_l >= 0 ? 0 : 1], s.db_keep[d.pm_l >= 0 ? 0 : 1]);
-  d.pwm_r = toPwmLite(d.pm_r, moving_r, s.db_start[d.pm_r >= 0 ? 2 : 3], s.db_keep[d.pm_r >= 0 ? 2 : 3]);
+// 2. the drive pipeline (domain/lite/drive_pipeline_lite.h, host-tested): its inputs read from the globals at use
+DriveOutLite driveTargets(const LiteSettings& s) {
+  struct LiteIn {
+    int8_t v() const { return g_lite.teleop_v; }
+    int8_t w() const { return g_lite.teleop_w; }
+    bool auto_src() const { return g_lite.teleop_auto; }
+    bool imu_ok() const { return imuUsable(); }
+    int32_t yaw_cdeg() const { return g_lite.yaw.yawCdeg(); }
+    int16_t rate_ddps() const { return g_lite.yaw.rateDdps(); }
+    bool blocked() const { return g_lite.safety.blocked; }
+    bool encoders() const { return g_lite.encoders_enabled; }
+    bool enc_fault() const { return g_lite.stall.faulted(0) || g_lite.stall.faulted(1); }
+    int32_t count_l() const { return g_lite.enc_l.count(); }
+    int32_t count_r() const { return g_lite.enc_r.count(); }
+    uint16_t cps_l() const { return g_lite.enc_l.cps(); }
+    uint16_t cps_r() const { return g_lite.enc_r.cps(); }
+    bool moving_l() const { return g_lite.encoders_enabled ? g_lite.enc_l.moving() : g_lite.moving; }
+    bool moving_r() const { return g_lite.encoders_enabled ? g_lite.enc_r.moving() : g_lite.moving; }
+    bool range_fault() const { return g_lite_set.range.fault(); }
+    uint16_t dist_mm() const { return g_lite_set.range.distMm(); }
+    uint8_t env_speed_cap() const { return g_lite_set.envelope.speedCap(); }
+    uint16_t env_accel_cap() const { return g_lite_set.envelope.accelCap(); }
+    bool brake_on() const { return g_lite_set.envelope.brakeOn(); }
+    bool soft_stop() const { return g_lite.soft_stop; }
+  } in;
+  DrivePartsLite parts{g_lite_set.heading, g_lite.runaway, g_lite_set.latch, g_lite.sync, g_lite.ramp_l, g_lite.ramp_r};
+  const DriveOutLite d = driveStepLite(in, s, parts);
+  if (d.heading_fault) g_lite.events.push(proto::EventKind::kHeadingFault, d.heading_fault_deg);
+  g_lite.soft_stop = d.soft_stop;
   return d;
 }
 
 // 3. the safety gate: only the supervisor makes PwmOutput (hard rule)
-PwmOutput safetyGate(const LiteSettings& s, const DriveOut& d) {
+PwmOutput safetyGate(const LiteSettings& s, const DriveOutLite& d) {
   const uint8_t stall_mask = g_lite_set.latch.stallMask();  // spec 02 §F1 / §F4: both tracks while latched
   const SafetyInputs in{g_lite_set.tilt.lifted(), g_lite_set.tilt.tilted(),
                         g_lite_set.batt.level() == BatteryMonitor::Level::kCritical, g_lite_set.envelope.brakeOn(),
@@ -177,7 +162,7 @@ PwmOutput safetyGate(const LiteSettings& s, const DriveOut& d) {
 }
 
 // 4. state + telemetry
-void publish(uint32_t now, const PwmOutput& out, const DriveOut& d) {
+void publish(uint32_t now, const PwmOutput& out, const DriveOutLite& d) {
   if (out.left() != 0 || out.right() != 0) g_lite.motion.mark(now);
   g_lite.moving = g_lite.motion.moving(now);
   setFast(proto::FastFlagBit::kBlocked, g_lite.safety.blocked);
@@ -210,7 +195,7 @@ void controlTask() {
   const LiteSettings& s = g_lite.settings.values();
   ownershipStep(now);
   irInput(now);
-  const DriveOut d = driveTargets(s);
+  const DriveOutLite d = driveTargets(s);
   const PwmOutput out = safetyGate(s, d);
   port::motor::apply(out);
   publish(now, out, d);

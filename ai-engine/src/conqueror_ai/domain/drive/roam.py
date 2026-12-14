@@ -15,27 +15,22 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Literal
 
 from conqueror_ai.domain.drive.candidates import Candidate, Candidates
-from conqueror_ai.domain.drive.chase import (
-    LOST_AFTER_S,
-    MAX_TICK_S,
-    PAN_LIMIT_DEG,
-    PAN_STEP_DEG,
-    STALE_GIVE_UP_S,
-    ChaseSkill,
-)
+from conqueror_ai.domain.drive.chase import ChaseSkill
+from conqueror_ai.domain.drive.clock import Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
-from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, ramp
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.goals import DestinationGoal, ExploreGoal, PointGoal, SearchGoal, WanderGoal
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
 from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
+from conqueror_ai.domain.drive.shared import DRIVE_PAN_STEP_DEG, LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.objects import Glimpse
@@ -145,13 +140,7 @@ class RoamSkill:
         if mode == "point" and point is None:
             raise ValueError("mode 'point' needs a point")
         self.planner = planner
-        self.slow = Planner(
-            replace(planner.lim, v_cap_cms=min(planner.lim.v_cap_cms, planner.lim.slow_cms)),
-            planner.w,
-            planner.spin_from_deg,  # the slow planner turns as the given one does (FOLLOW, design-notes §250)
-            planner.blind_spin,  # ... and spins as it does (ESCAPE's run, design-notes §254)
-            planner.unknown_slows,
-        )
+        self.slow = planner.slowed()  # turns and spins as the given one (FOLLOW §250, ESCAPE's run §254)
         self.slow_untrusted = slow_untrusted
         self.lim = planner.lim
         self.settings = cost or CostSettings()
@@ -182,10 +171,8 @@ class RoamSkill:
         self.route: list[XY] | None = None
         self.dest: XY | None = None
         self._t0: float | None = None
-        self._last_s: float | None = None
-        self._dt = planner.lim.dt_s
+        self.clock = SkillClock(planner.lim)
         self._pan: float | None = None
-        self._stale_t0: float | None = None
         self._start_t0: float | None = None
         self.slow_at_point = slow_at_point
         self.stand_s = stand_s  # 0: no stand at the start (FOLLOW's routes: the map is running, §247)
@@ -221,7 +208,7 @@ class RoamSkill:
 
     # ---- out
     def _out(self, want: Command, cam: tuple[float, float] | None = None) -> SkillOut:
-        self.cmd = ramp(self.cmd, want, self._dt, self.lim)
+        self.cmd = self.clock.ramp(self.cmd, want)
         return SkillOut(self.cmd, cam)
 
     def _halt(self, cam: tuple[float, float] | None = None) -> SkillOut:
@@ -342,19 +329,15 @@ class RoamSkill:
     ) -> SkillOut:
         if self.state in ("done", "failed"):
             return SkillOut(STOP)
-        if self._last_s is not None:
-            self._dt = min(max(now_s - self._last_s, 0.0), MAX_TICK_S)
-        self._last_s = now_s
+        self.clock.tick(now_s)
         if self._t0 is None:
             self._t0 = now_s
-        if not map_ok or at is None or snap is None:  # it can't see: stop at once; 2 s of it ends the run
-            if self._stale_t0 is None:
-                self._stale_t0 = now_s
-            if now_s - self._stale_t0 >= STALE_GIVE_UP_S - 1e-9:
-                return self._end("stale")
+        seeing = self.clock.seeing(now_s, map_ok and at is not None and snap is not None)
+        if seeing == Seeing.GIVE_UP:  # it can't see: stop at once; 2 s of it ends the run
+            return self._end("stale")
+        if seeing == Seeing.STOP or at is None or snap is None:
             self.cmd = STOP
             return SkillOut(STOP)
-        self._stale_t0 = None
         # find (§187): first the chase's look round from where it stands, then search; seen: go to it
         fix = self._inside(fix)  # seen outside the play area: never chased, its edge checked (§196)
         seen = fix is not None and fix.seen_age_s < LOST_AFTER_S
@@ -581,7 +564,7 @@ class RoamSkill:
         obstacle = None if sonar_m is None else sonar_m + self.lim.sonar_x_m
         want = planner.choose(at, self.cmd, aim_point(route, (at[0], at[1])), obstacle, cost, far_m=math.inf)
         cam = None
-        if self._pan is None or abs(pan - self._pan) > PAN_STEP_DEG:
+        if self._pan is None or abs(pan - self._pan) > DRIVE_PAN_STEP_DEG:
             self._pan = pan
             cam = (pan, self.lim.drive_tilt_deg)
         return self._halt(cam) if want == STOP else self._out(want, cam)
@@ -696,7 +679,7 @@ class RoamSkill:
         b = bearing_deg(at, aim)
         pan = max(-PAN_LIMIT_DEG, min(PAN_LIMIT_DEG, -b))
         cam = None
-        if self._pan is None or abs(pan - self._pan) > PAN_STEP_DEG:
+        if self._pan is None or abs(pan - self._pan) > DRIVE_PAN_STEP_DEG:
             self._pan = pan
             cam = (pan, self.lim.drive_tilt_deg)
         return self._halt(cam) if want == STOP else self._out(want, cam)

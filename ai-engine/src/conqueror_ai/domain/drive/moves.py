@@ -16,16 +16,11 @@ import math
 import random
 from dataclasses import replace
 
-from conqueror_ai.domain.drive.chase import (
-    LOST_AFTER_S,
-    MAX_TICK_S,
-    PAN_LIMIT_DEG,
-    STALE_GIVE_UP_S,
-    ChaseSkill,
-)
+from conqueror_ai.domain.drive.chase import ChaseSkill
+from conqueror_ai.domain.drive.clock import Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
-from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, ramp
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
@@ -33,6 +28,7 @@ from conqueror_ai.domain.drive.recovery import TurnMeter
 from conqueror_ai.domain.drive.roam import CHECK_HITS, POINT_DONE_M, RoamSkill, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
+from conqueror_ai.domain.drive.shared import LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.person import PersonEst
 from conqueror_ai.domain.reach import SAME_SPOT_M
@@ -86,19 +82,17 @@ class _Move:
         self.ended: str | None = None
         self.cmd = STOP
         self._pan = 0.0  # where the camera was last sent (the serve sends it ahead before the move)
-        self._stale_t0: float | None = None
+        self.clock = SkillClock(lim)
         self._costs: CostMaps | None = None
         self._settings = CostSettings()
 
     def _seeing(self, now_s: float, inp: SkillInput) -> SkillOut | None:
         """None while it can see; else a stop, or STALE after STALE_GIVE_UP_S."""
-        if inp.map_ok and inp.at is not None and inp.snap is not None:
-            self._stale_t0 = None
+        seeing = self.clock.seeing(now_s, inp.map_ok and inp.at is not None and inp.snap is not None)
+        if seeing == Seeing.OK:
             return None
-        if self._stale_t0 is None:
-            self._stale_t0 = now_s
         self.cmd = STOP
-        if now_s - self._stale_t0 >= STALE_GIVE_UP_S - 1e-9:
+        if seeing == Seeing.GIVE_UP:
             return self._fail(Result.STALE)
         return SkillOut(STOP)
 
@@ -270,7 +264,6 @@ class SpinMove(_Move):
         self._settings = cost or CostSettings()
         self.meter = TurnMeter()
         self._t0: float | None = None
-        self._last_s: float | None = None
         self._turns: list[tuple[float, float]] = []  # (now_s, turned): the rate for the coast
 
     @property
@@ -288,8 +281,7 @@ class SpinMove(_Move):
         at, snap = inp.at, inp.snap
         assert at is not None and snap is not None
         self._observe(inp)
-        dt = self.lim.dt_s if self._last_s is None else min(max(now_s - self._last_s, 0.0), MAX_TICK_S)
-        self._last_s = now_s
+        self.clock.tick(now_s)
         turned = abs(self.meter.update(at[2]))
         want = abs(self.deg)
         if self._t0 is None:
@@ -304,7 +296,7 @@ class SpinMove(_Move):
             return self._end("done", self.ahead)
         if now_s - self._t0 >= want / self.lim.spin_dps + SPIN_SLACK_S - 1e-9:
             return self._end("blocked", self.ahead)
-        self.cmd = ramp(self.cmd, Command(0.0, -math.copysign(self.lim.spin_dps, self.deg)), dt, self.lim)
+        self.cmd = self.clock.ramp(self.cmd, Command(0.0, -math.copysign(self.lim.spin_dps, self.deg)))
         return SkillOut(self.cmd)
 
     def _rate(self, now_s: float, turned: float) -> float:
@@ -391,13 +383,7 @@ class ApproachMove(_Move):
     ) -> None:
         super().__init__(planner.lim, book, True, area)
         self._settings = cost or CostSettings()
-        near = Planner(
-            replace(planner.lim, stop_range_m=cm_m),
-            planner.w,
-            planner.spin_from_deg,
-            planner.blind_spin,
-            planner.unknown_slows,
-        )
+        near = planner.with_lim(replace(planner.lim, stop_range_m=cm_m))
         self.cm_m = cm_m
         self.chase = ChaseSkill(near, self._settings, search_when_lost=False)
 

@@ -10,8 +10,8 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from conqueror_ai.domain.drive.chase import MAX_TICK_S
-from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, ramp
+from conqueror_ai.domain.drive.clock import SkillClock
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
@@ -39,7 +39,7 @@ FOLLOW_SPIN_FROM_DEG = (
     90.0  # FOLLOW curves up to this far off; behind it, a turn on the spot (design-notes §250)
 )
 FOLLOW_PAN_DEG = 60.0  # FOLLOW keeps the camera on the person up to this pan
-PAN_STEP_DEG = 3.0  # the camera is sent again only when it should move more than this
+PERSON_PAN_STEP_DEG = 3.0  # the camera on the person is sent again only when it should move more than this
 TURN_STEP_DEG = 30.0  # FACE's blind steps this big (design-notes §241, §248)
 ESCAPE_PAN_DEG = 90.0  # driving sideways away the person drifts behind the side: the servo's whole pan
 BACK_OFF_M = 0.30  # ESCAPE backs off this far at once, over any floor (owner, design-notes §254)
@@ -152,18 +152,15 @@ class _Base:
         self.sight = Sight(self.lim)
         self.cmd = STOP
         self.state = "start"
-        self._last_s: float | None = None
-        self._dt = self.lim.dt_s  # the time since the last tick, for the ramp (review 2026-12-14 B2)
+        self.clock = SkillClock(self.lim)  # the ramp by the real time between ticks (review 2026-12-14 B2)
         self._pan: float | None = None
 
     def _clock(self, now_s: float, inp: SkillInput) -> None:
-        dt = self.lim.dt_s if self._last_s is None else max(0.0, now_s - self._last_s)
-        self._last_s = now_s
-        self._dt = min(dt, MAX_TICK_S)  # ticks come per picture: ramp by the real time, a stall as MAX_TICK_S
-        self.sight.update(inp, dt, abs(self.cmd.w_dps) > GATE_DPS)
+        self.clock.tick(now_s)  # ticks come per picture: ramp by the real time, a stall as MAX_TICK_S ...
+        self.sight.update(inp, self.clock.gap_s, abs(self.cmd.w_dps) > GATE_DPS)  # ... unseen time all of it
 
     def _out(self, want: Command, cam: tuple[float, float] | None = None) -> SkillOut:
-        self.cmd = ramp(self.cmd, want, self._dt, self.lim)
+        self.cmd = self.clock.ramp(self.cmd, want)
         return SkillOut(self.cmd, cam)
 
     def _halt(self, cam: tuple[float, float] | None = None) -> SkillOut:
@@ -176,7 +173,7 @@ class _Base:
         return SkillOut(STOP, cam, result, detail)
 
     def _cam_to(
-        self, at: XYTh, limit_deg: float, step_deg: float = PAN_STEP_DEG
+        self, at: XYTh, limit_deg: float, step_deg: float = PERSON_PAN_STEP_DEG
     ) -> tuple[float, float] | None:
         """The camera on the person (pan + = right), sent when it should move more than `step_deg`."""
         pan = max(-limit_deg, min(limit_deg, -self.sight.bearing(at)))

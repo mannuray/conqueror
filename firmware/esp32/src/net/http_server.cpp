@@ -144,7 +144,7 @@ esp_err_t wsHandler(httpd_req_t* req) {
   copyText(cmd, buf, f.len);
   // STOP fast path (R2.11): `stop` jumps to the queue front. link_task's StopBarrier drops any
   // drive / cam_joy posted before it, so an older drive can never restart the tank after it.
-  const bool stop = core::parseWsCommand(cmd.text, cmd.len).kind == core::WsCmdKind::kStop;
+  const bool stop = core::wsIsStop(cmd.text, cmd.len);  // review E-B6: kind first, the full parse only for a stop
   if (!linkPost(cmd, stop)) ++g_dropped;
   return ESP_OK;
 }

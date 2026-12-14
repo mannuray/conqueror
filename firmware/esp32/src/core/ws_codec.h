@@ -139,6 +139,12 @@ struct WsCommand {
 };
 
 WsCommand parseWsCommand(const char* text, size_t len);
+// Review E-B6: the httpd task's STOP fast path reads only the top-level "t" values, not every field. True for every
+// text that parseWsCommand reads as a stop (never a false no); a yes is confirmed by wsIsStop's full parse (rare).
+bool wsMaybeStop(const char* text, size_t len);
+inline bool wsIsStop(const char* text, size_t len) {
+  return wsMaybeStop(text, len) && parseWsCommand(text, len).kind == WsCmdKind::kStop;
+}
 // hello / skill_things carry their list apart from the flat command: core/thing_list.h parseThingList(text, len, out).
 
 }  // namespace core

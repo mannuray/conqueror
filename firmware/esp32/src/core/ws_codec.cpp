@@ -221,6 +221,22 @@ WsCommand refused(const char* text, size_t len) {
 
 }  // namespace
 
+bool wsMaybeStop(const char* text, size_t len) {
+  Reader r(text, len);
+  if (!r.eat('{')) return false;
+  do {
+    char key[16], t[24];  // the sizes parseWsCommand reads them with
+    if (!r.str(key, sizeof(key)) || !r.eat(':')) return false;
+    if (strcmp(key, "t") != 0) {
+      if (!r.skip()) return true;  // cannot read on: let the full parse decide
+      continue;
+    }
+    if (!r.str(t, sizeof(t))) return false;  // a "t" that is no string never parses as a stop
+    if (strcmp(t, "stop") == 0) return true;  // any "t" (a repeated key's last one is the full parse's)
+  } while (r.eat(','));
+  return false;
+}
+
 WsCommand parseWsCommand(const char* text, size_t len) {
   WsCommand c;
   Reader r(text, len);

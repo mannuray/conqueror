@@ -1,6 +1,7 @@
 #include "net/http_server.h"
 
 #include <Arduino.h>
+#include <freertos/ringbuf.h>
 #include <lwip/sockets.h>
 #include <string.h>
 
@@ -11,28 +12,20 @@
 #include "core/ws_json.h"
 #include "net/link_task.h"
 #include "net/log.h"
-#include "net/psram.h"
 
 namespace cq {
 namespace net {
 namespace {
 
-struct OutMsg {
-  int fd;
-  uint16_t len;
-  char data[core::kWsJsonMax];
-};
-struct BigMsg {  // Plan O tank check: the log / tank replies are larger than an OutMsg (they were dropped)
-  int fd;
-  uint16_t len;
-  char data[core::kWsBigMax];
-};
+// Review E-B2 (design-notes §288): every outgoing message is one variable-size item in a byte ring in PSRAM - the fd,
+// then the text - written once by the link task and sent by the httpd task straight from the ring (was: a fixed 392 B
+// or 3.6 KB queue item copied three times). One ring keeps every client's messages in the order they were sent. Its
+// size holds everything the two queues held (24 small + 2 big replies), so nothing fits less than before.
+constexpr size_t kRingBytes = 24 * 1024;  // 24 x 396 + 2 x 3 596 B, + one big item lost at the wrap
+constexpr size_t kPassBytes = 8 * 1024;  // a send pass stops after this much (the httpd task also takes drive / STOP)
 
 httpd_handle_t g_server = nullptr;
-QueueHandle_t g_out = nullptr;
-QueueHandle_t g_out_big = nullptr;  // 2 slots
-BigMsg* g_big_in = nullptr;   // review E-B1: the link task's copy into g_out_big (PSRAM)
-BigMsg* g_big_out = nullptr;  // the httpd task's copy out of it (PSRAM)
+RingbufHandle_t g_ring = nullptr;
 std::atomic<bool> g_work_pending{false};
 std::atomic<uint32_t> g_dropped{0};
 
@@ -69,18 +62,22 @@ struct SendPass {
 
 void sendWork(void*) {
   g_work_pending = false;  // cleared first: a message posted while we drain queues new work
-  static OutMsg m;         // httpd task only
   constexpr int kMaxPerPass = 16;
   SendPass pass;
-  int sent = 0;
-  while (sent < kMaxPerPass && xQueueReceive(g_out, &m, 0) == pdTRUE) {
-    ++sent;
-    pass.send(m.fd, m.data, m.len);
+  size_t bytes = 0;
+  for (int sent = 0; sent < kMaxPerPass && bytes < kPassBytes; ++sent) {
+    size_t n = 0;
+    auto* item = static_cast<uint8_t*>(xRingbufferReceive(g_ring, &n, 0));
+    if (item == nullptr) break;
+    int fd = -1;
+    memcpy(&fd, item, sizeof fd);
+    pass.send(fd, reinterpret_cast<char*>(item + sizeof fd), static_cast<uint16_t>(n - sizeof fd));
+    vRingbufferReturnItem(g_ring, item);  // only after the send: the text is read from the ring itself
+    bytes += n;
   }
-  if (xQueueReceive(g_out_big, g_big_out, 0) == pdTRUE) {
-    pass.send(g_big_out->fd, g_big_out->data, g_big_out->len);  // one big reply per pass
-  }
-  if (uxQueueMessagesWaiting(g_out) > 0 || uxQueueMessagesWaiting(g_out_big) > 0) queueSendWork();  // rest next pass
+  UBaseType_t waiting = 0;
+  vRingbufferGetInfo(g_ring, nullptr, nullptr, nullptr, nullptr, &waiting);
+  if (waiting > 0) queueSendWork();  // the rest next pass
 }
 
 void queueSendWork() {
@@ -167,11 +164,8 @@ void onSockClose(httpd_handle_t, int fd) {
 }  // namespace
 
 bool httpServerStart() {
-  // Allocated once at startup; review E-B1: in PSRAM (~16 KB), the internal RAM is WiFi's and lwIP's.
-  g_out = xQueueCreateWithCaps(24, sizeof(OutMsg), MALLOC_CAP_SPIRAM);
-  g_out_big = xQueueCreateWithCaps(2, sizeof(BigMsg), MALLOC_CAP_SPIRAM);  // Plan O: the log / tank replies
-  g_big_in = inPsram<BigMsg>();
-  g_big_out = inPsram<BigMsg>();
+  g_ring = xRingbufferCreateWithCaps(kRingBytes, RINGBUF_TYPE_NOSPLIT, MALLOC_CAP_SPIRAM);  // once, at startup
+  if (g_ring == nullptr) g_ring = xRingbufferCreate(kRingBytes, RINGBUF_TYPE_NOSPLIT);  // no PSRAM
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.server_port = board::kHttpPort;
   cfg.ctrl_port = 32768;
@@ -200,28 +194,16 @@ bool httpServerStart() {
 
 httpd_handle_t httpServer() { return g_server; }
 
-bool wsSend(int fd, const char* json, size_t len) {
-  if (g_server == nullptr || len == 0 || len > core::kWsBigMax) return false;
-  if (len > core::kWsJsonMax) {  // Plan O: a log / tank reply
-    BigMsg& b = *g_big_in;  // link_task only
-    b.fd = fd;
-    b.len = static_cast<uint16_t>(len);
-    memcpy(b.data, json, len);
-    if (xQueueSendToBack(g_out_big, &b, 0) != pdTRUE) {
-      ++g_dropped;
-      return false;
-    }
-    queueSendWork();
-    return true;
-  }
-  static OutMsg m;  // link_task only
-  m.fd = fd;
-  m.len = static_cast<uint16_t>(len);
-  memcpy(m.data, json, len);
-  if (xQueueSendToBack(g_out, &m, 0) != pdTRUE) {
-    ++g_dropped;
+bool wsSend(int fd, const char* json, size_t len) {  // link task only (the ring's one writer)
+  if (g_server == nullptr || g_ring == nullptr || len == 0 || len > core::kWsBigMax) return false;
+  void* item = nullptr;
+  if (xRingbufferSendAcquire(g_ring, &item, sizeof fd + len, 0) != pdTRUE || item == nullptr) {
+    ++g_dropped;  // full: dropped and counted, as the queues did
     return false;
   }
+  memcpy(item, &fd, sizeof fd);
+  memcpy(static_cast<uint8_t*>(item) + sizeof fd, json, len);
+  xRingbufferSendComplete(g_ring, item);
   queueSendWork();
   return true;
 }

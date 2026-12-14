@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
 from conqueror_ai.domain.drive.clock import MAX_TICK_S, STALE_GIVE_UP_S, Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
@@ -43,9 +42,7 @@ class ChaseSkill:
         self.planner = planner
         self.search_when_lost = search_when_lost
         self.settings = cost or CostSettings()
-        self.slow = Planner(
-            replace(planner.lim, v_cap_cms=min(planner.lim.v_cap_cms, planner.lim.slow_cms)), planner.w
-        )
+        self.slow = planner.slowed()  # turns and spins as the given one (was: the defaults, review S-E2)
         self.lim = planner.lim
         self.routes = RoutePlanner(self.lim)
         self.state = "start"

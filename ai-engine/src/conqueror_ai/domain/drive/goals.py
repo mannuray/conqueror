@@ -190,11 +190,11 @@ class ExploreGoal:
             d = None
         if d is not None and now_s - self._picked_s < EXPLORE_NEW_S:
             return d
-        frontier = self._frontier(cost, planner.half_w)
+        edges = frontier(cost, planner.half_w)
         grid = planner.grid(cost)
 
         def accept(i: int, j: int) -> bool:  # an unvisited frontier cell; reached ones are remembered
-            if not frontier[i, j]:
+            if not edges[i, j]:
                 return False
             p = grid.centre(i, j)
             if math.dist(p, at[:2]) <= REACHED_M:
@@ -209,17 +209,24 @@ class ExploreGoal:
         self.done = best is None
         return self._dest
 
-    @staticmethod
-    def _frontier(cost: CostMap, half_w: float) -> NDArray[np.bool_]:
-        """Seen, open 10 cm cells next to unseen space (bits under 30 x 30 cm ignored); stretches of frontier
-        under 30 cm dropped."""
-        k = max(1, round(GRID_M / cost.cell_m))
-        g = cost.n // k
-        seen = cast("NDArray[np.bool_]", cost.seen[: g * k, : g * k].reshape(g, k, g, k).any(axis=(1, 3)))
-        dist = cast("NDArray[np.float64]", cost.dist[: g * k, : g * k].reshape(g, k, g, k).min(axis=(1, 3)))
-        unseen_big = _big_parts(~seen, UNSEEN_MIN_CELLS).astype(np.uint8)
-        near_unseen = cast("NDArray[np.uint8]", cv2.dilate(unseen_big, np.ones((3, 3), np.uint8))) > 0
-        return _big_parts(seen & (dist >= half_w) & near_unseen, FRONTIER_MIN_CELLS)
+
+def frontier(cost: CostMap, half_w: float) -> NDArray[np.bool_]:
+    """Seen, open 10 cm cells next to unseen space (bits under 30 x 30 cm ignored); stretches of frontier
+    under 30 cm dropped - explore's goal, find's edges of the unseen, the EDGES question. Made once per cost
+    map and kept on it (read-only: copy before changing it)."""
+    return cost.memo(("frontier", half_w), lambda: _frontier(cost, half_w))
+
+
+def _frontier(cost: CostMap, half_w: float) -> NDArray[np.bool_]:
+    k = max(1, round(GRID_M / cost.cell_m))
+    g = cost.n // k
+    seen = cast("NDArray[np.bool_]", cost.seen[: g * k, : g * k].reshape(g, k, g, k).any(axis=(1, 3)))
+    dist = cast("NDArray[np.float64]", cost.dist[: g * k, : g * k].reshape(g, k, g, k).min(axis=(1, 3)))
+    unseen_big = _big_parts(~seen, UNSEEN_MIN_CELLS).astype(np.uint8)
+    near_unseen = cast("NDArray[np.uint8]", cv2.dilate(unseen_big, np.ones((3, 3), np.uint8))) > 0
+    out = _big_parts(seen & (dist >= half_w) & near_unseen, FRONTIER_MIN_CELLS)
+    out.flags.writeable = False
+    return out
 
 
 def _big_parts(mask: NDArray[np.bool_], min_cells: int) -> NDArray[np.bool_]:
@@ -303,7 +310,7 @@ class SearchGoal:
         if d is not None and now_s - self._picked_s < EXPLORE_NEW_S and self._still_wanted(d):
             new.dest, new.kept, new.edge = d, True, self._dest_edge
             return new
-        frontier = ExploreGoal._frontier(cost, planner.half_w)  # pyright: ignore[reportPrivateUsage]
+        edges = frontier(cost, planner.half_w)
         grid = planner.grid(cost)
 
         def accept(i: int, j: int) -> bool:  # seen floor not looked at, or an unreached edge of the unseen
@@ -311,7 +318,7 @@ class SearchGoal:
             if not cost.seen_at(*p):
                 return False
             k = looked_key(p)
-            edge = bool(frontier[i, j]) and k not in reached and k not in new.reached
+            edge = bool(edges[i, j]) and k not in reached and k not in new.reached
             if (k in looked or k in new.looked) and not edge:
                 return False
             if math.dist(p, at[:2]) <= REACHED_M:  # at the tank: looked at, and reached
@@ -322,7 +329,7 @@ class SearchGoal:
 
         ij = planner.nearest(cost, (at[0], at[1]), accept)
         new.dest = None if ij is None else grid.centre(*ij)
-        new.edge = ij is not None and bool(frontier[ij])
+        new.edge = ij is not None and bool(edges[ij])
         return new
 
     def _still_wanted(self, d: XY) -> bool:

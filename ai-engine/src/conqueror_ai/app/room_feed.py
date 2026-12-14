@@ -16,9 +16,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.domain.feed import encode_map
+from conqueror_ai.domain.map_view import note_points
 from conqueror_ai.domain.memory import NEVER, Remembered
 from conqueror_ai.domain.places import Place, Places, Refusal, where_words
-from conqueror_ai.domain.room_map import MapSnapshot, note_points
+from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.room_picture import Trail, crop, kinds, png
 from conqueror_ai.domain.types import Pose
 

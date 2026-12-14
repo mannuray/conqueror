@@ -262,3 +262,12 @@ def test_wander_destination_draws_as_before() -> None:
         assert d == g.pick(0.0, START, clear, RP, random.Random(seed))
         assert g.destination(1.0, START, clear, RP) == d  # kept: picked 1 s ago, not reached
         assert g.visited.visits  # the visit is the skill's
+
+
+def test_frontier_is_public_and_made_once_per_cost_map() -> None:
+    """Review S-E8: explore, find's edges and the EDGES question share one read-only frontier per cost map."""
+    from conqueror_ai.domain.drive.goals import frontier
+
+    c = clear_of(seen=area(-0.9, -0.9, 0.9, 0.9))
+    f = frontier(c, RP.half_w)
+    assert f is frontier(c, RP.half_w) and f.any() and not f.flags.writeable

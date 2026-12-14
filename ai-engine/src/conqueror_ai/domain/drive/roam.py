@@ -26,6 +26,7 @@ from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.goals import DestinationGoal, ExploreGoal, PointGoal, SearchGoal, WanderGoal
+from conqueror_ai.domain.drive.phases import RoamState
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
@@ -43,7 +44,7 @@ from conqueror_ai.domain.drive.shared import DRIVE_PAN_STEP_DEG, LOST_AFTER_S, P
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.objects import Glimpse
-from conqueror_ai.domain.reach import CHECK_CLOSE_M, SAME_SPOT_M
+from conqueror_ai.domain.reach import CHECK_CLOSE_M, CHECK_HITS, EDGE_IN_M, SAME_SPOT_M
 from conqueror_ai.domain.room_map import MapSnapshot
 
 # find: look again at a candidate (owner, design-notes §179, §189)
@@ -51,9 +52,7 @@ CHECK_LOOK_S = 1.5  # standing, the camera on the spot, still pictures this long
 CHECK_MAX_S = 15.0  # a check never longer than this ...
 CHECK_S_PER_M = 10.0  # ... plus this per metre it has to drive closer (review I3: 15 s covered the drive too)
 CHECK_NEAR_TOL_M = 0.05  # within CHECK_CLOSE_M and this counts as near (the way ends at about 0.5 m)
-CHECK_HITS = 2  # pictures in a close look with a maybe at the spot that confirm it (LLD §24 B, §215)
 CHECK_TRIES = 3  # checks that could not get near: then ruled out (a remembered thing is not marked gone)
-EDGE_IN_M = 0.3  # a thing seen outside the play area: its edge candidate this far inside the edge (§196)
 CANDIDATE_RETRY_S = 1.0  # pending candidates with no way to them: tried again after this long
 PLAN_TRIES = 3  # destinations tried in one tick before it counts as stuck
 # find: the second look at a glimpse, a sighting while the camera moved (LLD §25 A2, design-notes §217)
@@ -72,7 +71,9 @@ NEARER_BY_M = 0.5  # ... and by at least this much is checked first (LLD §25 B)
 Mode = Literal["wander", "explore", "find", "point"]  # find: the look round, candidates, search, chase;
 # point: SETXY - a RouteFollower to the point (review S-E1)
 
-__all__ = [  # the point settings live with RouteFollower; still importable from here
+__all__ = [  # the point settings live with RouteFollower, the shared ones in reach; still importable here
+    "CHECK_HITS",
+    "EDGE_IN_M",
     "NO_ROUTE_S",
     "POINT_DONE_M",
     "POINT_PATIENCE_S",
@@ -186,7 +187,7 @@ class RoamSkill:
         self._look_pan: float | None = None  # where the camera was last sent (find's search marks its view)
         self.chase = ChaseSkill(planner, cost, search_when_lost=False)
         self.recovery = Recovery(self.lim, planner.foot, self.lim.drive_tilt_deg)
-        self.state = "start"
+        self.state: str = RoamState.START  # point: its RouteFollower's Phase
         self.cmd = STOP
         self.route: list[XY] | None = None
         self.dest: XY | None = None
@@ -234,7 +235,7 @@ class RoamSkill:
         return SkillOut(STOP, cam)
 
     def _end(self, result: str | Result, detail: str = "") -> SkillOut:
-        self.state = "done" if result == "done" else "failed"
+        self.state = RoamState.DONE if result == "done" else RoamState.FAILED
         self.cmd = STOP
         return SkillOut(STOP, None, Result(result), detail)
 
@@ -303,7 +304,7 @@ class RoamSkill:
                 if self.memory is not None and self.kind is not None:
                     self.candidates.seed(self.memory.of_kind(self.kind))
                     if self.candidates.pending():
-                        self.state = "drive"
+                        self.state = RoamState.DRIVE
         c = inp.costs  # the run's cost maps, built once - when they carry this skill's area and settings
         if c is not None and c.area == self._area and c.settings == self.settings:
             self._costs = inp.costs
@@ -346,7 +347,7 @@ class RoamSkill:
         map_ok: bool,
         cam_still: bool = True,
     ) -> SkillOut:
-        if self.state in ("done", "failed"):
+        if self.state in (RoamState.DONE, RoamState.FAILED):
             return SkillOut(STOP)
         self.clock.tick(now_s)
         if self._t0 is None:
@@ -360,7 +361,7 @@ class RoamSkill:
         # find (§187): first the chase's look round from where it stands, then search; seen: go to it
         fix = self._inside(fix)  # seen outside the play area: never chased, its edge checked (§196)
         seen = fix is not None and fix.seen_age_s < LOST_AFTER_S
-        if self.mode == "find" and (self.state in ("start", "chase") or seen):
+        if self.mode == "find" and (self.state in (RoamState.START, RoamState.CHASE) or seen):
             self._second = None
             return self._chase(now_s, at, snap, fix, sonar_m, map_ok, cam_still)
         if self.mode == "wander" and self.seconds is not None and now_s - self._t0 >= self.seconds - 1e-9:
@@ -368,7 +369,7 @@ class RoamSkill:
         if sonar_m is not None and sonar_m < self.lim.clear_m:
             return self._end("blocked")
         # the second look (LLD §25 A2) - after the stop rules, which hold in it too (review I2)
-        if self.mode == "find" and self.state == "second":
+        if self.mode == "find" and self.state == RoamState.SECOND:
             return self._second_look(now_s, at, snap, cam_still)
         if (
             self.mode == "find"
@@ -377,21 +378,21 @@ class RoamSkill:
             and (b := self._new_glimpse(now_s, at)) is not None
         ):
             self._second = _SecondLook(b, self.state, now_s)
-            self.state, self._second_s = "second", now_s
+            self.state, self._second_s = RoamState.SECOND, now_s
             return self._second_look(now_s, at, snap, cam_still)
         cost = self._costmap(snap)
-        if self.state == "start" and self.stand_s <= 0.0:
-            self.state = "drive"
-        if self.state == "start":
+        if self.state == RoamState.START and self.stand_s <= 0.0:
+            self.state = RoamState.DRIVE
+        if self.state == RoamState.START:
             if self._start_t0 is None:
                 self._start_t0, self._pan = now_s, 0.0
                 return self._halt((0.0, self.lim.drive_tilt_deg))
             if now_s - self._start_t0 < self.stand_s - 1e-9:
                 return self._halt()
-            self.state = "drive"
+            self.state = RoamState.DRIVE
         seeing = snap.angle_trusted and snap.depth_ok
         planner = self.planner if seeing or not self.slow_untrusted else self.slow
-        finding = self.mode == "find" and self.state == "drive"
+        finding = self.mode == "find" and self.state == RoamState.DRIVE
         if finding and self.candidates.pending() and now_s >= self._retry_s:
             c = self.candidates.next(at, self._costs_for(snap), self.routes)
             self._tried_now = True
@@ -399,9 +400,9 @@ class RoamSkill:
                 self._retry_s = now_s + CANDIDATE_RETRY_S
             else:
                 self._start_check(now_s, at, c)
-        if self.state == "check":
+        if self.state == RoamState.CHECK:
             return self._checking(now_s, at, snap, planner, sonar_m, cam_still)
-        if self.state == "recover":
+        if self.state == RoamState.RECOVER:
             return self._recover(now_s, at, cost)
         return self._drive(now_s, at, cost, planner, sonar_m)
 
@@ -419,22 +420,26 @@ class RoamSkill:
             fix is None or fix.seen_age_s >= LOST_AFTER_S
         )
         if looking_round and self.state in (
-            "start",
-            "chase",
+            RoamState.START,
+            RoamState.CHASE,
         ):  # a sighting ends the opening look round (§25.8)
             pending = bool(self.candidates.pending())
             b = self._new_glimpse(now_s, at) if not pending and self._glimpses else None
             if pending or b is not None:
                 self.chase = ChaseSkill(self.planner, self.settings, search_when_lost=False)
-                self.state, self._pan = "drive", None
+                self.state, self._pan = RoamState.DRIVE, None
                 self._progress.reset()
                 if (
                     b is not None
                 ):  # a glimpse: its second look from the next tick, the stop rules in force (m4)
-                    self._second, self.state, self._second_s = _SecondLook(b, "drive", now_s), "second", now_s
+                    self._second, self.state, self._second_s = (
+                        _SecondLook(b, RoamState.DRIVE, now_s),
+                        RoamState.SECOND,
+                        now_s,
+                    )
                 return self._halt()
-        if self.state != "chase":
-            self.state = "chase"
+        if self.state != RoamState.CHASE:
+            self.state = RoamState.CHASE
             self.chase.cmd = self.cmd  # it is moving: the chase's plans start from that (review minor 4)
         inp = SkillInput(at, snap, self._costs_for(snap), fix, sonar_m, map_ok, cam_still, True)
         out = self.chase.tick(now_s, inp)
@@ -447,7 +452,7 @@ class RoamSkill:
                 self._sighting(last)  # at most REOPEN_MAX times (§24 D)
             self.chase = ChaseSkill(self.planner, self.settings, search_when_lost=False)
             self._maybe_fix = None
-            self.state = "drive"
+            self.state = RoamState.DRIVE
             self._progress.reset()
             return self._halt((0.0, self.lim.drive_tilt_deg))
         if out.result is not None:
@@ -474,7 +479,7 @@ class RoamSkill:
     # ---- stuck: the standard ways out
     def _stuck(self, now_s: float, at: XYTh) -> SkillOut:
         self.recovery.start(now_s, at)
-        self.state = "recover"
+        self.state = RoamState.RECOVER
         self._progress.reset()
         if self.mode == "wander":
             self.wander.drop()
@@ -485,7 +490,7 @@ class RoamSkill:
         if self.recovery.step == "blocked":
             return self._end("blocked")
         if out is None:  # a step finished: try driving again
-            self.state, self._pan = "drive", 0.0
+            self.state, self._pan = RoamState.DRIVE, 0.0
             return self._halt((0.0, self.lim.drive_tilt_deg))
         cmd, cam = out
         if cam is not None:
@@ -495,7 +500,7 @@ class RoamSkill:
     # ---- look again at a candidate (find, §179, §189)
     def _start_check(self, now_s: float, at: XYTh, c: Candidate) -> None:
         far = max(0.0, math.dist(at[:2], c.spot) - CHECK_CLOSE_M)  # 10 s more per metre to drive (§190 I3)
-        self._check, self.state = _Check(c, now_s, CHECK_MAX_S + CHECK_S_PER_M * far), "check"
+        self._check, self.state = _Check(c, now_s, CHECK_MAX_S + CHECK_S_PER_M * far), RoamState.CHECK
         self._progress.reset()
 
     def _end_check(self, now_s: float, near: bool) -> SkillOut:
@@ -513,7 +518,7 @@ class RoamSkill:
                 if c.tries >= CHECK_TRIES:
                     self.candidates.rule_out(c)
                 self._retry_s = now_s + CANDIDATE_RETRY_S
-        self._check, self.state, self._pan = None, "drive", 0.0
+        self._check, self.state, self._pan = None, RoamState.DRIVE, 0.0
         self._progress.reset()
         return self._halt((0.0, self.lim.drive_tilt_deg))
 
@@ -585,7 +590,9 @@ class RoamSkill:
     def _may_look_again(self) -> bool:
         """Driving, searching or driving to a check - not in the close look, the chase or a way out."""
         c = self._check
-        return self.state == "drive" or (self.state == "check" and c is not None and c.phase == "closer")
+        return self.state == RoamState.DRIVE or (
+            self.state == RoamState.CHECK and c is not None and c.phase == "closer"
+        )
 
     def _new_glimpse(self, now_s: float, at: XYTh) -> list[float] | None:
         """The newest glimpse not looked at already: its bearings to look at, or None."""

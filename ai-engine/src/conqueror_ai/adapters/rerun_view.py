@@ -12,7 +12,8 @@ from numpy.typing import NDArray
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.depth import AngleFix, Marks
 from conqueror_ai.domain.drive.skill import SkillInput, SkillOut
-from conqueror_ai.domain.room_map import MapSnapshot, map_image, skill_image
+from conqueror_ai.domain.map_view import map_image, skill_image
+from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.types import Detection, Frame, ObjectEstimate, Pose, TelemSample
 
 

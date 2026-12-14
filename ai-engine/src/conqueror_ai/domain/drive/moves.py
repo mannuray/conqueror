@@ -25,14 +25,14 @@ from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
-from conqueror_ai.domain.drive.roam import CHECK_HITS, EDGE_IN_M, nearer_candidate
+from conqueror_ai.domain.drive.roam import nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.route_follower import POINT_DONE_M, RouteFollower
 from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
 from conqueror_ai.domain.drive.shared import LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.person import PersonEst
-from conqueror_ai.domain.reach import SAME_SPOT_M
+from conqueror_ai.domain.reach import CHECK_HITS, EDGE_IN_M, SAME_SPOT_M
 from conqueror_ai.domain.room_map import MapSnapshot
 
 Area = tuple[float, float, float]  # (x, y, r) in the map frame

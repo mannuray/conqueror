@@ -13,12 +13,12 @@ progress watch / ways out (FOLLOW's replans, review B1)."""
 from __future__ import annotations
 
 import math
-from enum import StrEnum
 
 from conqueror_ai.domain.drive.clock import Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
+from conqueror_ai.domain.drive.phases import Phase
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
@@ -33,16 +33,6 @@ POINT_PROGRESS_M = 0.3  # setxy: a nearer best distance by this much is progress
 POINT_PATIENCE_S = 40.0  # ... and this long without any ends no_way (unseen floor is passable: a point behind
 # an unseen wall is explored toward until here)
 POINT_SLOW_M = 0.5  # setxy: the last stretch at the slow speed, so it stops where it was sent
-
-
-class Phase(StrEnum):
-    """Where a route follower is: RoamSkill's state words (the status line and the logs key on them)."""
-
-    START = "start"  # standing with the camera ahead (stand_s), or not yet ticked
-    DRIVE = "drive"
-    RECOVER = "recover"  # the standard ways out
-    DONE = "done"
-    FAILED = "failed"
 
 
 class RouteFollower:

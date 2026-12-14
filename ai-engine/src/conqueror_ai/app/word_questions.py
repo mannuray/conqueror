@@ -27,16 +27,16 @@ from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.goal import kind_of
-from conqueror_ai.domain.drive.goals import ExploreGoal, SearchGoal, WanderGoal
+from conqueror_ai.domain.drive.goals import SearchGoal, WanderGoal
+from conqueror_ai.domain.drive.goals import frontier as frontier_of
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.places import XY, RunFrame
-from conqueror_ai.domain.drive.roam import EDGE_IN_M
 from conqueror_ai.domain.drive.route import RouteGrid, RoutePlanner
 from conqueror_ai.domain.drive.search_book import LookedFloor, VisitLog, looked_key
 from conqueror_ai.domain.memory import Remembered, ThingMemory
 from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.objects import Located
-from conqueror_ai.domain.reach import CHECK_CLOSE_M, SAME_SPOT_M
+from conqueror_ai.domain.reach import CHECK_CLOSE_M, EDGE_IN_M, SAME_SPOT_M
 from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.types import Pose
 
@@ -274,7 +274,7 @@ def _unseen(a: _Ask) -> list[object]:
 
 def _edges(a: _Ask) -> list[object]:
     """One spot per stretch of frontier not reached yet - its nearest cell by route - nearest first."""
-    frontier = ExploreGoal._frontier(a.cost, a.planner.half_w)  # pyright: ignore[reportPrivateUsage]
+    frontier = frontier_of(a.cost, a.planner.half_w).copy()  # marked below: a copy
     reach = a.reach()
     reached = a.book.edges_reached
     g = frontier.shape[0]

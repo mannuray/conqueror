@@ -67,36 +67,42 @@ proto::AckStatus onSettingsSave(const uint8_t* p, uint8_t len) {
 
 }  // namespace
 
+// One route: the frame type and its ACK rule come from the generated message (`ack:` in body_frames.yaml).
+template <typename Msg>
+constexpr Route row(proto::AckStatus (*handler)(const uint8_t*, uint8_t)) {
+  return Route{static_cast<uint8_t>(Msg::kType), handler, Msg::kAck};
+}
+
 // ROUTES-BEGIN (later tasks add rows before ROUTES-END)
 const Route kRoutes[] PROGMEM = {
-    {static_cast<uint8_t>(proto::FrameType::kHeartbeat), onHeartbeat, false},
-    {static_cast<uint8_t>(proto::FrameType::kHelloAck), onHelloAck, false},
-    {static_cast<uint8_t>(proto::FrameType::kHelloReq), onHelloReq, false},
-    {static_cast<uint8_t>(proto::FrameType::kEspAck), onEspAck, false},
-    {static_cast<uint8_t>(proto::FrameType::kSettingSet), onSettingSet, true},
-    {static_cast<uint8_t>(proto::FrameType::kSettingGet), onSettingGet, true},
-    {static_cast<uint8_t>(proto::FrameType::kSettingsSave), onSettingsSave, true},
-    {static_cast<uint8_t>(proto::FrameType::kDrive), onDrive, false},
-    {static_cast<uint8_t>(proto::FrameType::kStop), onStop, true},
-    {static_cast<uint8_t>(proto::FrameType::kBrake), onBrake, true},
-    {static_cast<uint8_t>(proto::FrameType::kEnvelope), onEnvelope, true},
-    {static_cast<uint8_t>(proto::FrameType::kOwnerHint), onOwnerHint, false},
-    {static_cast<uint8_t>(proto::FrameType::kSafetyOverride), onSafetyOverride, true},
-    {static_cast<uint8_t>(proto::FrameType::kCalibrate), onCalibrate, true},
-    {static_cast<uint8_t>(proto::FrameType::kDriveRate), onDriveRate, false},
-    {static_cast<uint8_t>(proto::FrameType::kTurn), onTurn, true},
-    {static_cast<uint8_t>(proto::FrameType::kMove), onMove, true},
-    {static_cast<uint8_t>(proto::FrameType::kCancel), onCancel, true},
-    {static_cast<uint8_t>(proto::FrameType::kProfile), onProfile, true},
-    {static_cast<uint8_t>(proto::FrameType::kCamJoy), onCamJoy, false},
-    {static_cast<uint8_t>(proto::FrameType::kCamSet), onCamSet, true},
-    {static_cast<uint8_t>(proto::FrameType::kCamNudge), onCamNudge, true},
-    {static_cast<uint8_t>(proto::FrameType::kCamHome), onCamHome, true},
-    {static_cast<uint8_t>(proto::FrameType::kCamLock), onCamLock, true},
-    {static_cast<uint8_t>(proto::FrameType::kLed), onLed, true},
-    {static_cast<uint8_t>(proto::FrameType::kSound), onSound, true},
-    {static_cast<uint8_t>(proto::FrameType::kTone), onTone, true},
-    {static_cast<uint8_t>(proto::FrameType::kAudioMode), onAudioMode, true},
+    row<proto::HeartbeatMsg>(onHeartbeat),
+    row<proto::HelloAckMsg>(onHelloAck),
+    row<proto::HelloReqMsg>(onHelloReq),
+    row<proto::EspAckMsg>(onEspAck),
+    row<proto::SettingSetMsg>(onSettingSet),
+    row<proto::SettingGetMsg>(onSettingGet),
+    row<proto::SettingsSaveMsg>(onSettingsSave),
+    row<proto::DriveMsg>(onDrive),
+    row<proto::StopMsg>(onStop),
+    row<proto::BrakeMsg>(onBrake),
+    row<proto::EnvelopeMsg>(onEnvelope),
+    row<proto::OwnerHintMsg>(onOwnerHint),
+    row<proto::SafetyOverrideMsg>(onSafetyOverride),
+    row<proto::CalibrateMsg>(onCalibrate),
+    row<proto::DriveRateMsg>(onDriveRate),
+    row<proto::TurnMsg>(onTurn),
+    row<proto::MoveMsg>(onMove),
+    row<proto::CancelMsg>(onCancel),
+    row<proto::ProfileMsg>(onProfile),
+    row<proto::CamJoyMsg>(onCamJoy),
+    row<proto::CamSetMsg>(onCamSet),
+    row<proto::CamNudgeMsg>(onCamNudge),
+    row<proto::CamHomeMsg>(onCamHome),
+    row<proto::CamLockMsg>(onCamLock),
+    row<proto::LedMsg>(onLed),
+    row<proto::SoundMsg>(onSound),
+    row<proto::ToneMsg>(onTone),
+    row<proto::AudioModeMsg>(onAudioMode),
     // ROUTES-END
 };
 const uint8_t kRouteCount = sizeof kRoutes / sizeof kRoutes[0];

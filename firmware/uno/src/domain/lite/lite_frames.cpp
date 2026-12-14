@@ -23,13 +23,12 @@ FrameUse frameUse(uint8_t type) {
 }
 
 bool needsAck(uint8_t type) {
-  switch (static_cast<F>(type)) {
-    case F::kHeartbeat: case F::kHelloAck: case F::kHelloReq: case F::kEspAck:
-    case F::kDrive: case F::kOwnerHint: case F::kCamJoy:
-      return false;
-    default:
-      return frameUse(type) != FrameUse::kUnknown;
+  switch (frameUse(type)) {
+    case FrameUse::kHandled: return proto::frameAcked(static_cast<F>(type));  // the YAML's `ack:` flag
+    case FrameUse::kUnavailable: return true;  // every refused frame is acked: the sender learns why
+    case FrameUse::kUnknown: break;
   }
+  return false;
 }
 
 uint8_t helloCaps(bool encoders_enabled) {

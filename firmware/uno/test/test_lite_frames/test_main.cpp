@@ -76,6 +76,46 @@ void test_hw_byte() {
 }
 
 
+namespace {
+// The Lite's frame rules as they were hand-written before review U7 (three switches): the reference for every type.
+FrameUse oldUse(uint8_t type) {
+  using F = proto::FrameType;
+  switch (static_cast<F>(type)) {
+    case F::kHeartbeat: case F::kHelloAck: case F::kHelloReq: case F::kEspAck:
+    case F::kDrive: case F::kStop: case F::kBrake: case F::kEnvelope: case F::kOwnerHint:
+    case F::kCamJoy: case F::kCamSet: case F::kCamNudge: case F::kCamHome: case F::kCamLock:
+    case F::kSettingSet: case F::kSettingGet: case F::kSettingsSave:
+    case F::kSound: case F::kTone: case F::kAudioMode: case F::kLed:
+    case F::kCalibrate:
+      return FrameUse::kHandled;
+    case F::kDriveRate: case F::kTurn: case F::kMove: case F::kCancel: case F::kProfile:
+    case F::kSafetyOverride:
+      return FrameUse::kUnavailable;
+    default:
+      return FrameUse::kUnknown;
+  }
+}
+bool oldAck(uint8_t type) {
+  using F = proto::FrameType;
+  switch (static_cast<F>(type)) {
+    case F::kHeartbeat: case F::kHelloAck: case F::kHelloReq: case F::kEspAck:
+    case F::kDrive: case F::kOwnerHint: case F::kCamJoy:
+      return false;
+    default:
+      return oldUse(type) != FrameUse::kUnknown;
+  }
+}
+}  // namespace
+
+// Review U7: the ACK rule now comes from the YAML (proto::frameAcked) - the same answer as before for all 256 types.
+void test_frames_same_rules_for_every_type() {
+  for (uint16_t i = 0; i < 256; ++i) {
+    const uint8_t type = static_cast<uint8_t>(i);
+    TEST_ASSERT_EQUAL_MESSAGE(oldUse(type), lite_frames::frameUse(type), "frameUse");
+    TEST_ASSERT_EQUAL_MESSAGE(oldAck(type), lite_frames::needsAck(type), "needsAck");
+  }
+}
+
 // Uno Lite LLD §21: CALIBRATE is handled now (SELF_TEST re-runs the boot self-test; other scripts UNAVAILABLE).
 void test_calibrate_is_handled_for_self_test() {
   TEST_ASSERT_EQUAL(static_cast<int>(cq::lite_frames::FrameUse::kHandled),
@@ -85,6 +125,7 @@ void test_calibrate_is_handled_for_self_test() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_frames_driving_is_handled);
+  RUN_TEST(test_frames_same_rules_for_every_type);
   RUN_TEST(test_frames_unsupported_are_unavailable);
   RUN_TEST(test_frames_hello_caps);
   RUN_TEST(test_frames_sound_and_led_handled);

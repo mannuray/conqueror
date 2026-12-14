@@ -65,6 +65,26 @@ def _item_struct(fr: Frame, f: Field) -> list[str]:
     return lines
 
 
+def _frame_acked(model: ProtocolModel) -> list[str]:
+    """frameAcked(type): the YAML `ack:` flag by type, for routers that look up at run time."""
+    acked = [fr for fr in model.frames if fr.ack]
+    lines = [
+        "// True when the receiver of this frame type answers with ACK (`ack: true` in the YAML).",
+        "constexpr bool frameAcked(FrameType t) {",
+        "  switch (t) {",
+    ]
+    lines += [f"    case FrameType::{k_name(fr.name)}:" for fr in acked]
+    lines += [
+        "      return true;",
+        "    default:",
+        "      return false;",
+        "  }",
+        "}",
+        "",
+    ]
+    return lines
+
+
 def _struct(fr: Frame) -> list[str]:
     cls = pascal(fr.name) + "Msg"
     lines: list[str] = []
@@ -74,6 +94,7 @@ def _struct(fr: Frame) -> list[str]:
     lines += [
         f"struct {cls} {{",
         f"  static constexpr FrameType kType = FrameType::{k_name(fr.name)};",
+        f"  static constexpr bool kAck = {'true' if fr.ack else 'false'};  // the receiver ACKs it",
         f"  static constexpr uint8_t kFixedSize = {fr.fixed_size()};",
         f"  static constexpr uint8_t kMaxSize = {fr.max_payload()};",
     ]
@@ -233,6 +254,7 @@ def emit_cpp(model: ProtocolModel) -> str:
     ]
     lines += [f"  {k_name(fr.name)} = 0x{fr.type:02X}," for fr in model.frames]
     lines += ["};", ""]
+    lines += _frame_acked(model)
     for e in model.enums:
         lines += _enum(e)
     lines += _enum(EnumDef(name="EventKind", values={ev.name: ev.kind for ev in model.events}))

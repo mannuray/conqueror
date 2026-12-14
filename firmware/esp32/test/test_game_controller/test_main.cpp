@@ -4,7 +4,12 @@
 // (I4), the game cap on every DRIVE and a stopping distance from the speed (I7), Held refuses a run (I2).
 #include <unity.h>
 
+#include <stdlib.h>
+
+#include <string>
+
 #include "app/game_controller.h"
+#include "fakes/fake_ports.h"
 
 using cq::app::GameController;
 using cq::core::GameState;
@@ -12,27 +17,31 @@ using cq::core::PersonEst;
 namespace proto = cq::proto;
 
 namespace {
+constexpr int kServer = 9;  // the engine's socket
+constexpr int kPage = 3;    // an /ai page
 struct Rec {
   bool people = true;
-  int game_on = -1;  // last {"t":"game","on"} sent: 1 / 0
+  bool engine = true;  // a skill server is connected
   int env_n = 0;
   uint8_t env_cap = 0, env_lock = 0;
   bool queue_full = false;
-  int keep_away = 0, caught = 0;
+  int keep_away = 0, caught = 0, motion = 0, beeps = 0;
+  uint8_t sound = 0;
   uint16_t ended = 0;
   int asks = 0;
-  int16_t ask_cm = 0;
-  GameState last_event = GameState::kOff;
-  int16_t event_d = -2;
-  int events = 0;
   uint16_t sonar_mm = 65535;
 };
 Rec rec;
+cq::core::WsClients ws;
+cq::app::Replies out(ws);
 
 GameController::Hooks hooks() {
   GameController::Hooks h;
   h.people = [] { return rec.people; };
-  h.send_game = [](bool on) { rec.game_on = on ? 1 : 0; };
+  h.server = [] { return rec.engine ? kServer : -1; };
+  h.new_id = [] { return static_cast<int32_t>(40 + ++rec.asks); };
+  h.event_seq = [] { return 5u; };
+  h.tank_ms = [] { return 1000u; };
   h.queue_envelope = [](uint8_t cap, uint8_t, uint8_t lock) {
     if (rec.queue_full) return false;
     ++rec.env_n;
@@ -40,22 +49,45 @@ GameController::Hooks hooks() {
     rec.env_lock = lock;
     return true;
   };
-  h.keep_away = [](uint32_t) { ++rec.keep_away; };
-  h.caught = [](uint32_t) { ++rec.caught; };
+  h.queue_sound = [](uint8_t id) {
+    ++rec.beeps;
+    rec.sound = id;
+    return true;
+  };
+  h.skill_kept_away = [](uint32_t) { ++rec.keep_away; };
+  h.skill_caught = [](uint32_t) { ++rec.caught; };
+  h.motion_keep_away = [](uint32_t) { ++rec.motion; };
   h.end_run = [](uint16_t code, uint32_t) { rec.ended = code; };
-  h.ask_back = [](int16_t cm) {
-    ++rec.asks;
-    rec.ask_cm = cm;
-    return static_cast<int32_t>(40 + rec.asks);
-  };
-  h.event = [](GameState s, int16_t d, uint16_t) {
-    rec.last_event = s;
-    rec.event_d = d;
-    ++rec.events;
-  };
   h.roll_cm = [] { return static_cast<uint16_t>(3); };
   h.sonar_mm = [] { return rec.sonar_mm; };
   return h;
+}
+
+// What the engine / the pages were sent (the fake port records every reply).
+std::string lastWith(int fd, const char* needle) {
+  const auto& sent = cq::fakes::world().sent;
+  for (auto it = sent.rbegin(); it != sent.rend(); ++it) {
+    if (it->fd == fd && it->json.find(needle) != std::string::npos) return it->json;
+  }
+  return "";
+}
+int gameOn() {  // the last {"t":"game"} to the engine: 1 / 0, -1 none
+  const std::string s = lastWith(kServer, "\"t\":\"game\"");
+  return s.empty() ? -1 : (s.find("true") != std::string::npos ? 1 : 0);
+}
+bool lastEventIs(const char* state) {
+  return lastWith(kPage, "\"kind\":\"game\"").find(std::string("\"state\":\"") + state + "\"") != std::string::npos;
+}
+int16_t askCm() {
+  const std::string s = lastWith(kServer, "\"q\":\"back_ok\"");
+  const size_t at = s.find("\"cm\":");
+  return at == std::string::npos ? -1 : static_cast<int16_t>(atoi(s.c_str() + at + 5));
+}
+GameController made() {
+  GameController g;
+  g.setHooks(hooks());
+  g.setOut(&out);
+  return g;
 }
 
 void see(GameController& g, uint32_t now, int16_t d, int16_t bearing = 0, bool seen = true) {
@@ -64,8 +96,7 @@ void see(GameController& g, uint32_t now, int16_t d, int16_t bearing = 0, bool s
 
 // A game armed and playing at t = 20 ms, a person at 120 cm straight ahead.
 GameController playing() {
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   TEST_ASSERT_EQUAL_UINT16(0, g.onRunStart(true, 0));
   g.tick(1);
@@ -80,12 +111,17 @@ bool drive(GameController& g, int8_t v, int8_t w, proto::Source src = proto::Sou
 }
 }  // namespace
 
-void setUp() { rec = Rec(); }
+void setUp() {
+  rec = Rec();
+  cq::fakes::reset();
+  ws = cq::core::WsClients();
+  ws.add(kServer, 0);
+  ws.add(kPage, 0);
+}
 void tearDown() {}
 
 void test_refusals() {
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   TEST_ASSERT_EQUAL_UINT16(7060, g.onRunStart(true, 0));  // no cap measured
   g.setCap(75);
   rec.people = false;
@@ -93,12 +129,11 @@ void test_refusals() {
   TEST_ASSERT_EQUAL_UINT16(0, g.onRunStart(false, 0));    // not a game: nothing to check
   g.tick(5);
   TEST_ASSERT_EQUAL(0, rec.env_n);
-  TEST_ASSERT_EQUAL(-1, rec.game_on);
+  TEST_ASSERT_EQUAL(-1, gameOn());
 }
 
 void test_a_game_arms_the_envelope_and_waits_for_its_ack() {
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   g.onRunStart(true, 0);
   TEST_ASSERT_FALSE(g.ready());
@@ -106,14 +141,13 @@ void test_a_game_arms_the_envelope_and_waits_for_its_ack() {
   TEST_ASSERT_EQUAL(1, rec.env_n);
   TEST_ASSERT_EQUAL_UINT8(75, rec.env_cap);
   TEST_ASSERT_EQUAL_UINT8(2, rec.env_lock);  // CHILD_PLAY
-  TEST_ASSERT_EQUAL(1, rec.game_on);         // the engine starts its person stream
+  TEST_ASSERT_EQUAL(1, gameOn());         // the engine starts its person stream
   g.onEnvelopeDone(0, true, 10);
   TEST_ASSERT_TRUE(g.ready());
 }
 
 void test_the_ack_of_a_clearing_envelope_never_arms() {  // C2
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   g.onBodyOnline(0);  // the boot clear is queued ...
   g.tick(1);
@@ -127,8 +161,7 @@ void test_the_ack_of_a_clearing_envelope_never_arms() {  // C2
 }
 
 void test_an_older_game_envelope_ack_never_arms_a_later_one() {  // C2: on, off, on - only the last on arms
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   g.onRunStart(true, 0);
   g.tick(1);
@@ -145,8 +178,7 @@ void test_an_older_game_envelope_ack_never_arms_a_later_one() {  // C2: on, off,
 }
 
 void test_a_refused_game_envelope_ends_the_run_7060() {  // C2
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   g.onRunStart(true, 0);
   g.tick(1);
@@ -166,8 +198,7 @@ void test_a_failed_clear_is_sent_again() {  // final review minor
 }
 
 void test_a_full_queue_retries_the_envelope() {
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   g.onRunStart(true, 0);
   rec.queue_full = true;
@@ -179,8 +210,7 @@ void test_a_full_queue_retries_the_envelope() {
 }
 
 void test_no_ack_ends_the_run_7060() {
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   g.onRunStart(true, 0);
   g.tick(1);
@@ -194,8 +224,11 @@ void test_caught_ends_the_motion_once_and_tells_the_pages() {
   g.tick(40);
   TEST_ASSERT_EQUAL(1, rec.caught);
   TEST_ASSERT_TRUE(g.caught());
-  TEST_ASSERT_EQUAL(static_cast<int>(GameState::kCaught), static_cast<int>(rec.last_event));
-  TEST_ASSERT_EQUAL_INT16(8, rec.event_d);
+  TEST_ASSERT_TRUE(lastEventIs("caught"));
+  TEST_ASSERT_EQUAL_INT16(8, g.lastDistance());
+  TEST_ASSERT_EQUAL(1, rec.motion);  // every other primitive ends too ...
+  TEST_ASSERT_EQUAL(1, rec.beeps);   // ... and one beep
+  TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(proto::SoundId::kBlip), rec.sound);
   see(g, 60, 8);
   g.tick(60);
   TEST_ASSERT_EQUAL(1, rec.caught);  // once
@@ -213,7 +246,7 @@ void test_the_engine_gone_holds_and_ends_the_run_7066() {  // design-notes §236
   g.onEngineGone(30);
   g.tick(31);
   TEST_ASSERT_EQUAL_UINT16(7066, rec.ended);
-  TEST_ASSERT_EQUAL(static_cast<int>(GameState::kHeld), static_cast<int>(rec.last_event));
+  TEST_ASSERT_TRUE(lastEventIs("held"));
   TEST_ASSERT_FALSE(drive(g, 30, 0, proto::Source::kHuman));  // the stick too: zeros
   g.onRunEnd(40);  // the run ending does not release Held
   TEST_ASSERT_FALSE(drive(g, 30, 0));
@@ -221,7 +254,7 @@ void test_the_engine_gone_holds_and_ends_the_run_7066() {  // design-notes §236
   g.onStop(50, true);
   g.tick(51);
   TEST_ASSERT_TRUE(drive(g, 30, 0));
-  TEST_ASSERT_EQUAL(0, rec.game_on);
+  TEST_ASSERT_EQUAL(0, gameOn());
   TEST_ASSERT_EQUAL_UINT8(100, rec.env_cap);  // the envelope cleared
   TEST_ASSERT_EQUAL_UINT8(0, rec.env_lock);
 }
@@ -238,6 +271,8 @@ void test_forward_close_ahead_ends_kept_away() {
   TEST_ASSERT_FALSE(drive(g, 30, 0));  // 20 - 21 - 5 < 0: towards - zeros, and the move ends normally
   g.tick(42);
   TEST_ASSERT_EQUAL(1, rec.keep_away);
+  TEST_ASSERT_EQUAL(1, rec.motion);  // the skill word and any other primitive end, done
+  TEST_ASSERT_EQUAL(0, rec.beeps);   // kept away is no catch
 }
 
 void test_a_long_hold_ends_the_move() {  // I4: the motion's no-progress watch must never see a long hold
@@ -301,7 +336,7 @@ void test_backing_asks_the_map_first() {
   g.backing(25);
   TEST_ASSERT_FALSE(drive(g, -30, 0));  // held while asking
   TEST_ASSERT_EQUAL(1, rec.asks);
-  TEST_ASSERT_EQUAL_INT16(25, rec.ask_cm);
+  TEST_ASSERT_EQUAL_INT16(25, askCm());
   TEST_ASSERT_FALSE(drive(g, -30, 0));
   TEST_ASSERT_EQUAL(1, rec.asks);  // asked once
   g.onAnswer(41, 1, 50);
@@ -309,7 +344,7 @@ void test_backing_asks_the_map_first() {
   TEST_ASSERT_TRUE(drive(g, 0, 0));    // the backward move ended
   TEST_ASSERT_FALSE(drive(g, -30, 0, proto::Source::kHuman));  // the stick backing asks again
   TEST_ASSERT_EQUAL(2, rec.asks);
-  TEST_ASSERT_EQUAL_INT16(30, rec.ask_cm);  // no length given: 30 cm
+  TEST_ASSERT_EQUAL_INT16(30, askCm());  // no length given: 30 cm
 }
 
 void test_a_skills_backing_is_not_asked() {  // final review minor: the engine checks its own way out
@@ -380,8 +415,7 @@ void test_body_online_rearms_a_game_or_clears_when_off() {
 }
 
 void test_a_non_game_never_gates() {
-  GameController g;
-  g.setHooks(hooks());
+  GameController g = made();
   g.setCap(75);
   g.onRunStart(false, 0);
   g.tick(1);
@@ -405,6 +439,57 @@ void test_the_sonar_aside_does_not_catch() {
   see(g, 30, 60, 40);
   g.tick(30);
   TEST_ASSERT_FALSE(g.caught());
+}
+
+// Review S-B1: moved from the composition root (link_task) - the rules now live and are tested here.
+void test_in_a_game_a_blocked_move_ends_done() {  // R34 review I5
+  cq::core::PrimitiveEnd e;
+  e.reason = cq::core::EndReason::kBlocked;
+  e.ok = false;
+  GameController off = made();
+  TEST_ASSERT_EQUAL(static_cast<int>(cq::core::EndReason::kBlocked), static_cast<int>(off.filterEnd(e).reason));
+  TEST_ASSERT_FALSE(off.filterEnd(e).ok);
+  GameController g = playing();
+  TEST_ASSERT_EQUAL(static_cast<int>(cq::core::EndReason::kDone), static_cast<int>(g.filterEnd(e).reason));
+  TEST_ASSERT_TRUE(g.filterEnd(e).ok);
+  e.reason = cq::core::EndReason::kStop;  // anything else passes as it is
+  TEST_ASSERT_EQUAL(static_cast<int>(cq::core::EndReason::kStop), static_cast<int>(g.filterEnd(e).reason));
+}
+
+void test_a_stall_in_a_game_is_caught_outside_it_is_not_ours() {  // R34 review I3
+  GameController off = made();
+  TEST_ASSERT_FALSE(off.onStall(5));
+  GameController g = playing();
+  TEST_ASSERT_TRUE(g.onStall(30));
+  g.tick(31);
+  TEST_ASSERT_TRUE(g.caught());
+  TEST_ASSERT_EQUAL(1, rec.caught);
+  TEST_ASSERT_EQUAL(1, rec.beeps);
+}
+
+void test_back_ok_needs_an_engine_and_goes_to_it() {
+  GameController g = playing();
+  rec.engine = false;
+  g.backing(25);
+  TEST_ASSERT_FALSE(drive(g, -30, 0));  // no engine: refused at once (kept away), nothing asked
+  TEST_ASSERT_EQUAL(0, rec.asks);
+  TEST_ASSERT_EQUAL_STRING("", lastWith(kServer, "back_ok").c_str());
+  rec.engine = true;
+  GameController h = playing();
+  h.backing(25);
+  drive(h, -30, 0);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"skill_ask\",\"id\":41,\"q\":\"back_ok\",\"cm\":25}",
+                           lastWith(kServer, "back_ok").c_str());
+}
+
+void test_a_page_that_says_hello_hears_the_state() {  // G3 final review I1
+  GameController g = playing();
+  cq::fakes::reset();
+  g.sendState(kPage);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"t\":\"ev\",\"seq\":5,\"tank_ms\":1000,\"kind\":\"game\",\"state\":\"playing\",\"caught\":0}",
+      cq::fakes::lastTo(kPage).c_str());
+  TEST_ASSERT_EQUAL_STRING("", cq::fakes::lastTo(kServer).c_str());
 }
 
 int main(int, char**) {
@@ -435,5 +520,9 @@ int main(int, char**) {
   RUN_TEST(test_a_non_game_never_gates);
   RUN_TEST(test_the_sonar_ahead_catches_when_the_camera_reads_far);
   RUN_TEST(test_the_sonar_aside_does_not_catch);
+  RUN_TEST(test_in_a_game_a_blocked_move_ends_done);
+  RUN_TEST(test_a_stall_in_a_game_is_caught_outside_it_is_not_ours);
+  RUN_TEST(test_back_ok_needs_an_engine_and_goes_to_it);
+  RUN_TEST(test_a_page_that_says_hello_hears_the_state);
   return UNITY_END();
 }

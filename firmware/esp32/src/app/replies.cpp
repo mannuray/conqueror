@@ -10,6 +10,10 @@ void Replies::to(int fd, size_t len) {
   if (len != 0 && m_ws.contains(fd)) ports::clientSend(fd, m_json, len);
 }
 
+void Replies::send(int fd, const char* text, size_t len) {
+  if (len != 0 && m_ws.contains(fd)) ports::clientSend(fd, text, len);
+}
+
 void Replies::bigTo(int fd, size_t len) {
   if (!m_ws.contains(fd)) return;
   if (len == 0 || !ports::clientSend(fd, m_big, len)) {

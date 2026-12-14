@@ -244,3 +244,31 @@ test("setPick notifies; draw lights the picked block in col.pick", () => {
   R.RoomView.draw(ctx, m.state, R.RoomView.fit(m.state, 200, 200), col);
   assert.ok(!fills.includes("#0ff"));
 });
+
+// Review E-B5: the cells drawn apart from the rest (the page keeps them on their own canvas); the picked block's
+// flood fill done once per pick and map, not on every draw.
+test("drawCells and drawTop together are draw; the picked block is found once", () => {
+  const record = () => {
+    const calls = [];
+    return { calls, ctx: new Proxy({}, { get: (o, k) => (k in o ? o[k] : (...a) => { calls.push(k + ":" + a.join()); }), set: (o, k, v) => { o[k] = v; calls.push(k + "=" + v); return true; } }) };
+  };
+  const colours = { floor: "#111", before: "#222", low: "#f80", high: "#f00", trail: "#0af", route: "#a0f",
+    area: "#fb0", pin: "#fff", cone: "rgba(0,255,0,.2)", text: "#fff", bg: "#000", pick: "#3fe" };
+  const m = grid(30, 30, [[5, 5], [5, 6]]);
+  m.setPick({ x: centre(5, 5)[0], y: centre(5, 5)[1] });
+  const t = R.RoomView.fit(m.state, 200, 200);
+  const a = record(), b = record();
+  R.RoomView.draw(a.ctx, m.state, t, colours);
+  R.RoomView.drawCells(b.ctx, m.state, t, colours);
+  R.RoomView.drawTop(b.ctx, m.state, t, colours);
+  assert.deepEqual(b.calls, a.calls);
+  const orig = R.RoomView.blockAt;
+  let fills = 0;
+  R.RoomView.blockAt = (...x) => { fills++; return orig(...x); };
+  try {
+    m.setPick({ x: centre(5, 6)[0], y: centre(5, 6)[1] });
+    R.RoomView.drawTop(record().ctx, m.state, t, colours);
+    R.RoomView.drawTop(record().ctx, m.state, t, colours);
+    assert.equal(fills, 1);
+  } finally { R.RoomView.blockAt = orig; }
+});

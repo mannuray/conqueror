@@ -356,7 +356,7 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { $("toast").className = ""; }, 4000);
   }
   function bars(rssi) {  // the WiFi strength as Drive shows it (bridge LLD R25): markup only from numbers
-    return icon(rssi > -55 ? "wifi" : rssi > -65 ? "wifi-high" : rssi > -75 ? "wifi-low" : "wifi-zero");
+    return icon(cqVitals.WIFI_ICON[cqVitals.wifiLevel(rssi)]);
   }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   var WHAT = { wifi_save: "SAVE THE NETWORK", wifi_forget: "FORGET", wifi_mode: "SWITCH WIFI",

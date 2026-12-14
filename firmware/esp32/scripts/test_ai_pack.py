@@ -25,10 +25,10 @@ class AiPage(unittest.TestCase):
         self.assertNotIn('data-tab="inside"', out)
         self.assertNotIn('id="tInside"', out)
 
-    def test_ai_within_its_30_kb(self) -> None:
-        self.assertEqual(_PACK["AI_BUDGET"], 30 * 1024)
+    def test_ai_within_its_34_kb(self) -> None:  # R34.7: 34 KB with the GAMES card (owner 2026-11-09)
+        self.assertEqual(_PACK["AI_BUDGET"], 34 * 1024)
         size = len(gzip.compress(_PACK["assemble_page"](PROJECT, "/ai"), compresslevel=9, mtime=0))
-        self.assertLessEqual(size, 30 * 1024)
+        self.assertLessEqual(size, 34 * 1024)
 
     def test_a_missing_marker_is_named(self) -> None:
         with tempfile.TemporaryDirectory() as d:

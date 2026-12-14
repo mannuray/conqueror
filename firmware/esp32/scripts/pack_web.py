@@ -13,7 +13,8 @@
 - Every page: the shared look (bridge LLD R28) - <!--CQ:THEME--> in its <head> becomes web/theme.css and web/theme.js.
 - Every page: the one top bar (bridge LLD R29) - <!--CQ:BAR--> becomes web/bar.css, web/bar.html and web/bar.js.
 - /ai, /logo, /settings: the status strip (bridge LLD R30) - <!--CQ:STRIP--> becomes web/strip.css, strip.html, and
-  tank_model.js + strip.js (R31: the model and its view).
+  vitals.js + tank_model.js + strip.js (R31: the model and its view; S-W1: the shared battery curve / WiFi levels).
+- /: <!--CQ:VITALS--> becomes web/vitals.js (review S-W1: Drive uses the same battery curve and WiFi levels).
 - /, /ai, /logo, /settings: the one link (bridge LLD R31) - <!--CQ:LINK--> becomes web/link.js.
 - Every page: whole-line // comments in its scripts and /* */ in its styles go (bridge LLD R31.5).
 - Every page: its icons from web/icons.json (scripts/icons.py, bridge LLD R25) - <!--icon:NAME--> markers and one
@@ -24,6 +25,7 @@ Also runnable alone: python3 scripts/pack_web.py [project_dir]
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import pathlib
 import re
@@ -38,6 +40,12 @@ _HERE = pathlib.Path(__file__).resolve().parent if "__file__" in globals() else 
 sys.path.insert(0, str(_HERE))
 import cq_icons as icons
 
+# The page-size budget policy (review S-W1, web review 2026-11-04): each page has a gzipped budget, checked at every
+# build; a page over it fails the build. The budget guards load time over the tank's WiFi and the app partition
+# (2.875 MB), so it is never raised to let a change in - the change pays for itself first (shared code instead of
+# copies, a // comment instead of a /* */ one: // lines are stripped when packing, /* */ in scripts are not, fewer
+# bytes elsewhere on the page). Only the owner raises a budget, for a new feature a page cannot fit otherwise, and
+# the raise is written next to the budget with the plan and date (as below).
 PAGE_BUDGET = 25 * 1024
 HELP_BUDGET = 16 * 1024
 LOGO_BUDGET = 32 * 1024  # Plan N4 (Tank Logo LLD §21.9): /logo, gzipped, words included; R25: 26 KB with icons; R28: 28 KB with the shared look; R29: 30 KB with the top bar; R30: 32 KB with the status strip (owner)
@@ -182,9 +190,23 @@ def with_strip(text: str, project: pathlib.Path, page: str) -> str:
     if "</style" in css.lower():
         raise SystemExit("pack_web: web/strip.css contains </style, which would end its <style> early")
     markup = (web / "strip.html").read_text(encoding="utf-8")
-    code = ((web / "tank_model.js").read_text(encoding="utf-8") + (web / "strip.js").read_text(encoding="utf-8")).replace(
-        "</", "<\\/")  # the model (R31) then its view; never closes its <script>
+    code = "".join((web / f).read_text(encoding="utf-8") for f in ("vitals.js", "tank_model.js", "strip.js")).replace(
+        "</", "<\\/")  # the shared vitals (S-W1), the model (R31), then its view; never closes its <script>
     return text.replace(STRIP_MARKER, f"<style>\n{css}</style>\n{markup}<script>\n{code}</script>", 1)
+
+
+VITALS_MARKER = "<!--CQ:VITALS-->"
+
+
+def with_vitals(text: str, project: pathlib.Path, page: str) -> str:
+    """The shared battery curve and WiFi levels (review S-W1): VITALS_MARKER becomes <script>vitals.js</script>, for a
+    page without the status strip (Drive); a strip page gets vitals.js with the strip. Using cqVitals with neither fails."""
+    if VITALS_MARKER not in text:
+        if "cqVitals." in text and STRIP_MARKER not in text and "var cqVitals" not in text:
+            raise SystemExit(f"pack_web: {page} uses cqVitals but has no {VITALS_MARKER} or {STRIP_MARKER}")
+        return text
+    code = (project / "web" / "vitals.js").read_text(encoding="utf-8").replace("</", "<\\/")
+    return text.replace(VITALS_MARKER, f"<script>\n{code}</script>", 1)
 
 
 LINK_MARKER = "<!--CQ:LINK-->"
@@ -256,9 +278,15 @@ def assemble_page(project: pathlib.Path, uri: str, keep_comments: bool = False) 
     if not raw:
         return raw
     table = icons.load(web / "icons.json")
-    text = with_link(with_strip(with_bar(with_theme(raw.decode("utf-8"), project, uri), project, uri), project, uri), project, uri)
+    text = with_vitals(with_link(with_strip(with_bar(with_theme(raw.decode("utf-8"), project, uri), project, uri), project, uri), project, uri), project, uri)
     text = icons.expand(text, table, uri)
     return (text if keep_comments else strip_comments(text)).encode("utf-8")
+
+
+def etag(data: bytes) -> str:
+    """Review E-B3: an asset's tag, from its bytes as served - a changed page (an OTA update) gets a new tag, so
+    `Cache-Control: no-cache` still shows it at once, while an unchanged one is answered 304 Not Modified."""
+    return '"' + hashlib.sha1(data).hexdigest()[:16] + '"'
 
 
 def c_array(name: str, data: bytes) -> str:
@@ -319,12 +347,14 @@ def build(project: pathlib.Path) -> None:
         "  const uint8_t* data;",
         "  size_t len;",
         "  bool gzip;",
+        "  const char* etag;  // review E-B3: quoted, from the bytes",
         "};",
         "inline const Asset kAssets[] = {",
     ]
-    for i, (uri, ctype, _, zipped) in enumerate(assets):
+    for i, (uri, ctype, data, zipped) in enumerate(assets):
         flag = "true" if zipped else "false"
-        out.append(f'  {{"{uri}", "{ctype}", kAsset{i}, sizeof(kAsset{i}), {flag}}},')
+        tag = etag(data).replace('"', '\\"')
+        out.append(f'  {{"{uri}", "{ctype}", kAsset{i}, sizeof(kAsset{i}), {flag}, "{tag}"}},')
     out += [
         "};",
         "constexpr size_t kAssetCount = sizeof(kAssets) / sizeof(kAssets[0]);",

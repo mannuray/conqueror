@@ -233,3 +233,26 @@ test("babyLine clamps: never under 40 cm, follow beyond back-off, at most 14 min
 test("babyLine: the follow distance stays beyond the back-off one even left empty (G3 final review M1)", () => {
   assert.ok(A.babyLine(LESSON, 150, "", 5).trimEnd().endsWith("BABYGAME 150 160 5"));
 });
+
+// Review E-B5: a binary feed message's header is decoded once (headText), then handed to splitFrame / splitMap.
+test("headText reads the header; splitFrame takes it ready instead of decoding again", () => {
+  const buf = frame({ seq: 7, boxes: [] }, [0xff, 0xd8], null);
+  const text = A.headText(buf);
+  assert.equal(JSON.parse(text).seq, 7);
+  assert.deepEqual(A.splitFrame(buf, text).header, A.splitFrame(buf).header);
+  assert.equal(A.splitFrame(buf, '{"seq":9,"cam":2,"depth":0}').header.seq, 9);  // the given text is the one read
+  assert.equal(A.headText(new ArrayBuffer(2)), null);
+  const short = new ArrayBuffer(8);
+  new DataView(short).setUint32(0, 100);
+  assert.equal(A.headText(short), null);
+});
+
+test("marksColours fills a kept array again: the old picture's colours cleared", () => {
+  const into = new Uint8ClampedArray(2 * 1 * 4);
+  A.marksColours(new Uint8Array([2, 1]), 2, 1, into);
+  assert.deepEqual(Array.from(into.slice(0, 4)), [235, 40, 40, 179]);
+  const same = A.marksColours(new Uint8Array([0, 3]), 2, 1, into);
+  assert.equal(same, into);
+  assert.deepEqual(Array.from(into), [0, 0, 0, 0, 255, 150, 30, 179]);
+  assert.deepEqual(Array.from(A.marksColours(new Uint8Array([0, 3]), 2, 1)), Array.from(into));
+});

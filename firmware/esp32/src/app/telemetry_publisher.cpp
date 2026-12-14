@@ -7,16 +7,22 @@ uint32_t TelemetryPublisher::tankMs() const {
   return m_link.snapshot().fast_valid ? m_link.snapshot().fast.uno_ms : 0;
 }
 
-// LLD R5: td (every div-th TELEM_FAST) / tds (each new TELEM_SLOW) to the clients that asked for them.
+// LLD R5: td (every div-th TELEM_FAST) / tds (each new TELEM_SLOW) to the clients that asked for them. Review E-B6:
+// tds is the same for everyone, so it is built once (in the big buffer, free on the link task meanwhile).
 void TelemetryPublisher::sendDebug(bool fast, bool slow) {
   const core::TankSnapshot& s = m_link.snapshot();
   core::WsClients& ws = m_out.clients();
+  size_t tds = 0;
+  bool tds_built = false;
   for (size_t i = 0; i < ws.count(); ++i) {
     const int fd = ws.fdAt(i);
     const uint8_t div = ws.debugDiv(fd);
     if (div == 0) continue;
     if (fast && s.fast_count % div == 0) m_out.to(fd, core::jsonTd(m_out.buf(), m_out.cap(), ws.nextDebugSeq(fd), s));
-    if (slow) m_out.to(fd, core::jsonTds(m_out.buf(), m_out.cap(), s));  // the buffer is shared: built per client
+    if (!slow) continue;
+    if (!tds_built) tds = core::jsonTds(m_out.big(), m_out.bigCap(), s);
+    tds_built = true;
+    m_out.send(fd, m_out.big(), tds);
   }
 }
 

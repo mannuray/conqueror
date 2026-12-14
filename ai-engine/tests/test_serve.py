@@ -595,6 +595,33 @@ async def test_home_saved_after_each_word(bridge: FakeBridge, tmp_path: Path) ->
         await s.close()
 
 
+async def test_home_saved_off_the_event_loop(bridge: FakeBridge, tmp_path: Path) -> None:
+    """Review 2026-12-14 E-E3: the save (compress + fsync, 7-35 ms) runs in a worker thread, so telemetry, the
+    lease frames and the person stream keep going; the home on disk is the newest."""
+    import threading
+
+    store = stored_home(tmp_path)
+    threads: list[int] = []
+    real = store.save
+
+    def counted(name: str, home: Any) -> None:
+        real(name, home)
+        threads.append(threading.get_ident())  # after the write: the test reads the file next
+
+    store.save = counted  # type: ignore[method-assign]
+    s = await serving(bridge, home="h", store=store)
+    try:
+        loop_thread = threading.get_ident()
+        await bridge.to_skill_server({"t": "skill_start", "id": 1, "skill": "wander", "s": 5})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 1)
+        await until(lambda: len(threads) == 1)
+        assert threads[0] != loop_thread
+        home = store.load("h")
+        assert home is not None and home.runs == ("r0", s.app.world.run_id)
+    finally:
+        await s.close()
+
+
 async def test_ctrl_c_saves_the_home_and_sends_nothing(bridge: FakeBridge, tmp_path: Path) -> None:
     store = stored_home(tmp_path)
     s = await serving(bridge, Maker(lambda: Scripted(None)), home="h", store=store)

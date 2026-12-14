@@ -429,6 +429,8 @@ class ServeApp:
         self.stream = PersonStream(world, self._send_person, perception.bridge_now_s)
         self.last_result: Result | None = None  # the last word's ending (CAUGHT when the bridge caught it)
         self._home_saved_s = -math.inf  # when a move last saved the home (HOME_SAVE_S)
+        self._home_next: Home | None = None  # the newest home waiting for the writer (review E-E3)
+        self._home_task: asyncio.Task[None] | None = None  # the writer: one save at a time, off the loop
         # held while a word's skill ticks in its thread: the questions copy or change the run's memory
         # between ticks (final review I1)
         self._tick_lock = threading.Lock()
@@ -470,7 +472,11 @@ class ServeApp:
                     await asyncio.wait_for(stop.wait(), RECONNECT_S)
         finally:
             # a word is only ever running inside _session, whose clean-up dropped it (silently: the bridge's
-            # close rule ends the program with 7052); the home is saved here, once
+            # close rule ends the program with 7052); the home is saved here, once, after a save in flight
+            if self._home_task is not None and not self._home_task.done():
+                self._home_next = None
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(self._home_task)
             self._save_home()
             pstop.set()
             pump.cancel()
@@ -642,7 +648,7 @@ class ServeApp:
             self._note({"t": "skill_area", "run": ev.run, "r_m": ev.r_m})
         if isinstance(ev, Run):
             if self.book.run is not None:
-                self._save_home()  # a run's end: what it learned is kept (not after every move, §29.3)
+                self._save_home_soon()  # a run's end: what it learned is kept (not after every move, §29.3)
             self.book.start(ev.run)
             if pose is not None:  # the pose at the run's start is its origin; else the next one
                 self.book.on_pose(pose)
@@ -817,7 +823,7 @@ class ServeApp:
             return
         if call.skill in MOVES:
             self._home_saved_s = now
-        self._save_home()
+        self._save_home_soon()
 
     def _first_pan(self, call: SkillCall) -> float:
         """A game word keeps the camera where it points (FACE may have panned it to the person, design-notes
@@ -922,8 +928,40 @@ class ServeApp:
         if self._earlier is not None:
             self.places = Places(self._earlier.places)
 
-    def _save_home(self) -> None:
+    def _home_now(self) -> Home | None:
+        """What a save now would write (a copy: the map and memory may change while it is written)."""
         if self.home is None or not self._connected_once:  # a session that never connected learned nothing
+            return None
+        w = self.world
+        return Home.from_run(w.map_run.room, w.memory, self._earlier, w.run_id, self.places.all())
+
+    def _save_home_soon(self) -> None:
+        """Save in a worker thread (review 2026-12-14 E-E3: compress + fsync took 7-35 ms on the event loop,
+        in the `skill_run` handler just before the first word's lease frames). One write at a time; a newer
+        home waiting replaces an older one, so the file ends as the newest."""
+        home = self._home_now()
+        if home is None:
+            return
+        self._home_next = home
+        if self._home_task is None or self._home_task.done():
+            self._home_task = asyncio.get_running_loop().create_task(self._home_writer())
+
+    async def _home_writer(self) -> None:
+        while (home := self._home_next) is not None:
+            self._home_next = None
+            print(await asyncio.to_thread(self._write_home, self._home_store(), home))
+
+    def _write_home(self, store: HomeStore, home: Home) -> str:
+        assert self.home is not None
+        try:
+            store.save(self.home, home)
+        except OSError as e:
+            return f"home '{self.home}' not saved ({e})"
+        return f"home '{self.home}' saved"
+
+    def _save_home(self) -> None:
+        """The session's last save, here and now (the helper is stopping)."""
+        if self.home is None or not self._connected_once:
             return
         from conqueror_ai.app.drive import end_home
 

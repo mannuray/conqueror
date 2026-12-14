@@ -860,3 +860,43 @@ def test_escape_run_never_backs_in_its_route_recovery(monkeypatch: pytest.Monkey
     assert run and any(p.cmds[k].v_cms > 0 for k in run)  # it ran
     assert all(p.cmds[k].v_cms >= 0 for k in run)  # never backed in the run
     assert "search" in p.states[run[-1] :]
+
+
+# ---- the 2026-12-14 review (docs/reviews/2026-12-14-solid-efficiency-review.md B1-B3)
+def test_follow_replan_keeps_its_speed() -> None:
+    """B1: a replan (the person walked on) does not start the route from STOP - no drop beyond the ramp."""
+    person = (1.6 + FRONT_M, 0.0)
+    p = play(FollowSkill(LIM, 12.0, 1.0), person, limit_s=14.0, walk=(0.25, 0.0))
+    step = game_skills.GAME_RAMP_CMS2 * LIM.dt_s
+    drops = [
+        a.v_cms - b.v_cms
+        for (a, b, sa, sb) in zip(p.cmds, p.cmds[1:], p.states, p.states[1:], strict=False)
+        if sa == sb == "follow" and a.v_cms > 0 and b.v_cms > 0
+    ]
+    assert drops and max(drops) <= step + 1e-6
+
+
+def test_game_ramp_uses_the_time_between_ticks() -> None:
+    """B2: ticks 50 ms apart ramp half as much per tick as 100 ms apart (25 cm/s per s, owner §263)."""
+    b = game_skills._Base(LIM)  # pyright: ignore[reportPrivateUsage]
+    want = Command(30.0, 0.0)
+    for i, t in enumerate((0.0, 0.05, 0.10)):
+        b._clock(t, make_input(at=None, snap=None, map_ok=True))  # pyright: ignore[reportPrivateUsage]
+        v0 = b.cmd.v_cms
+        b._out(want)  # pyright: ignore[reportPrivateUsage]
+        if i > 0:
+            assert b.cmd.v_cms - v0 <= game_skills.GAME_RAMP_CMS2 * 0.05 + 1e-6
+
+
+def test_follow_route_keeps_the_play_area() -> None:
+    """B3: FOLLOW's route drives on the run's cost map with its play area (LLD §28.3)."""
+    area = (0.0, 0.0, 1.5)
+    f = FollowSkill(LIM, 10.0, 0.5)
+    seen = PersonEst(True, 1.2, 0.0, 0, 0.5, 0)
+    from tests.test_drive_roam import open_snap
+
+    for k in range(3):
+        inp = make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, area=area, person=seen)
+        f.tick(T0_S + 0.1 * k, inp)
+    route = f._route  # pyright: ignore[reportPrivateUsage]
+    assert route is not None and route._area == area  # pyright: ignore[reportPrivateUsage]

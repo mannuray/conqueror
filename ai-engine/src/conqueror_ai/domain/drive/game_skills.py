@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+from conqueror_ai.domain.drive.chase import MAX_TICK_S
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, ramp
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner
@@ -137,6 +138,12 @@ class Sight:
         return math.atan2(self.xy[1] - at[1], self.xy[0] - at[0])
 
 
+def area_of(inp: SkillInput) -> tuple[float | None, XY | None]:
+    """The run's play area (radius, centre) for a route a game skill drives (review 2026-12-14 B3, §28.3)."""
+    a = None if inp.costs is None else inp.costs.area
+    return (None, None) if a is None else (a[2], (a[0], a[1]))
+
+
 class _Base:
     """The ramp, the clock, the endings and a spin to a heading, shared by the three skills."""
 
@@ -146,15 +153,17 @@ class _Base:
         self.cmd = STOP
         self.state = "start"
         self._last_s: float | None = None
+        self._dt = self.lim.dt_s  # the time since the last tick, for the ramp (review 2026-12-14 B2)
         self._pan: float | None = None
 
     def _clock(self, now_s: float, inp: SkillInput) -> None:
         dt = self.lim.dt_s if self._last_s is None else max(0.0, now_s - self._last_s)
         self._last_s = now_s
+        self._dt = min(dt, MAX_TICK_S)  # ticks come per picture: ramp by the real time, a stall as MAX_TICK_S
         self.sight.update(inp, dt, abs(self.cmd.w_dps) > GATE_DPS)
 
     def _out(self, want: Command, cam: tuple[float, float] | None = None) -> SkillOut:
-        self.cmd = ramp(self.cmd, want, self.lim.dt_s, self.lim)
+        self.cmd = ramp(self.cmd, want, self._dt, self.lim)
         return SkillOut(self.cmd, cam)
 
     def _halt(self, cam: tuple[float, float] | None = None) -> SkillOut:
@@ -478,7 +487,9 @@ class EscapeSkill(_Base):
             point=self._spot,
             stand_s=0.0,
             slow_at_point=False,
-            slow_untrusted=False,  # the camera looks back at the person; behind is always unknown (§263)
+            slow_untrusted=False,
+            area_m=area_of(inp)[0],
+            centre=area_of(inp)[1],  # the camera looks back at the person; behind is always unknown (§263)
         )
         self.state = "run"
         return self._running(now_s, at, inp, cam)
@@ -627,10 +638,21 @@ class FollowSkill(_Base):
             )  # no curve reaches the spot: hold, the camera on them (§250)
             return self._halt(cam)
         if self._route is None or self._goal is None or math.dist(goal, self._goal) > REPLAN_M:
-            self._route, self._goal = (
-                RoamSkill(self._planner, "point", point=goal, stand_s=0.0, slow_at_point=False),
-                goal,
+            old = self._route
+            area_m, centre = area_of(inp)
+            new = RoamSkill(
+                self._planner,
+                "point",
+                point=goal,
+                stand_s=0.0,
+                slow_at_point=False,
+                area_m=area_m,
+                centre=centre,
             )
+            new.cmd = self.cmd  # it is moving: the new route starts from that (review 2026-12-14 B1, §247)
+            if old is not None:  # ... and keeps its progress watch, so a wedged FOLLOW still finds a way out
+                new.recovery, new._progress = old.recovery, old._progress  # pyright: ignore[reportPrivateUsage]
+            self._route, self._goal = new, goal
         self.state = "follow"
         out = self._route.tick(now_s, inp)
         if out.result is not None:  # there, or no way for now: wait facing them and plan again

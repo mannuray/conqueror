@@ -4522,3 +4522,30 @@ classDiagram
 - **skill_call:** `find`, `wander`, `explore` carrying a `run` the RunBook is not `ready` for end `no_frame` (7064):
   the engine missed that run's `skill_run` / `skill_area`, so its play area is unknown.
 - **GotoMove `seen`:** a fix counts only if seen since the move's first tick (the goal and its fix last between words).
+
+### 28.x Review fixes in the game skills (design-notes §286, 2026-12-14)
+
+```mermaid
+classDiagram
+  class _Base {
+    -_dt : the time since the last tick, clamped at MAX_TICK_S
+    +_clock(now, inp)
+    +_out(want) ramp(cmd, want, _dt)
+  }
+  class FollowSkill {
+    -_route : RoamSkill
+    replan: new route .cmd = current cmd, keeps recovery + progress watch
+  }
+  class EscapeSkill
+  class area_of {
+    (radius, centre) of inp.costs.area
+  }
+  _Base <|-- FollowSkill
+  _Base <|-- EscapeSkill
+  FollowSkill --> area_of
+  EscapeSkill --> area_of
+```
+
+- The ramp uses the measured tick time (ticks come per picture), not `lim.dt_s`.
+- FOLLOW's replan keeps the command it is driving and the progress watch / ways out of the route it replaces.
+- The routes ESCAPE and FOLLOW build carry the run's play area, so they drive on the run's cost map.

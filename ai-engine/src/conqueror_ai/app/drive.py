@@ -23,6 +23,7 @@ import asyncio
 import datetime
 import random
 import sys
+import threading
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -240,6 +241,8 @@ async def _session(
     skill = make_skill(m, kit.lim, kit.cfg.cost, world.memory, seed)
     stop = asyncio.Event()
     p = Perception(link, cam, world, kit.det, kit.depth, kit.rec)
+    tick_lock = threading.Lock()  # each picture goes into the World between the skill's ticks (S-E6)
+    p.guard(tick_lock)
     p.start(stop, drive.run(stop))
     for _ in range(100):  # both links up before the first move
         if link.connected and drive.connected and p.last_telem_s > 0:
@@ -266,7 +269,7 @@ async def _session(
     if kit.rec is not None:  # every decision beside the recording (LLD §19.6), one head with serve's words
         call = mission_call(m.action, m.thing, m.seconds, m.area_m)
         log = word_log(kit.rec.folder, call, seed, kit.lim, kit.cfg.cost, world.memory)
-    runner = SkillRunner(world, p, drive, log, status, view=kit.view)
+    runner = SkillRunner(world, p, drive, log, status, view=kit.view, tick_lock=tick_lock)
     try:
         result, detail = await runner.run(skill)
     finally:

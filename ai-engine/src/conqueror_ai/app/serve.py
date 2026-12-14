@@ -46,7 +46,7 @@ from conqueror_ai.app.page_hub import MakeDetector, PageHub
 from conqueror_ai.app.paths import DEFAULT_HOST
 from conqueror_ai.app.room_feed import RoomWorld
 from conqueror_ai.app.run_book import RunBook
-from conqueror_ai.app.runner import TICK_S, TickView
+from conqueror_ai.app.runner import TickView
 from conqueror_ai.app.seeing_pass import SeeingPass
 from conqueror_ai.app.teach import Teacher, run_export
 from conqueror_ai.app.word_session import Gates, WordSession
@@ -88,26 +88,7 @@ class ServePerception(Protocol):
 
     def listen(self, fn: Callable[[], None]) -> None: ...
 
-
-class _OnePuller:
-    """The runner's pictures through the session's lock: one puller of next_picture at a time."""
-
-    def __init__(self, p: ServePerception, lock: asyncio.Lock) -> None:
-        self.p, self.lock = p, lock
-
-    @property
-    def t0(self) -> float:  # perception's start, the skill's clock (it counts its own times)
-        return self.p.t0
-
-    async def next_picture(self, timeout_s: float) -> object:
-        async with self.lock:
-            return await self.p.next_picture(timeout_s)
-
-    def state(self, now: float) -> str | None:
-        return self.p.state(now)
-
-    def failure(self) -> str | None:
-        return self.p.failure()
+    def guard(self, lock: threading.Lock) -> None: ...
 
 
 class ServeApp:
@@ -141,10 +122,11 @@ class ServeApp:
         self._connecting = True
         self._connected_once = False
         self._closing = False  # Ctrl-C / stop: run() saves the home once at the end
-        self._lock = asyncio.Lock()  # one puller of pictures: the pump between words, a word's runner
         # held while a word's skill ticks in its thread: the questions copy or change the run's memory
-        # between ticks (final review I1)
+        # between ticks (final review I1), and Perception's loop puts each picture into the World between
+        # them (review S-E6)
         tick_lock = threading.Lock()
+        perception.guard(tick_lock)
         self.pages = PageHub(link, world, names, perception, feed)
         self.homes = HomeKeeper(home, store, world, tick_lock, lambda: self._connected_once)
         self.notes = Notes(record)
@@ -157,7 +139,7 @@ class ServeApp:
             link,
             world,
             lambda: self.pages.names,
-            _OnePuller(perception, self._lock),
+            perception,  # its loop puts the pictures into the World; a word's runner waits for each
             self.homes,
             Gates(self.pages.learning, lambda: self.stream.on, lambda: self._closing),
             skills=skills,
@@ -221,8 +203,7 @@ class ServeApp:
         at the first connect; ThingsRefused when the bridge refuses the things list."""
         self.homes.load()
         pstop = asyncio.Event()
-        self.perception.start(pstop)
-        pump = asyncio.create_task(self._pump(pstop))
+        self.perception.start(pstop)  # its picture loop: pictures into the World, between words too
         feed = self.pages.tasks(
             pstop, self._telemetry, self._room_world, self.places, self.home, lambda: self.words.busy
         )
@@ -241,9 +222,6 @@ class ServeApp:
             # close rule ends the program with 7052); the home is saved here, once, after a save in flight
             await self.homes.finish()
             pstop.set()
-            pump.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await pump
             for t in feed:
                 t.cancel()
             await asyncio.gather(*feed, return_exceptions=True)
@@ -310,20 +288,6 @@ class ServeApp:
                 self.stream.on = ev.on
             else:  # Lost: the events end
                 return
-
-    # ---- between words
-    async def _pump(self, stop: asyncio.Event) -> None:
-        """Pictures into the World between words (a word's runner pulls its own)."""
-        while not stop.is_set():
-            if self.words.busy:
-                await asyncio.sleep(TICK_S)
-                continue
-            try:
-                async with self._lock:
-                    await self.perception.next_picture(TICK_S)
-            except Exception as e:  # a picture that fails is skipped; the next one may not
-                print(f"picture failed: {type(e).__name__}: {e}")
-                await asyncio.sleep(TICK_S)
 
     def _place_spot(self, name: str) -> tuple[float, float] | None:
         """GOTO's place: the name's GO THERE spot on the map now (LLD §23.3), None for a name it hasn't."""

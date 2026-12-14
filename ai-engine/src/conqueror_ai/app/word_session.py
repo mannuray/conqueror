@@ -74,9 +74,10 @@ class WordSession:
         view: TickView | None = None,
         record: Path | None = None,
     ) -> None:
-        """pictures: the runner's pictures (one puller at a time). skills: builds a word's skill (tests
-        script one). places: a name on the map -> its GO THERE spot. tick_lock: held while the skill ticks.
-        record: each word's decisions in record/word-<seq>-<id>/decisions.jsonl."""
+        """pictures: Perception (its loop puts each picture into the World; the runner waits for each).
+        skills: builds a word's skill (tests script one). places: a name on the map -> its GO THERE spot.
+        tick_lock: held while the skill ticks. record: each word's decisions in
+        record/word-<seq>-<id>/decisions.jsonl."""
         self.link, self.world, self.names, self.pictures = link, world, names, pictures
         self.homes, self.gates, self.skills, self.places = homes, gates, skills, places
         self.tick_lock, self.publisher, self.view, self.record = tick_lock, publisher, view, record

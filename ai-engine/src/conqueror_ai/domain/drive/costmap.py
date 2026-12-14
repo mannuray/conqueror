@@ -72,7 +72,8 @@ class CostMap:
         ij = self.cell_of(x, y)
         return ij is not None and bool(self.seen[ij])
 
-    def _cells(self, xy: FloatArray) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.bool_]]:
+    def cells(self, xy: FloatArray) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.bool_]]:
+        """(..., 2) points -> their cells' i, j and whether inside the map (i, j are 0 where not)."""
         ij = np.floor((xy + self.half_m) / self.cell_m).astype(np.int64)
         inside = cast("NDArray[np.bool_]", np.all((ij >= 0) & (ij < self.n), axis=-1))
         ij = cast("NDArray[np.int64]", np.where(inside[..., None], ij, 0))
@@ -80,7 +81,7 @@ class CostMap:
 
     def dist_many(self, xy: FloatArray) -> FloatArray:
         """dist_m for an (..., 2) array of points (the body's outline)."""
-        i, j, inside = self._cells(xy)
+        i, j, inside = self.cells(xy)
         return np.where(inside, self.dist[i, j], 0.0)
 
     def marks_within(
@@ -110,7 +111,7 @@ class CostMap:
         near_out_m, full at keep_out_m) plus the unknown cost (unless unknown_counts is False - ESCAPE's
         run speed, §263), capped at MAX_COST; 1 in an obstacle or outside."""
         s = self.settings
-        i, j, inside = self._cells(xy)
+        i, j, inside = self.cells(xy)
         d = np.where(inside, self.dist[i, j], 0.0)
         near = s.near_cost * np.clip((s.near_out_m - d) / (s.near_out_m - s.keep_out_m), 0.0, 1.0)
         unknown = np.where(inside & ~self.seen[i, j] & unknown_counts, s.unknown_cost, 0.0)

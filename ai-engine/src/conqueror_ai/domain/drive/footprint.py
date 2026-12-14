@@ -42,6 +42,15 @@ class Footprint:
         o = self.outline if pts is None else pts
         return np.stack([p[0] + o[:, 0] * c - o[:, 1] * s, p[1] + o[:, 0] * s + o[:, 1] * c], axis=1)
 
+    def world_all(self, poses: list[XYTh]) -> FloatArray:
+        """The outline at every pose at once: (poses, points, 2) (review 2026-12-14 E-E1)."""
+        d = np.asarray(poses, dtype=np.float64).reshape(-1, 3)
+        c, s = np.cos(d[:, 2])[:, None], np.sin(d[:, 2])[:, None]
+        o = self.outline
+        x = d[:, 0, None] + o[:, 0] * c - o[:, 1] * s
+        y = d[:, 1, None] + o[:, 0] * s + o[:, 1] * c
+        return np.stack([x, y], -1)
+
     @staticmethod
     def dense(at: XYTh, poses: list[XYTh]) -> list[XYTh]:
         """The poses with others between, none more than SWEEP_STEP_DEG / SWEEP_STEP_M from the last."""
@@ -108,14 +117,15 @@ class Footprint:
             return False
         if not seen:
             return True
-        under = (self.world(at, o) for o in (self.outline, self.body))
-        now = {cost.cell_of(float(x), float(y)) for xy in under for x, y in xy}
-        for p in self.dense(at, poses):
-            for x, y in self.world(p):
-                c = cost.cell_of(float(x), float(y))
-                if c is None or (c not in now and not cost.seen[c]):
-                    return False
-        return True
+        dense = self.dense(at, poses)
+        if not dense:
+            return True
+        now = np.zeros_like(cost.seen)  # the cells under the body now
+        for o in (self.outline, self.body):
+            i, j, ins = cost.cells(self.world(at, o))
+            now[i[ins], j[ins]] = True
+        i, j, ins = cost.cells(self.world_all(dense))  # every pose's outline at once (E-E2)
+        return bool(ins.all() and (now[i, j] | cost.seen[i, j]).all())
 
     def _outside_now(self, cost: CostMap, at: XYTh, marks: FloatArray) -> FloatArray:
         """The marks without the low ones inside the outline at `at` (the tank is on them: not real)."""
@@ -158,18 +168,23 @@ class Footprint:
         unknown_counts: bool = True,
     ) -> float:
         """The dearest cell the outline meets along the move (only within ahead_m of `at` when given)."""
-        best = 0.0
-        for p in self.dense(at, poses):
-            if ahead_m is not None and math.dist(p[:2], at[:2]) > ahead_m + 1e-9:
-                break
-            best = max(best, float(cost.outline_cost(self.world(p), unknown_counts).max()))
-        return best
+        dense = self.dense(at, poses)
+        if ahead_m is not None and dense:  # up to the first pose beyond ahead_m
+            d = np.asarray(dense, dtype=np.float64)
+            beyond = np.hypot(d[:, 0] - at[0], d[:, 1] - at[1]) > ahead_m + 1e-9
+            if beyond.any():
+                dense = dense[: int(np.argmax(beyond))]
+        if not dense:
+            return 0.0
+        return max(0.0, float(cost.outline_cost(self.world_all(dense), unknown_counts).max()))
 
     def mean_cost(self, cost: CostMap, at: XYTh, poses: list[XYTh]) -> float:
         """The mean over the move of the dearest cell the outline meets at each pose (the fan's score: the
         highest alone is met at the start for every move beside a wall, so it can't tell moving away)."""
         dense = self.dense(at, poses)
-        return sum(float(cost.outline_cost(self.world(p)).max()) for p in dense) / max(1, len(dense))
+        if not dense:
+            return 0.0
+        return float(cost.outline_cost(self.world_all(dense)).max(axis=1).mean())  # all poses at once (E-E1)
 
     @staticmethod
     def spin_poses(at: XYTh, left: bool, deg: float = 90.0) -> list[XYTh]:

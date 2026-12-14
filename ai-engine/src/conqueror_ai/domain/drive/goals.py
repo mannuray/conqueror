@@ -15,7 +15,6 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.drive.costmap import CostMap
 from conqueror_ai.domain.drive.curves import XYTh
 from conqueror_ai.domain.drive.limits import Limits
@@ -112,7 +111,8 @@ class WanderGoal:
         d = self._dest
         if d is not None and math.dist(d, at[:2]) > REACHED_M and now_s - self._picked_s < WANDER_NEW_S:
             return d, True
-        reach = planner.costs(cost, (at[0], at[1]))  # spots behind a wall are skipped, not tried and dropped
+        # spots behind a wall are skipped, not tried and dropped
+        reach = planner.reachable(cost, (at[0], at[1]))
         best: tuple[float, XY] | None = None
         for radii in (WANDER_RADII_M, WANDER_NEAR_RADII_M):
             if best is None:
@@ -125,7 +125,7 @@ class WanderGoal:
         at: XYTh,
         cost: CostMap,
         planner: RoutePlanner,
-        reach: FloatArray,
+        reach: NDArray[np.bool_],
         radii: tuple[float, ...],
         rng: random.Random,
     ) -> tuple[float, XY] | None:
@@ -137,7 +137,7 @@ class WanderGoal:
                 a = at[2] + math.radians(k)
                 p = (at[0] + r * math.cos(a), at[1] + r * math.sin(a))
                 room = cost.dist_m(*p)
-                if room < open_m or not cost.seen_at(*p) or reach[planner.grid_of(*p)] == math.inf:
+                if room < open_m or not cost.seen_at(*p) or not reach[planner.grid_of(*p)]:
                     continue
                 score = math.cos(math.radians(bearing_deg(at, p))) + ROOM_W * min(room, 1.0)
                 score += NOVEL_W * self._novelty(p, now_s) + rng.gauss(0.0, WANDER_NOISE)

@@ -256,3 +256,15 @@ def test_the_quick_planner_is_about_twice_as_quick() -> None:
         t_new, t_ref = min(t_new, run(new)), min(t_ref, run(ref))
     print(f"quick {t_new * 1000:.0f} ms, today's {t_ref * 1000:.0f} ms, {t_ref / t_new:.2f}x")
     assert t_ref / t_new >= 1.5
+
+
+def test_reachable_is_where_the_costs_are_finite() -> None:
+    """Review E-E6: wander's reachability without a whole-map search - the same cells as Dijkstra's finite
+    costs, from open starts, starts inside a mark and starts off the map."""
+    rng = random.Random(56)
+    for _ in range(30):
+        c, corners = _random_map(rng)
+        p = RoutePlanner()
+        starts = [(rng.uniform(-3.9, 3.9), rng.uniform(-3.9, 3.9)) for _ in range(4)]
+        for a in [*starts, corners[0], (50.0, 0.0)]:
+            assert np.array_equal(p.reachable(c, a), np.isfinite(p.costs(c, a)))

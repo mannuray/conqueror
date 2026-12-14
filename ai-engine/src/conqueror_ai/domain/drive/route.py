@@ -10,8 +10,11 @@ import heapq
 import itertools
 import math
 from collections.abc import Callable
+from typing import cast
 
+import cv2
 import numpy as np
+from numpy.typing import NDArray
 
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.drive.costmap import CostMap
@@ -199,6 +202,20 @@ class RoutePlanner:
         if s is None:
             return None
         return self._dijkstra(grid, s, accept)[1]
+
+    def reachable(self, cost: CostMap, start: XY) -> NDArray[np.bool_]:
+        """Per 10 cm grid cell whether a route from start reaches it - `costs()` finite, without the costs
+        (review E-E6): the 8-connected part of the open cells the start's cell is in (a step goes to any open
+        neighbour, diagonals too, so the parts are what the search reaches); all False off the map."""
+        grid = self._grid_for(cost)
+        g = grid.g
+        s = grid.of(*start)
+        if s is None:
+            return np.zeros((g, g), np.bool_)
+        open_ = np.isfinite(grid.factor).astype(np.uint8)
+        open_[s] = 1  # the start cell is always open (the tank is there)
+        labels = cast("NDArray[np.int32]", cv2.connectedComponents(open_, connectivity=8)[1])
+        return labels == labels[s]
 
     def costs(self, cost: CostMap, start: XY) -> FloatArray:
         """The route cost from start to every 10 cm grid cell (Dijkstra), inf where unreachable."""

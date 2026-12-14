@@ -24,6 +24,7 @@ Also runnable alone: python3 scripts/pack_web.py [project_dir]
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import pathlib
 import re
@@ -261,6 +262,12 @@ def assemble_page(project: pathlib.Path, uri: str, keep_comments: bool = False) 
     return (text if keep_comments else strip_comments(text)).encode("utf-8")
 
 
+def etag(data: bytes) -> str:
+    """Review E-B3: an asset's tag, from its bytes as served - a changed page (an OTA update) gets a new tag, so
+    `Cache-Control: no-cache` still shows it at once, while an unchanged one is answered 304 Not Modified."""
+    return '"' + hashlib.sha1(data).hexdigest()[:16] + '"'
+
+
 def c_array(name: str, data: bytes) -> str:
     lines = [f"inline const uint8_t {name}[] = {{"]
     for i in range(0, len(data), 20):
@@ -319,12 +326,14 @@ def build(project: pathlib.Path) -> None:
         "  const uint8_t* data;",
         "  size_t len;",
         "  bool gzip;",
+        "  const char* etag;  // review E-B3: quoted, from the bytes",
         "};",
         "inline const Asset kAssets[] = {",
     ]
-    for i, (uri, ctype, _, zipped) in enumerate(assets):
+    for i, (uri, ctype, data, zipped) in enumerate(assets):
         flag = "true" if zipped else "false"
-        out.append(f'  {{"{uri}", "{ctype}", kAsset{i}, sizeof(kAsset{i}), {flag}}},')
+        tag = etag(data).replace('"', '\\"')
+        out.append(f'  {{"{uri}", "{ctype}", kAsset{i}, sizeof(kAsset{i}), {flag}, "{tag}"}},')
     out += [
         "};",
         "constexpr size_t kAssetCount = sizeof(kAssets) / sizeof(kAssets[0]);",

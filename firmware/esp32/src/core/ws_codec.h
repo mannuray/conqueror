@@ -8,11 +8,9 @@
 
 #include "core/keep_out.h"
 #include "logo/generated/words.h"
+#include "logo/wire_types.h"
 
 namespace cq {
-namespace logo {
-enum class SkillEnd : uint8_t;  // logo/run_controller.h
-}
 namespace core {
 
 enum class WsCmdKind : uint8_t {

@@ -7,7 +7,7 @@
 #include "core/json_reader.h"
 #include "core/ws_codec_internal.h"
 #include "core/motion_config.h"
-#include "logo/run_controller.h"
+#include "logo/wire_types.h"
 #include "cq_protocol.h"
 
 namespace cq {

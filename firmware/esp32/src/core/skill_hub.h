@@ -12,7 +12,7 @@
 #include "core/drive_lease.h"
 #include "core/keep_out.h"
 #include "core/things_store.h"
-#include "logo/program.h"
+#include "logo/wire_types.h"
 
 namespace cq {
 namespace core {

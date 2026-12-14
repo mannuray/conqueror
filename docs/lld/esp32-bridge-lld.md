@@ -4381,8 +4381,7 @@ classDiagram
   learning / person / the page announce; SkillHub = `ThingsStore` + `DriveLease` + `AskSlot`; `MotionController` owns
   its calibration (`setCpm`, `resetCpm`, `resetRoll`, `setGyroScale`, each saving itself). `logo/wire_types.h` (AskQ,
   SkillKind, SkillEnd, MoveEnd) breaks the core ↔ logo include loop.
-- **Not done:** one generated descriptor per engine word (S-B4); `test_engine_word_golden` pins every word's wire JSON
-  and Logo text for whoever does it (it needs a schema in `words.yaml`).
+- **Then done (2026-12-15):** one generated descriptor per engine word (S-B4) - R36.1.
 
 ```mermaid
 classDiagram
@@ -4414,4 +4413,67 @@ sequenceDiagram
     H->>R: return item
   end
   H->>H: re-queue if items remain
+```
+
+### R36.1 The engine words from one generated table (review S-B4, 2026-12-15; Tank Logo LLD §29.10)
+- `logogen` emits, from the `wire:` blocks in `words.yaml`, `gen::SkillKind`, `gen::AskQ`, `gen::WireKey` /
+  `kWireKeys[]` and one `gen::EngineWord` per skill (`kSkills[]`) and per question (`kAsks[]`): its `kWords` index,
+  wire name, `run`, `look_for`, `game`, `person` (a game word), `value` (gives a value) and up to two keys.
+- `logo/wire_types.h` names the generated enums (`using SkillKind = gen::SkillKind`) and reads the rows:
+  `engineWord(k)`, `isMapAsk` (= `run`), `isGameWord` (= `person`), `carriesLookFor`, `givesValue`, `isNewMove`
+  (`look_for` and no value). The enum order is the old one (the game words last), so no stored value changes.
+- **Readers, each one loop over the row's keys instead of a switch per word:** `Compiler::role` (skill or question by
+  the word's index); `effectWord` (the Logo name); `Mapper::engineInputs` (inputs → `Action`: thing / person, spot,
+  GOTO's place, SETXY's two numbers, a number into its slot, LOOKSTILL's seconds as ms); `actionText`
+  (`engineText`); `jsonSkillStart` / `jsonSkillAsk` (`wireArgs`: `"key":value`, GOTO by name `"place"`, then
+  `"look_for"`; `"run"` when the row says so; `"game":true` only on a `game` row in a game run).
+  `RunController::carryAi` uses `givesValue` / `carriesLookFor`. Gone: `kSkillNames`, `kAskNames`, `kAskArgs`,
+  `kSkillWords`, `kAskWords`, the compiler's 28 skill / question rows, `moveArg` / `gameArg` / `skillArg`,
+  `gameSkill` / `moveSkill` / `inputs`, and the text switches.
+- **Unchanged:** every byte on the wire and every Logo text (`test_engine_word_golden`, untouched, green); the web
+  pages (`words.json` has no `wire`). Bridge flash 1 445 491 → 1 444 403 B; static RAM 78 620 B (same).
+
+```mermaid
+classDiagram
+  class EngineWord {
+    <<generated words.h>>
+    +uint8 word
+    +const char* wire
+    +bool run
+    +bool look_for
+    +bool game
+    +bool person
+    +bool value
+    +uint8 n_keys
+    +WireKey keys[2]
+  }
+  class wire_types_h { <<logo>> +engineWord(SkillKind|AskQ) +isMapAsk() +isGameWord() +carriesLookFor() +givesValue() +isNewMove() }
+  class Compiler { +role(word, arg) WordRole }
+  class Mapper { +ask() +skill() -engineInputs(EngineWord) -setNumber(WireKey, milli) }
+  class effects_text { <<logo>> -engineText(EngineWord, Action) -keyText(WireKey) }
+  class ws_json_skill { <<core>> +jsonSkillStart() +jsonSkillAsk() -wireArgs() -wireKey() -runArg() }
+  class RunController { +carryAi() }
+  wire_types_h ..> EngineWord : kSkills / kAsks
+  Compiler ..> EngineWord
+  Mapper ..> wire_types_h
+  effects_text ..> wire_types_h
+  ws_json_skill ..> wire_types_h
+  RunController ..> wire_types_h
+```
+
+```mermaid
+sequenceDiagram
+  participant V as Vm (EFFECT kSkill, sub = SkillKind)
+  participant M as Mapper
+  participant G as gen::kSkills[sub]
+  participant R as RunController
+  participant J as jsonSkillStart
+  V->>M: Effect(kind, sub, args)
+  M->>G: keys, game
+  M->>M: one input per key into Action
+  M-->>R: Action
+  R->>G: carriesLookFor / givesValue / isNewMove
+  R->>J: Action (+ LOOKFOR thing), run
+  J->>G: wire name, run, keys, look_for
+  J-->>R: {"t":"skill_start","id":7,"run":3,"skill":"goto_near","to":[x,y],"cm":45}
 ```

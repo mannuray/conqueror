@@ -114,10 +114,11 @@ def test_costs_inf_where_walled() -> None:
         + box(1.5, -0.6, 2.5, -0.5)
     )
     p = RoutePlanner()
-    costs = p.costs(CostMap(snap(walls)), (0.0, 0.0))
-    i, j = p.grid_of(2.0, 0.0)
+    c = CostMap(snap(walls))
+    costs = p.costs(c, (0.0, 0.0))
+    i, j = p.grid(c).cell(2.0, 0.0)
     assert math.isinf(costs[i, j])
-    i, j = p.grid_of(1.0, 1.0)
+    i, j = p.grid(c).cell(1.0, 1.0)
     assert 1.0 < costs[i, j] < 3.0
 
 

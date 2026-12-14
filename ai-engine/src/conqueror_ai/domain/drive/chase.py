@@ -64,7 +64,7 @@ class ChaseSkill:
         self._progress = ProgressWatch(self.recovery, self.settings.stuck_s)  # on the map
         self._spin_turned = TurnMeter()  # the search turn
         self._costs: CostMaps | None = None  # this tick's cost maps (the play area is in them)
-        self._own: tuple[MapSnapshot, CostMaps] | None = None  # built here when not handed in
+        self._own: CostMaps | None = None  # built here when not handed in
         self._target: tuple[float, float] | None = None  # the thing approached last (the viewer)
         self._cam_pan: float | None = None  # where the camera was last sent (None: not by this skill)
         self._seen_at: float | None = None  # when the target was last seen
@@ -96,9 +96,8 @@ class ChaseSkill:
         """This tick's cost maps: those handed in (roam's, with its play area), else one set per snapshot."""
         if self._costs is not None and self._costs.snap is snap:
             return self._costs
-        if self._own is None or self._own[0] is not snap:
-            self._own = (snap, CostMaps(snap, self.settings, None))
-        return self._own[1]
+        self._own = CostMaps.of(self._own, snap, self.settings, None)
+        return self._own
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         """One tick (LLD §19.4): the pose, the target (`inp.fix`), the echo, the flags and the room map with

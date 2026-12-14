@@ -131,13 +131,14 @@ class WanderGoal:
     ) -> tuple[float, XY] | None:
         """The best-scoring open, seen, reachable spot on these circles round the tank, or None."""
         open_m = self._sweep_r_m + cost.settings.keep_out_m  # a spot it can stand and turn on (~25 cm)
+        grid = planner.grid(cost)
         best: tuple[float, XY] | None = None
         for r in radii:
             for k in range(0, 360, WANDER_STEP_DEG):
                 a = at[2] + math.radians(k)
                 p = (at[0] + r * math.cos(a), at[1] + r * math.sin(a))
                 room = cost.dist_m(*p)
-                if room < open_m or not cost.seen_at(*p) or not reach[planner.grid_of(*p)]:
+                if room < open_m or not cost.seen_at(*p) or not reach[grid.cell(*p)]:
                     continue
                 score = math.cos(math.radians(bearing_deg(at, p))) + ROOM_W * min(room, 1.0)
                 score += NOVEL_W * self._novelty(p, now_s) + rng.gauss(0.0, WANDER_NOISE)
@@ -190,11 +191,12 @@ class ExploreGoal:
         if d is not None and now_s - self._picked_s < EXPLORE_NEW_S:
             return d
         frontier = self._frontier(cost, planner.half_w)
+        grid = planner.grid(cost)
 
         def accept(i: int, j: int) -> bool:  # an unvisited frontier cell; reached ones are remembered
             if not frontier[i, j]:
                 return False
-            p = planner.grid_centre(i, j)
+            p = grid.centre(i, j)
             if math.dist(p, at[:2]) <= REACHED_M:
                 self._visited.add(self._key(p))
                 return False
@@ -202,7 +204,7 @@ class ExploreGoal:
 
         # the cheapest frontier is the first an outward search reaches (review M1: no whole-map search)
         ij = planner.nearest(cost, (at[0], at[1]), accept)
-        best = None if ij is None else (0.0, planner.grid_centre(*ij))
+        best = None if ij is None else (0.0, grid.centre(*ij))
         self._dest, self._picked_s = (None if best is None else best[1]), now_s
         self.done = best is None
         return self._dest
@@ -302,9 +304,10 @@ class SearchGoal:
             new.dest, new.kept, new.edge = d, True, self._dest_edge
             return new
         frontier = ExploreGoal._frontier(cost, planner.half_w)  # pyright: ignore[reportPrivateUsage]
+        grid = planner.grid(cost)
 
         def accept(i: int, j: int) -> bool:  # seen floor not looked at, or an unreached edge of the unseen
-            p = planner.grid_centre(i, j)
+            p = grid.centre(i, j)
             if not cost.seen_at(*p):
                 return False
             k = looked_key(p)
@@ -318,7 +321,7 @@ class SearchGoal:
             return True
 
         ij = planner.nearest(cost, (at[0], at[1]), accept)
-        new.dest = None if ij is None else planner.grid_centre(*ij)
+        new.dest = None if ij is None else grid.centre(*ij)
         new.edge = ij is not None and bool(frontier[ij])
         return new
 

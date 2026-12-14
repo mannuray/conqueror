@@ -281,8 +281,7 @@ class RoamSkill:
 
     def _costs_for(self, snap: MapSnapshot) -> CostMaps:
         """One set of cost maps per snapshot (kept by identity), the play area in them (LLD §19.3)."""
-        if self._costs is None or self._costs.snap is not snap:
-            self._costs = CostMaps(snap, self.settings, self._area)
+        self._costs = CostMaps.of(self._costs, snap, self.settings, self._area)
         return self._costs
 
     def _costmap(self, snap: MapSnapshot) -> CostMap:

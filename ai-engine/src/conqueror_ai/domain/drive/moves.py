@@ -123,8 +123,7 @@ class _Move:
         c = inp.costs
         if c is not None and c.snap is snap and c.area == self.area and c.settings == self._settings:
             return c
-        if self._costs is None or self._costs.snap is not snap:
-            self._costs = CostMaps(snap, self._settings, self.area)
+        self._costs = CostMaps.of(self._costs, snap, self._settings, self.area)
         return self._costs
 
     def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:

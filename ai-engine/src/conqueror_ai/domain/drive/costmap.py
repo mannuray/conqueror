@@ -5,6 +5,7 @@ open floor is free. Nothing is grown into unseen space (design-notes §166)."""
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Hashable
 from typing import cast
 
 import cv2
@@ -55,6 +56,14 @@ class CostMap:
         d = cast("NDArray[np.float32]", cv2.distanceTransform(free, cv2.DIST_L2, cv2.DIST_MASK_PRECISE))
         self.dist: FloatArray = d[1:-1, 1:-1].astype(np.float64) * self.cell_m
         self._pad: BoolArray = np.pad(lethal, 1, constant_values=True)  # the map's edge is lethal too
+        self._memo: dict[Hashable, object] = {}  # what is worked out from this map once (`memo`)
+
+    def memo[T](self, key: Hashable, make: Callable[[], T]) -> T:
+        """A value worked out from this cost map, made at the first ask and kept with it (the route grid, the
+        frontier): the map never changes, so neither does the value, and it goes when the map goes."""
+        if key not in self._memo:
+            self._memo[key] = make()
+        return cast("T", self._memo[key])
 
     def cell_of(self, x: float, y: float) -> tuple[int, int] | None:
         ix, iy = math.floor((x + self.half_m) / self.cell_m), math.floor((y + self.half_m) / self.cell_m)

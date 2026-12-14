@@ -25,8 +25,9 @@ from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
-from conqueror_ai.domain.drive.roam import CHECK_HITS, POINT_DONE_M, RoamSkill, nearer_candidate
+from conqueror_ai.domain.drive.roam import CHECK_HITS, EDGE_IN_M, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
+from conqueror_ai.domain.drive.route_follower import POINT_DONE_M, RouteFollower
 from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
 from conqueror_ai.domain.drive.shared import LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
@@ -68,7 +69,7 @@ def lead_m(cmd: Command) -> float:
     return max(0.0, cmd.v_cms) / 100 * PERSON_LEAD_S
 
 
-_ENDS = {Result.DONE: "done", Result.NO_WAY: "no_route", Result.BLOCKED: "blocked"}  # GOTO from RoamSkill's
+_ENDS = {Result.DONE: "done", Result.NO_WAY: "no_route", Result.BLOCKED: "blocked"}  # GOTO's from its route's
 
 
 class _Move:
@@ -137,8 +138,8 @@ class _Move:
 
 
 class GotoMove(_Move):
-    """GOTO / GOTO.NEAR / GOTO.FOR: RoamSkill's "point" mode (its plan, drive, ways out) to a map point, with
-    the move's ends round it. near_m: done once the lens is this near the spot (the way may end beside a
+    """GOTO / GOTO.NEAR / GOTO.FOR: a RouteFollower (plan, drive, ways out) to a map point, with the move's
+    ends round it. near_m: done once the lens is this near the spot (the way may end beside a
     thing's marks); for_s: ends `time`. look_for: ends `seen` (a sighting inside the area), `glimpse` (a new
     one, not toward a known maybe nor looked at again), `nearer` (a maybe much nearer than the spot, §25 B).
     The camera ends ahead (goto, goto_for) or on the spot (goto_near)."""
@@ -156,20 +157,19 @@ class GotoMove(_Move):
         cost: CostSettings | None = None,
         rng: random.Random | None = None,
     ) -> None:
+        """rng: unused (a route to a point draws no random numbers); kept for the callers."""
         super().__init__(planner.lim, book, look_for, area)
+        self.planner = planner
         self.to, self.near_m, self.for_s = to, near_m, for_s
         self._settings = cost or CostSettings()
         self.routes = RoutePlanner(self.lim)
-        self.roam = RoamSkill(
+        self.follower = RouteFollower(
             planner,
-            "point",
-            rng=rng or random.Random(0),
+            to,
             cost=self._settings,
             area_m=None if area is None else area[2],
             centre=None if area is None else area[:2],
-            point=to,
             stand_s=0.0,  # the camera is already ahead (the serve's first cam); a Logo search is many moves
-            book=self.book,
             near_m=near_m or 0.0,
             # GOTO / GOTO.FOR's own finish (design-notes §283); GOTO.NEAR keeps the old one (ends on the lens)
             done_m=POINT_DONE_M if near_m is not None else GOTO_DONE_M,
@@ -179,10 +179,32 @@ class GotoMove(_Move):
 
     @property
     def state(self) -> str:
-        return self.ended or self.roam.state
+        return self.ended or self.follower.phase
 
     def debug(self) -> dict[str, object]:
-        return {**self.roam.debug(), "to": self.to, "ended": self.ended}
+        c = self.book.candidates  # the keys the viewer and the logs read, as when a RoamSkill drove it
+        return {
+            **self.follower.debug(),
+            "pending": [p.spot for p in c.pending()],
+            "ruled_out": c.ruled_out(),
+            "check": None,
+            "check_phase": None,
+            "second": None,
+            "looked": [],
+            "to": self.to,
+            "ended": self.ended,
+        }
+
+    def _edge_candidate(self, fix: TargetFix | None) -> None:
+        """The thing seen outside the play area: a candidate at the area's edge nearest it, EDGE_IN_M inside
+        (§196) - as every roam leaves one (GOTO drove a RoamSkill before review S-E1)."""
+        a = self.area
+        if fix is None or a is None:
+            return
+        d = math.dist((fix.x_m, fix.y_m), a[:2])
+        if d > a[2]:
+            k = (a[2] - EDGE_IN_M) / d
+            self.book.candidates.add((a[0] + (fix.x_m - a[0]) * k, a[1] + (fix.y_m - a[1]) * k))
 
     def _end_cam(self, at: XYTh) -> tuple[float, float]:
         if self.near_m is None:
@@ -214,8 +236,11 @@ class GotoMove(_Move):
             self._t0 = now_s
             if not self._inside(self.to):
                 return self._end("outside_area")
-        self._observe(inp, glimpses=False)  # the roam adds the glimpses itself
-        out = self.roam.tick(now_s, inp)
+        self._observe(inp, glimpses=False)
+        self.book.glimpses.add(inp.glimpses)  # every glimpse, LOOKFOR or not (for the GLIMPSES question)
+        if not self.follower.done and inp.map_ok and inp.at is not None and inp.snap is not None:
+            self._edge_candidate(inp.fix)
+        out = self.follower.tick(now_s, inp)
         self.cmd = out.cmd
         if out.cam is not None:
             self._pan = out.cam[0]
@@ -231,7 +256,7 @@ class GotoMove(_Move):
             return self._end("person", self._end_cam(at))
         if self.for_s is not None and now_s - self._t0 >= self.for_s - 1e-9:
             return self._end("time", self._end_cam(at))
-        if self.near_m is not None and self.roam.planner.lens_distance(at, self.to) <= self.near_m:
+        if self.near_m is not None and self.planner.lens_distance(at, self.to) <= self.near_m:
             return self._end("done", self._end_cam(at))
         if self.look_for:
             if self._seen(now_s, inp.fix):

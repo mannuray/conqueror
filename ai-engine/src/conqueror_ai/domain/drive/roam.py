@@ -29,6 +29,15 @@ from conqueror_ai.domain.drive.goals import DestinationGoal, ExploreGoal, PointG
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
+from conqueror_ai.domain.drive.route_follower import (
+    NO_ROUTE_S,
+    POINT_DONE_M,
+    POINT_PATIENCE_S,
+    POINT_PROGRESS_M,
+    POINT_SLOW_M,
+    START_STAND_S,
+    RouteFollower,
+)
 from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
 from conqueror_ai.domain.drive.shared import DRIVE_PAN_STEP_DEG, LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
@@ -47,13 +56,6 @@ CHECK_TRIES = 3  # checks that could not get near: then ruled out (a remembered 
 EDGE_IN_M = 0.3  # a thing seen outside the play area: its edge candidate this far inside the edge (§196)
 CANDIDATE_RETRY_S = 1.0  # pending candidates with no way to them: tried again after this long
 PLAN_TRIES = 3  # destinations tried in one tick before it counts as stuck
-START_STAND_S = 1.0  # at the start: stand with the camera ahead so the map takes still pictures
-POINT_DONE_M = 0.15  # setxy: the tank's centre this near the point is there (play tolerance, spec 0 §1.1)
-NO_ROUTE_S = 5.0  # setxy: no route to the point for this long ends no_way
-POINT_PROGRESS_M = 0.3  # setxy: a nearer best distance by this much is progress ...
-POINT_PATIENCE_S = 40.0  # ... and this long without any ends no_way (unseen floor is passable: a point behind
-# an unseen wall is explored toward until here)
-POINT_SLOW_M = 0.5  # setxy: the last stretch at the slow speed, so it stops where it was sent
 # find: the second look at a glimpse, a sighting while the camera moved (LLD §25 A2, design-notes §217)
 SECOND_LOOK_S = 1.5  # still pictures this long at each look
 SECOND_LOOK_MAX_S = 4.0  # a look never longer than this (a camera that never settles, as the chase's sweep)
@@ -67,7 +69,20 @@ NEARER_FACTOR = 0.6  # driving to a check, a pending candidate nearer than this 
 NEARER_BY_M = 0.5  # ... and by at least this much is checked first (LLD §25 B)
 
 
-Mode = Literal["wander", "explore", "find", "point"]  # find: the look round, candidates, search, chase
+Mode = Literal["wander", "explore", "find", "point"]  # find: the look round, candidates, search, chase;
+# point: SETXY - a RouteFollower to the point (review S-E1)
+
+__all__ = [  # the point settings live with RouteFollower; still importable from here
+    "NO_ROUTE_S",
+    "POINT_DONE_M",
+    "POINT_PATIENCE_S",
+    "POINT_PROGRESS_M",
+    "POINT_SLOW_M",
+    "START_STAND_S",
+    "Mode",
+    "RoamSkill",
+    "nearer_candidate",
+]
 
 
 @dataclass
@@ -125,44 +140,49 @@ class RoamSkill:
     ) -> None:
         """area_m: stay within this many metres of where the run starts (None: anywhere it can reach). Find:
         memory = the things confirmed so far (its spots of `kind` are checked first; one not there is marked
-        gone), kind = the thing sought (§189). point: setxy's map point (mode "point": a route to it on the
-        cost map, done within POINT_DONE_M, no route for NO_ROUTE_S ends no_way). centre: the play area's
-        centre (None: round the run's first pose); only with area_m (§21.2). slow_at_point: the last
-        POINT_SLOW_M at the slow speed (setxy's exact stop); False for FOLLOW, which stops by the person and
-        must keep curving (design-notes §252). slow_untrusted: False - keep the given planner while the camera
-        angle is not trusted or there is no depth (ESCAPE's run: the camera looks back at the person, LLD
-        §28.26). book: the run's memory for the thing (LLD §29.3: looked-at floor, edges reached, maybes,
-        glimpses, visits - shared with the questions and the next word); None: its own. near_m: point - the
-        way may end at any open cell this near the point (GOTO.NEAR, LLD §29.5; a spot on a thing's marks).
-        done_m / coast_m: point - None coast: done with the centre within done_m (SETXY); with coast_m
-        (GOTO, design-notes §283): within POINT_DONE_M and either the spot at most coast_m ahead and done_m
-        beside, or passed (behind the centre)."""
+        gone), kind = the thing sought (§189). point: setxy's map point (mode "point": a RouteFollower to it -
+        stand_s, slow_at_point, slow_untrusted, near_m, done_m and coast_m are its settings, review S-E1).
+        centre: the play area's centre (None: round the run's first pose); only with area_m (§21.2). book:
+        the run's memory for the thing (LLD §29.3: looked-at floor, edges reached, maybes, glimpses, visits -
+        shared with the questions and the next word); None: its own."""
         if mode == "point" and point is None:
             raise ValueError("mode 'point' needs a point")
+        self.follower = (
+            None
+            if point is None or mode != "point"
+            else RouteFollower(
+                planner,
+                point,
+                cost=cost,
+                area_m=area_m,
+                centre=centre,
+                stand_s=stand_s,
+                slow_at_point=slow_at_point,
+                slow_untrusted=slow_untrusted,
+                near_m=near_m,
+                done_m=done_m,
+                coast_m=coast_m,
+            )
+        )
         self.planner = planner
         self.slow = planner.slowed()  # turns and spins as the given one (FOLLOW §250, ESCAPE's run §254)
         self.slow_untrusted = slow_untrusted
         self.lim = planner.lim
         self.settings = cost or CostSettings()
         self.mode = mode
-        self.find = mode == "find"
+        self.point = point  # point: SETXY's map point
         self.routes = RoutePlanner(self.lim)
         self.book = book if book is not None else SearchBook()
         self.wander = WanderGoal(rng or random.Random(), self.lim, self.book.visited)
         self.seconds = seconds
         self.explore = ExploreGoal()
         self.search = SearchGoal(self.book.looked, self.book.edges_reached)
-        self.point = point
-        self.near_m = near_m
-        self.done_m, self.coast_m = done_m, coast_m
         goals: dict[str, DestinationGoal] = {
             "wander": self.wander,
             "explore": self.explore,
             "find": self.search,
         }
-        if point is not None:
-            goals["point"] = PointGoal(point)
-        self.goal = goals[mode]
+        self.goal = PointGoal(point) if point is not None and mode == "point" else goals[mode]
         self._look_pan: float | None = None  # where the camera was last sent (find's search marks its view)
         self.chase = ChaseSkill(planner, cost, search_when_lost=False)
         self.recovery = Recovery(self.lim, planner.foot, self.lim.drive_tilt_deg)
@@ -174,7 +194,6 @@ class RoamSkill:
         self.clock = SkillClock(planner.lim)
         self._pan: float | None = None
         self._start_t0: float | None = None
-        self.slow_at_point = slow_at_point
         self.stand_s = stand_s  # 0: no stand at the start (FOLLOW's routes: the map is running, §247)
         self._progress = ProgressWatch(self.recovery, self.settings.stuck_s)
         self._costs: CostMaps | None = None  # this snapshot's cost maps, the play area in them
@@ -182,9 +201,6 @@ class RoamSkill:
         self._area: tuple[float, float, float] | None = (  # (x, y, r); round the start once it is known
             None if centre is None or area_m is None else (centre[0], centre[1], area_m)
         )
-        self._no_route_t0: float | None = None  # point: since when there is no route
-        self._best_m = math.inf  # point: the nearest it has been, as of the last progress ...
-        self._best_t = 0.0  # ... and when
         self._check: _Check | None = None
         self.candidates = self.book.candidates
         self.memory = memory
@@ -217,18 +233,6 @@ class RoamSkill:
         self.cmd = STOP
         return SkillOut(STOP, cam)
 
-    def _at_point(self, at: XYTh, d: float) -> bool:
-        """The point mode's finish (design-notes §283): SETXY's centre-within-done_m, or GOTO's coast rule."""
-        assert self.point is not None
-        if self.coast_m is None:
-            return d <= self.done_m
-        if d > POINT_DONE_M:
-            return False
-        dx, dy = self.point[0] - at[0], self.point[1] - at[1]
-        c, s = math.cos(at[2]), math.sin(at[2])
-        along, beside = dx * c + dy * s, -dx * s + dy * c
-        return along <= 0.0 or (along <= self.coast_m and abs(beside) <= self.done_m)
-
     def _end(self, result: str | Result, detail: str = "") -> SkillOut:
         self.state = "done" if result == "done" else "failed"
         self.cmd = STOP
@@ -260,10 +264,12 @@ class RoamSkill:
             "check": None if c is None else c.spot,
             "check_phase": None if c is None else c.phase,
             "second": None if self._second is None else [math.degrees(b) for b in self._second.bearings],
-            "looked": self.search.looked_cells() if self.find else [],
+            "looked": self.search.looked_cells() if self.mode == "find" else [],
         }
 
     def cancel(self) -> SkillOut:
+        if self.follower is not None:
+            self.follower.cancel()
         return self._end("cancelled")
 
     def _costs_for(self, snap: MapSnapshot) -> CostMaps:
@@ -281,12 +287,12 @@ class RoamSkill:
         tick and was used: only such a picture marks the camera's near view as searched (§188; I2)."""
         at, snap, fix, sonar_m, map_ok = inp.at, inp.snap, inp.fix, inp.sonar_m, inp.map_ok
         cam_still, maybes, used = inp.cam_still, inp.maybes, inp.used
-        if self.find and map_ok and at is not None and used and self._look_pan is not None:
+        if self.mode == "find" and map_ok and at is not None and used and self._look_pan is not None:
             self.search.look(at, self._look_pan, self.lim.cam_x_m)
         if self.area_m is not None and self._area is None and at is not None:  # play area: round the start
             self._area = (at[0], at[1], self.area_m)
         self._tried_now = False
-        if self.find:
+        if self.mode == "find":
             for spot in (
                 maybes if inp.fresh else ()
             ):  # a re-read picture is not "seen again" (Z9 final review I2);
@@ -312,9 +318,22 @@ class RoamSkill:
                 self._maybe_seen_s = now_s
                 m = TargetFix(-1, near[-1][0], near[-1][1], 0.0)
             self._maybe_fix = fix = TargetFix(-1, m.x_m, m.y_m, max(0.0, now_s - self._maybe_seen_s))
+        if self.follower is not None:
+            return self._point(now_s, inp, fix)
         out = self._tick(now_s, at, snap, fix, sonar_m, map_ok, cam_still)
         if out.cam is not None:
             self._look_pan = out.cam[0]
+        return out
+
+    def _point(self, now_s: float, inp: SkillInput, fix: TargetFix | None) -> SkillOut:
+        """SETXY: its RouteFollower drives (review S-E1); a thing seen outside the play area still leaves its
+        edge candidate in the book, as every roam does (§196)."""
+        f = self.follower
+        assert f is not None
+        if not f.done and inp.map_ok and inp.at is not None and inp.snap is not None:
+            self._inside(fix)
+        out = f.tick(now_s, inp)
+        self.cmd, self.state, self.route, self.dest = f.cmd, f.phase, f.route, f.dest
         return out
 
     def _tick(
@@ -341,26 +360,18 @@ class RoamSkill:
         # find (§187): first the chase's look round from where it stands, then search; seen: go to it
         fix = self._inside(fix)  # seen outside the play area: never chased, its edge checked (§196)
         seen = fix is not None and fix.seen_age_s < LOST_AFTER_S
-        if self.find and (self.state in ("start", "chase") or seen):
+        if self.mode == "find" and (self.state in ("start", "chase") or seen):
             self._second = None
             return self._chase(now_s, at, snap, fix, sonar_m, map_ok, cam_still)
-        if self.point is not None:
-            d = math.dist(at[:2], self.point)
-            if self._at_point(at, d):
-                return self._end("done")
-            if self._best_m - d >= POINT_PROGRESS_M:
-                self._best_m, self._best_t = d, now_s
-            elif now_s - self._best_t >= POINT_PATIENCE_S - 1e-9:
-                return self._end(Result.NO_WAY, "no nearer to the point")
         if self.mode == "wander" and self.seconds is not None and now_s - self._t0 >= self.seconds - 1e-9:
             return self._end("done")
         if sonar_m is not None and sonar_m < self.lim.clear_m:
             return self._end("blocked")
         # the second look (LLD §25 A2) - after the stop rules, which hold in it too (review I2)
-        if self.find and self.state == "second":
+        if self.mode == "find" and self.state == "second":
             return self._second_look(now_s, at, snap, cam_still)
         if (
-            self.find
+            self.mode == "find"
             and self._glimpses
             and self._may_look_again()
             and (b := self._new_glimpse(now_s, at)) is not None
@@ -380,9 +391,8 @@ class RoamSkill:
             self.state = "drive"
         seeing = snap.angle_trusted and snap.depth_ok
         planner = self.planner if seeing or not self.slow_untrusted else self.slow
-        if self.point is not None and self.slow_at_point and math.dist(at[:2], self.point) < POINT_SLOW_M:
-            planner = self.slow
-        if self.find and self.state == "drive" and self.candidates.pending() and now_s >= self._retry_s:
+        finding = self.mode == "find" and self.state == "drive"
+        if finding and self.candidates.pending() and now_s >= self._retry_s:
             c = self.candidates.next(at, self._costs_for(snap), self.routes)
             self._tried_now = True
             if c is None:
@@ -454,8 +464,7 @@ class RoamSkill:
             dest = self._destination(now_s, at, cost)
             if dest is None:
                 return None
-            near = self.near_m
-            route = self.routes.route(cost, (at[0], at[1]), dest, goal_ok=near > 0, near_m=near)
+            route = self.routes.route(cost, (at[0], at[1]), dest)
             if route is not None:
                 self.dest = dest
                 return route
@@ -644,20 +653,10 @@ class RoamSkill:
         self, now_s: float, at: XYTh, cost: CostMap, planner: Planner, sonar_m: float | None
     ) -> SkillOut:
         route = self._plan(now_s, at, cost)
-        # setxy: no way for NO_ROUTE_S ends it (the tank stands and waits meanwhile)
-        if self.point is not None:
-            if route is not None:
-                self._no_route_t0 = None
-            else:
-                if self._no_route_t0 is None:
-                    self._no_route_t0 = now_s
-                if now_s - self._no_route_t0 >= NO_ROUTE_S - 1e-9:
-                    return self._end(Result.NO_WAY, "no route to the point")
-                return self._halt()
         if route is None:
             if self.mode == "explore" and self.goal.done:
                 return self._end("done")
-            if self.find and self.goal.done:  # every spot looked at, never seen (§188)
+            if self.mode == "find" and self.goal.done:  # every spot looked at, never seen (§188)
                 if self.candidates.pending() and not self._tried_now:
                     return self._halt()  # a candidate waits for its retry: not_found only after (review M3)
                 if self._costs is not None and self.candidates.pending():  # every one routed once (Z7 I1)

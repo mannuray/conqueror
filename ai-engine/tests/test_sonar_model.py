@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pytest
 
+from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.room_map import RoomMap
 from conqueror_ai.domain.sonar_model import SonarModel
 from conqueror_ai.domain.types import Pose
@@ -125,3 +126,33 @@ def test_floor_the_camera_sees_outvotes_an_arc_across_a_doorway() -> None:
         s.update(room, START, 1.0, k * 100_000)
         room.miss(gap, "low")
     assert not room.is_blocked(*ahead(1.0, 0.0))
+
+
+def _fan_per_radius(
+    sx: float, sy: float, th: float, radii: FloatArray, half: float, step: float
+) -> FloatArray:
+    """The arcs as built before review E-E5: one linspace per radius (the reference)."""
+    pts: list[FloatArray] = []
+    for r in radii:
+        k = max(2, math.ceil(2 * half * max(float(r), step) / step) + 1)
+        a = th + np.linspace(-half, half, k)
+        pts.append(np.stack([sx + r * np.cos(a), sy + r * np.sin(a)], axis=1))
+    return np.concatenate(pts)
+
+
+def test_fan_in_one_pass_gives_the_same_points_and_cells() -> None:
+    """Review E-E5: the broadcast arcs are the per-radius arcs, point for point and cell for cell."""
+    room = RoomMap()
+    rng = np.random.default_rng(7)
+    step = room.cell_m / 4
+    for _ in range(200):
+        sx, sy, th = (float(v) for v in rng.uniform(-2.0, 2.0, 3))
+        half = math.radians(float(rng.choice([4.0, 12.0])))
+        if rng.random() < 0.5:
+            radii = np.array([rng.uniform(0.0, 3.99)])
+        else:
+            radii = np.arange(0.10, rng.uniform(0.11, 3.9) + 1e-9, step, dtype=np.float64)
+        old = _fan_per_radius(sx, sy, th, radii, half, step)
+        new = SonarModel._fan(sx, sy, th, radii, half, step)  # pyright: ignore[reportPrivateUsage]
+        assert np.array_equal(old, new)
+        assert np.array_equal(room.cells(old), room.cells(new))

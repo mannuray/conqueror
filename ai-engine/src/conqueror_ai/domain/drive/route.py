@@ -10,8 +10,11 @@ import heapq
 import itertools
 import math
 from collections.abc import Callable
+from typing import cast
 
+import cv2
 import numpy as np
+from numpy.typing import NDArray
 
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.drive.costmap import CostMap
@@ -33,8 +36,9 @@ STEPS = (
 )
 
 
-class _Grid:
-    """The 10 cm grid of one cost map: per cell the step factor per metre, inf where closed."""
+class RouteGrid:
+    """The 10 cm grid of one cost map: per cell the step factor per metre, inf where closed. Built once per
+    cost map and body half-width, kept on the cost map (`RoutePlanner.grid`, review E-E8)."""
 
     def __init__(self, cost: CostMap, half_w: float) -> None:
         k = max(1, round(GRID_M / cost.cell_m))
@@ -81,32 +85,23 @@ class _Grid:
     def centre(self, i: int, j: int) -> XY:
         return ((i + 0.5) * self.cell_m - self.half_m, (j + 0.5) * self.cell_m - self.half_m)
 
-
-class RoutePlanner:
-    def __init__(self, lim: Limits | None = None) -> None:
-        """lim: the tank's body (its half-width closes cells)."""
-        self.half_w = (lim or Limits()).body_half_w_m
-        self._grid: _Grid | None = None
-        self._cost: CostMap | None = None
-
-    def _grid_for(self, cost: CostMap) -> _Grid:
-        if self._cost is not cost or self._grid is None:  # one grid per snapshot's cost map
-            self._grid, self._cost = _Grid(cost, self.half_w), cost
-        return self._grid
-
-    def grid_of(self, x: float, y: float) -> tuple[int, int]:
-        """The 10 cm grid cell of a room point (for reading costs()); the last grid built."""
-        if self._grid is None:
-            raise ValueError("no grid yet: call route() or costs() first")
-        ij = self._grid.of(x, y)
+    def cell(self, x: float, y: float) -> tuple[int, int]:
+        """The grid cell of a room point (to read `costs()` / `reachable()`); ValueError off the map."""
+        ij = self.of(x, y)
         if ij is None:
             raise ValueError(f"({x}, {y}) is outside the map")
         return ij
 
-    def grid_centre(self, i: int, j: int) -> XY:
-        if self._grid is None:
-            raise ValueError("no grid yet: call route() or costs() first")
-        return self._grid.centre(i, j)
+
+class RoutePlanner:
+    def __init__(self, lim: Limits | None = None) -> None:
+        """lim: the tank's body (its half-width closes cells). No state: each cost map keeps its own grid."""
+        self.half_w = (lim or Limits()).body_half_w_m
+
+    def grid(self, cost: CostMap) -> RouteGrid:
+        """The cost map's 10 cm grid for this body: made at the first use, then kept on the cost map (review
+        E-E8: was one grid cached here, rebuilt whenever a tick switched maps)."""
+        return cost.memo(("route_grid", self.half_w), lambda: RouteGrid(cost, self.half_w))
 
     def route(
         self, cost: CostMap, start: XY, goal: XY, goal_ok: bool = False, near_m: float = 0.0
@@ -115,7 +110,7 @@ class RoutePlanner:
         goal_ok: the goal's own cell is allowed whatever its cost (the chase's ball). near_m: the way may
         end at any allowed cell this near the goal (the chase stops that far off anyway; review I2: a ball
         against a sofa has no open cell beside it)."""
-        grid = self._grid_for(cost)
+        grid = self.grid(cost)
         s, t = grid.of(*start), grid.of(*goal)
         if s is None or t is None:
             return None
@@ -194,15 +189,29 @@ class RoutePlanner:
     def nearest(self, cost: CostMap, start: XY, accept: Callable[[int, int], bool]) -> tuple[int, int] | None:
         """The cheapest-to-reach 10 cm grid cell that `accept` takes (Dijkstra, stopping at the first one -
         no whole-map search), or None when none is reachable."""
-        grid = self._grid_for(cost)
+        grid = self.grid(cost)
         s = grid.of(*start)
         if s is None:
             return None
         return self._dijkstra(grid, s, accept)[1]
 
+    def reachable(self, cost: CostMap, start: XY) -> NDArray[np.bool_]:
+        """Per 10 cm grid cell whether a route from start reaches it - `costs()` finite, without the costs
+        (review E-E6): the 8-connected part of the open cells the start's cell is in (a step goes to any open
+        neighbour, diagonals too, so the parts are what the search reaches); all False off the map."""
+        grid = self.grid(cost)
+        g = grid.g
+        s = grid.of(*start)
+        if s is None:
+            return np.zeros((g, g), np.bool_)
+        open_ = np.isfinite(grid.factor).astype(np.uint8)
+        open_[s] = 1  # the start cell is always open (the tank is there)
+        labels = cast("NDArray[np.int32]", cv2.connectedComponents(open_, connectivity=8)[1])
+        return labels == labels[s]
+
     def costs(self, cost: CostMap, start: XY) -> FloatArray:
         """The route cost from start to every 10 cm grid cell (Dijkstra), inf where unreachable."""
-        grid = self._grid_for(cost)
+        grid = self.grid(cost)
         g = grid.g
         s = grid.of(*start)
         if s is None:
@@ -212,7 +221,7 @@ class RoutePlanner:
 
     @staticmethod
     def _dijkstra(
-        grid: _Grid, s: tuple[int, int], accept: Callable[[int, int], bool] | None
+        grid: RouteGrid, s: tuple[int, int], accept: Callable[[int, int], bool] | None
     ) -> tuple[list[float], tuple[int, int] | None]:
         """From cell s: the cost so far to every padded cell, and the first cell `accept` takes in cost order
         (None: no accept, or none reachable - then the costs are complete)."""

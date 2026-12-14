@@ -16,6 +16,7 @@ from conqueror_ai.app.objects import DepthFn, depth_due, see
 from conqueror_ai.app.run_book import Area, RunBook
 from conqueror_ai.domain.camera import Calibration, CameraModel, FloatArray, from_servo
 from conqueror_ai.domain.depth import MapConfig, Seeing, Seen
+from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.goal import Goal, kind_of, size_positions
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.skill import SkillInput, make_input
@@ -190,6 +191,7 @@ class World:
         # the goal's glimpses since the last input (§25 A2); every sighting of the last 0.5 s (§25.9)
         self._glimpses: list[Glimpse] = []
         self._sightings: deque[tuple[int, list[Located]]] = deque()
+        self._costs: CostMaps | None = None  # the last input's cost maps: kept while the map is the same
 
     def start_word(self) -> None:
         """A word's skill starts: it writes the run's memory now (one writer), from no glimpses (review)."""
@@ -369,7 +371,7 @@ class World:
         )
         maybes = () if self.goal is None else maybes_of(p.maybes(), self.goal.kind)
         snap: MapSnapshot = self.map_run.snapshot(pose.t_us, not map_ok)
-        return make_input(
+        inp = make_input(
             at=(pose.x_m, pose.y_m, pose.th_rad),
             snap=snap,
             map_ok=map_ok,
@@ -383,4 +385,7 @@ class World:
             fresh=fresh,
             glimpses=glimpses,
             person=person,
+            prev_costs=self._costs,
         )
+        self._costs = inp.costs
+        return inp

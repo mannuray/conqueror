@@ -8,6 +8,8 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from conqueror_ai.domain.drive.phases import RoamState
+
 
 @dataclass(frozen=True)
 class Thought:
@@ -28,11 +30,11 @@ FAILED_SAY = {
     "stale": "The AI helper stopped answering.",
     "learning": "I'm learning a new word - try again in a minute.",
 }
-FIND_SAY = {
-    "start": ("looking", "curious", "I'm looking round for the {thing}."),
-    "drive": ("searching", "curious", "I'm searching for the {thing}."),
-    "check": ("checking", "puzzled", "Is that the {thing}? Let me check."),
-    "chase": ("chasing", "excited", "I see the {thing}! Going to it."),
+FIND_SAY: dict[str, tuple[str, str, str]] = {  # by the roam's state (RoamState: the same words as strings)
+    RoamState.START: ("looking", "curious", "I'm looking round for the {thing}."),
+    RoamState.DRIVE: ("searching", "curious", "I'm searching for the {thing}."),
+    RoamState.CHECK: ("checking", "puzzled", "Is that the {thing}? Let me check."),
+    RoamState.CHASE: ("chasing", "excited", "I see the {thing}! Going to it."),
 }
 UNSTUCK = ("unsticking", "puzzled", "Oops - I'm getting myself unstuck.")
 
@@ -45,10 +47,10 @@ def _thought(word: str | None, phase: str | None, result: str | None, thing: str
         return Thought("done", "happy", f"I found the {t}!" if word == "find" else "Done!")
     if result is not None:
         return Thought("failed", "sad", FAILED_SAY.get(result, "I stopped.").format(thing=t))
-    if phase == "recover":
+    if phase == RoamState.RECOVER:
         state, mood, say = UNSTUCK
     elif word == "find":
-        state, mood, say = FIND_SAY.get(phase or "start", FIND_SAY["start"])
+        state, mood, say = FIND_SAY.get(phase or RoamState.START, FIND_SAY[RoamState.START])
     elif word == "setxy":
         state, mood, say = "going", "busy", "I'm going there."
     else:
@@ -110,14 +112,14 @@ def why_lines(
         word, "I want to explore the room."
     )
     spot = _xy(debug.get("check"))
-    if state == "check" and spot is not None and pose_xy is not None:
+    if state == RoamState.CHECK and spot is not None and pose_xy is not None:
         d = math.dist(spot, pose_xy)
         process = f"There might be a {t} {d:.1f} m away - I'm going to look closer."
-    elif state == "chase":
+    elif state == RoamState.CHASE:
         process = "I can see it, so I'm driving to it."
-    elif state == "recover":
+    elif state == RoamState.RECOVER:
         process = "I got stuck, so I'm backing out."
-    elif state == "start":
+    elif state == RoamState.START:
         process = "I'm looking round from where I stand."
     elif debug.get("dest") is not None:
         process = (

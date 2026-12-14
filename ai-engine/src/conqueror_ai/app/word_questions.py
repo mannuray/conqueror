@@ -27,16 +27,16 @@ from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.goal import kind_of
-from conqueror_ai.domain.drive.goals import ExploreGoal, SearchGoal, WanderGoal
+from conqueror_ai.domain.drive.goals import SearchGoal, WanderGoal
+from conqueror_ai.domain.drive.goals import frontier as frontier_of
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.places import XY, RunFrame
-from conqueror_ai.domain.drive.roam import EDGE_IN_M
-from conqueror_ai.domain.drive.route import RoutePlanner
+from conqueror_ai.domain.drive.route import RouteGrid, RoutePlanner
 from conqueror_ai.domain.drive.search_book import LookedFloor, VisitLog, looked_key
 from conqueror_ai.domain.memory import Remembered, ThingMemory
 from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.objects import Located
-from conqueror_ai.domain.reach import CHECK_CLOSE_M, SAME_SPOT_M
+from conqueror_ai.domain.reach import CHECK_CLOSE_M, EDGE_IN_M, SAME_SPOT_M
 from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.types import Pose
 
@@ -126,6 +126,10 @@ class _Ask:
         self.planner = RoutePlanner(ws.lim)
         self._reach: FloatArray | None = None
 
+    @property
+    def grid(self) -> RouteGrid:
+        return self.planner.grid(self.cost)  # made once, kept on the cost map
+
     def reach(self) -> FloatArray:
         if self._reach is None:
             self._reach = self.planner.costs(self.cost, self.at[:2])
@@ -145,17 +149,17 @@ class _Ask:
         r = self.reach()
         g = r.shape[0]
         try:
-            i0, j0 = self.planner.grid_of(*p)
+            i0, j0 = self.grid.cell(*p)
         except ValueError:
             return math.inf
         if near_m <= 0:
             return float(r[i0, j0])
-        cell = self.planner.grid_centre(1, 0)[0] - self.planner.grid_centre(0, 0)[0]
+        cell = self.grid.centre(1, 0)[0] - self.grid.centre(0, 0)[0]
         n = math.ceil(near_m / cell)
         best = math.inf
         for i in range(max(0, i0 - n), min(g, i0 + n + 1)):
             for j in range(max(0, j0 - n), min(g, j0 + n + 1)):
-                if math.dist(self.planner.grid_centre(i, j), p) <= near_m:
+                if math.dist(self.grid.centre(i, j), p) <= near_m:
                     best = min(best, float(r[i, j]))
         return best
 
@@ -270,12 +274,12 @@ def _unseen(a: _Ask) -> list[object]:
 
 def _edges(a: _Ask) -> list[object]:
     """One spot per stretch of frontier not reached yet - its nearest cell by route - nearest first."""
-    frontier = ExploreGoal._frontier(a.cost, a.planner.half_w)  # pyright: ignore[reportPrivateUsage]
+    frontier = frontier_of(a.cost, a.planner.half_w).copy()  # marked below: a copy
     reach = a.reach()
     reached = a.book.edges_reached
     g = frontier.shape[0]
     for i, j in zip(*np.nonzero(frontier), strict=True):
-        if looked_key(a.planner.grid_centre(int(i), int(j))) in reached:
+        if looked_key(a.grid.centre(int(i), int(j))) in reached:
             frontier[i, j] = False
     labels = _labels(frontier)
     best: dict[int, tuple[float, int, int]] = {}
@@ -284,7 +288,7 @@ def _edges(a: _Ask) -> list[object]:
         if lab not in best or c < best[lab][0]:
             best[lab] = (c, int(i), int(j))
     spots = sorted(best.values())[:SPOTS_MAX]
-    return [a.run(a.planner.grid_centre(i, j)) for _, i, j in spots]
+    return [a.run(a.grid.centre(i, j)) for _, i, j in spots]
 
 
 def _labels(mask: NDArray[np.bool_]) -> NDArray[np.int32]:

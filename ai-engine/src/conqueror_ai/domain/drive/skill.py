@@ -88,9 +88,11 @@ def make_input(
     fresh: bool | None = None,
     glimpses: Sequence[Glimpse] = (),
     person: PersonEst | None = None,
+    prev_costs: CostMaps | None = None,
 ) -> SkillInput:
-    """fresh: None = as `used` (every picture used was a new one before Plan Z10)."""
-    costs = None if snap is None else CostMaps(snap, settings, area)
+    """fresh: None = as `used` (every picture used was a new one before Plan Z10). prev_costs: the last
+    tick's cost maps - kept when the map has not changed since (review E-E8)."""
+    costs = None if snap is None else CostMaps.of(prev_costs, snap, settings, area)
     return SkillInput(
         at,
         snap,

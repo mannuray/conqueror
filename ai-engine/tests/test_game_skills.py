@@ -35,8 +35,8 @@ from conqueror_ai.domain.drive.game_skills import (
     game_limits,
 )
 from conqueror_ai.domain.drive.limits import Limits
-from conqueror_ai.domain.drive.roam import POINT_DONE_M, RoamSkill
 from conqueror_ai.domain.drive.route import XY
+from conqueror_ai.domain.drive.route_follower import POINT_DONE_M, RouteFollower
 from conqueror_ai.domain.drive.sim import Box, SimRoom, SimTank
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, make_input
 from conqueror_ai.domain.objects import GATE_DPS
@@ -644,7 +644,7 @@ class _Still:
     """A run's route skill that never drives (the floor run's round 5); `moves` it sends first."""
 
     def __init__(self, state: str, moves: list[Command] | None = None) -> None:
-        self.state = state
+        self.phase = state
         self.moves = list(moves or [])
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
@@ -655,13 +655,13 @@ class _RanThenRecovers:
     """A run's route skill that drives away, then goes to its stuck recovery and backs (final review C1)."""
 
     def __init__(self, fwd_ticks: int) -> None:
-        self.state, self.fwd_ticks = "drive", fwd_ticks
+        self.phase, self.fwd_ticks = "drive", fwd_ticks
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.fwd_ticks > 0:
             self.fwd_ticks -= 1
             return SkillOut(Command(20.0, 0.0), None)
-        self.state = "recover"
+        self.phase = "recover"
         return SkillOut(Command(-18.0, 0.0), None)
 
 
@@ -673,11 +673,11 @@ def _roams(
 
     def make(*a: object, **k: object) -> object:
         real = len(made) >= still
-        r: object = RoamSkill(*a, **k) if real else _Still(state, moves)  # type: ignore[arg-type]
+        r: object = RouteFollower(*a, **k) if real else _Still(state, moves)  # type: ignore[arg-type]
         made.append(("still" if isinstance(r, _Still) else "real", r))
         return r
 
-    monkeypatch.setattr(game_skills, "RoamSkill", make)
+    monkeypatch.setattr(game_skills, "RouteFollower", make)
     return made
 
 
@@ -832,12 +832,12 @@ def test_escape_runs_at_the_cap_over_unknown_floor_and_untrusted_seeing(
 ) -> None:
     made: list[dict[str, object]] = []
 
-    class Seen(RoamSkill):
+    class Seen(RouteFollower):
         def __init__(self, *a: object, **k: object) -> None:
             made.append(dict(k))
             super().__init__(*a, **k)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(game_skills, "RoamSkill", Seen)
+    monkeypatch.setattr(game_skills, "RouteFollower", Seen)
     p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=40.0)
     assert max(c.v_cms for c, s in zip(p.cmds, p.states, strict=True) if s == "run") == pytest.approx(
         GAME_V_CAP_CMS
@@ -854,7 +854,7 @@ def test_escape_run_never_backs_in_its_route_recovery(monkeypatch: pytest.Monkey
         tries.append(_RanThenRecovers(fwd_ticks=round(1.0 / LIM.dt_s)))
         return tries[-1]
 
-    monkeypatch.setattr(game_skills, "RoamSkill", make)
+    monkeypatch.setattr(game_skills, "RouteFollower", make)
     p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=20.0)
     run = [k for k, st in enumerate(p.states) if st == "run"]
     assert run and any(p.cmds[k].v_cms > 0 for k in run)  # it ran
@@ -899,4 +899,4 @@ def test_follow_route_keeps_the_play_area() -> None:
         inp = make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, area=area, person=seen)
         f.tick(T0_S + 0.1 * k, inp)
     route = f._route  # pyright: ignore[reportPrivateUsage]
-    assert route is not None and route._area == area  # pyright: ignore[reportPrivateUsage]
+    assert route is not None and route.area == area

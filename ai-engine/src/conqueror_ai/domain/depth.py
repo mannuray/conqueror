@@ -4,65 +4,25 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.domain.camera import CameraModel, FloatArray, undistorted_grid
-from conqueror_ai.domain.drive.cost_settings import CostSettings
+from conqueror_ai.domain.config_types import (  # the settings types, still importable from here
+    DepthSettings as DepthSettings,
+)
+from conqueror_ai.domain.config_types import Heights as Heights
+from conqueror_ai.domain.config_types import MapConfig as MapConfig
+from conqueror_ai.domain.config_types import MapSettings as MapSettings
+from conqueror_ai.domain.config_types import Ranges as Ranges
 
 MIN_ROWS = 20  # a picture's floor line needs this many rows ...
 MIN_R2 = 0.98  # ... and to be this straight
 MIN_ESTIMATES = 3  # a fix needs this many pictures' estimates in the window (one noisy picture isn't enough)
 FIX_STEP_DEG = 0.05  # the fix comes in steps (so the floor-depth cache for a fixed camera can hit)
 MIN_SCALE_R2 = 0.9  # the floor's depth must fit its expected depth this well (a wall close up doesn't)
-
-
-@dataclass(frozen=True)
-class Heights:
-    """Heights above the floor (owner, design-notes §159): under floor_m is floor; up to low_top_m a low
-    obstacle (the sonar's beam vouches for it); up to clear_m a high one; above, passable under."""
-
-    floor_m: float = 0.02
-    low_top_m: float = 0.10
-    clear_m: float = 0.20
-    below_m: float = -0.05  # a point this far under the floor is bad depth
-
-
-@dataclass(frozen=True)
-class Ranges:
-    mark_max_m: float = 1.5  # obstacles (low / high) trusted this far (design-notes §169)
-    free_max_m: float = 3.0  # floor and "above" this far
-    sonar_max_m: float = 4.0  # an echo this far or more marks nothing (spec 9 §5)
-
-
-@dataclass(frozen=True)
-class DepthSettings:
-    every_n: int = 1  # depth on every n-th picture used
-    tilt_offset_deg: float = 3.0  # the depth reads this much less down than the truth (design-notes §161)
-    trust_deg: float = 3.0  # a fix bigger than this isn't trusted (spec 9 §5)
-
-
-@dataclass(frozen=True)
-class MapSettings:
-    """The room map (AI engine LLD §18.5): 8 x 8 m of 5 cm cells, log-odds steps and the blocked level."""
-
-    size_m: float = 8.0
-    cell_m: float = 0.05
-    hit: float = 0.85  # a mark seen in a cell
-    miss: float = -0.4  # floor seen in a cell
-    clamp: float = 4.0  # log-odds stay within +-clamp
-    blocked: float = 0.7  # a layer above this is an obstacle
-
-
-@dataclass(frozen=True)
-class MapConfig:
-    heights: Heights = field(default_factory=Heights)
-    ranges: Ranges = field(default_factory=Ranges)
-    depth: DepthSettings = field(default_factory=DepthSettings)
-    map: MapSettings = field(default_factory=MapSettings)
-    cost: CostSettings = field(default_factory=CostSettings)  # driving on the map (LLD §18.13, Plan Z6)
 
 
 # ---- the camera's real tilt (design-notes §155)

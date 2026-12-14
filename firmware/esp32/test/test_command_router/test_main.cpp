@@ -84,9 +84,18 @@ void setUp() {
   mh.lease_ok = [](int fd, int32_t id, uint32_t now) { return hub.leaseOk(fd, id, now); };
   motion->setHooks(mh);
   tel->setViews({[] { return drive->ownerView(); }, [] { return motion->view(); }, [] { return !link->synced(); }});
-  settings->setHooks({[] { return motion->active(); }, [] { return drive->otaActive(); }, [] { return owner->driverFd(); },
-                      [](int fd) { motion->sendCalib(fd); }, [](const core::AckedOp& op) { return uno->request(op); },
-                      &motion->cpm(), &motion->rollMm(), [] { return uno->freeSlots(); }, &motion->coastMs()});
+  app::SettingsController::Hooks sh{};
+  sh.motion_active = [] { return motion->active(); };
+  sh.ota = [] { return drive->otaActive(); };
+  sh.driver_fd = [] { return owner->driverFd(); };
+  sh.send_calib = [](int fd) { motion->sendCalib(fd); };
+  sh.queue_op = [](const core::AckedOp& op) { return uno->request(op); };
+  sh.free_slots = [] { return uno->freeSlots(); };
+  sh.set_cpm = [](uint16_t v) { return motion->setCpm(v); };
+  sh.reset_cpm = [] { motion->resetCpm(); };
+  sh.reset_roll = [] { motion->resetRoll(); };
+  sh.set_gyro_scale = [](uint16_t v) { return motion->setGyroScale(v); };
+  settings->setHooks(sh);
   g_post = 0;
   drive->begin(0);
   drive->onClientOpen(3, 0);

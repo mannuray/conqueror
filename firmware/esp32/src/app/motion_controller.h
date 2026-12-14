@@ -63,10 +63,14 @@ class MotionController {
   void keepLogoGo(uint32_t now) { m_motion.service().keepGo(now); }  // Tank Logo LLD §22: each tick while going
   bool active() const { return m_motion.service().active(); }
   void cancelRollOn() { m_roll.cancel(); }  // driving again / a new primitive
-  uint16_t& cpm() { return m_cpm; }
-  uint16_t& rollMm() { return m_roll_mm; }
-  uint16_t& coastMs() { return m_coast_ms; }  // R18.2
-  bool setGyroScale(uint16_t scale_e4) { return m_link.setGyroScale(scale_e4); }  // R19
+  uint16_t cpm() const { return m_cpm; }
+  uint16_t rollMm() const { return m_roll_mm; }
+  uint16_t coastMs() const { return m_coast_ms; }  // R18.2
+  // Review S-B3: the calibration is this controller's - each change saved here (false: not saved, nothing changed).
+  bool setCpm(uint16_t cpm);
+  void resetCpm();   // the default, saved (in use even when the flash write fails - logged)
+  void resetRoll();  // the roll-on and the turn coast (R18.2) back to their defaults, saved (logged if not)
+  bool setGyroScale(uint16_t scale_e4);  // R19: saved, then the heading correction from the next frame
   void sendCalib(int fd);
   core::PrimitiveView view() const;
 

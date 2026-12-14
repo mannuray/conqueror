@@ -17,17 +17,17 @@ namespace app {
 
 class SettingsController {
  public:
-  struct Hooks {  // until MotionController / UnoChannel / DriveController own these (Plan P Tasks 9-11)
+  struct Hooks {  // the other controllers' parts of a change (MotionController owns its calibration, review S-B3)
     bool (*motion_active)();
     bool (*ota)();
     int (*driver_fd)();
     void (*send_calib)(int fd);
     bool (*queue_op)(const core::AckedOp& op);  // false: the Uno request queue is full
-    uint16_t* cpm;      // counts per metre in use
-    uint16_t* roll_mm;  // learned roll-on in use
     size_t (*free_slots)();  // free Uno request slots (shared with the phones' requests, R15.5)
-    uint16_t* coast_ms = nullptr;  // R18.2: learned turn coast in use (reset with the roll-on)
-    bool (*set_gyro_scale)(uint16_t) = nullptr;  // R19: hand a saved gyro scale to the heading correction
+    bool (*set_cpm)(uint16_t cpm) = nullptr;      // counts per metre: saved and in use; false = not saved
+    void (*reset_cpm)() = nullptr;                // counts per metre back to the default (saved)
+    void (*reset_roll)() = nullptr;               // the learned roll-on and turn coast (R18.2) back to the defaults
+    bool (*set_gyro_scale)(uint16_t) = nullptr;   // R19: saved and handed to the heading correction; false = not saved
     void (*set_game_cap)(uint8_t) = nullptr;      // R34: hand a saved game speed cap to game mode
   };
 

@@ -227,11 +227,19 @@ bool queueSelfTest(int fd, int32_t id) {
 }
 
 void wireSettingsAndTank() {
-  g_settings.setHooks({[] { return g_motion.active(); }, [] { return g_drive.otaActive(); },
-                       [] { return g_owner.driverFd(); }, [](int fd) { g_motion.sendCalib(fd); },
-                       [](const core::AckedOp& op) { return g_uno.request(op); }, &g_motion.cpm(), &g_motion.rollMm(),
-                       [] { return g_uno.freeSlots(); }, &g_motion.coastMs(),
-                       [](uint16_t v) { return g_motion.setGyroScale(v); }, [](uint8_t p) { g_game.setCap(p); }});
+  app::SettingsController::Hooks s{};
+  s.motion_active = [] { return g_motion.active(); };
+  s.ota = [] { return g_drive.otaActive(); };
+  s.driver_fd = [] { return g_owner.driverFd(); };
+  s.send_calib = [](int fd) { g_motion.sendCalib(fd); };
+  s.queue_op = [](const core::AckedOp& op) { return g_uno.request(op); };
+  s.free_slots = [] { return g_uno.freeSlots(); };
+  s.set_cpm = [](uint16_t v) { return g_motion.setCpm(v); };  // review S-B3: MotionController saves its own
+  s.reset_cpm = [] { g_motion.resetCpm(); };
+  s.reset_roll = [] { g_motion.resetRoll(); };
+  s.set_gyro_scale = [](uint16_t v) { return g_motion.setGyroScale(v); };
+  s.set_game_cap = [](uint8_t p) { g_game.setCap(p); };
+  g_settings.setHooks(s);
   g_tank.setSelfTestHooks({[] { return !g_link.synced(); }, [] { return !standingStill(); }, queueSelfTest});
 }
 

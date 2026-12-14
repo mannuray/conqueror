@@ -10,6 +10,7 @@
 <title>Conqueror Drive</title>
 <!--CQ:THEME-->
 <!--CQ:LINK-->
+<!--CQ:VITALS-->
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -346,15 +347,7 @@ input[type=range] { width: 100%; accent-color: var(--ui); }
   var battWasUsb = null, vitalsAt = 0;
 
   // ---------- telemetry ----------
-  var BATT_CURVE = [[8.4, 100], [8.2, 90], [8.0, 80], [7.8, 65], [7.6, 50], [7.4, 35], [7.2, 20], [7.0, 10], [6.8, 5], [6.6, 0]];
-  function battPct(v) {  // 2S Li-ion, resting voltage
-    if (v >= BATT_CURVE[0][0]) return 100;
-    for (var i = 1; i < BATT_CURVE.length; i++) {
-      var hi = BATT_CURVE[i - 1], lo = BATT_CURVE[i];
-      if (v >= lo[0]) return Math.round(lo[1] + (v - lo[0]) * (hi[1] - lo[1]) / (hi[0] - lo[0]));
-    }
-    return 0;
-  }
+  var battPct = cqVitals.battPct;  // the shared curve (vitals.js, review S-W1)
   var vit = { spd: "SPEED -", rate: "TURN -" };
   function showVitals() {
     var now = Date.now();
@@ -553,16 +546,13 @@ input[type=range] { width: 100%; accent-color: var(--ui); }
 
   // ---------- WiFi signal (with the link every 10 s, R31) ----------
   /*CQ:ICONS wifi wifi-high wifi-low wifi-zero wifi-off*/  // the shared Lucide icons (bridge LLD R25)
-  var WIFI_ICON = { full: "wifi", high: "wifi-high", low: "wifi-low", zero: "wifi-zero", off: "wifi-off" };
   function showWifi(k, cls) {
-    $("wifiChip").innerHTML = icon(WIFI_ICON[k]);
+    $("wifiChip").innerHTML = icon(cqVitals.WIFI_ICON[k]);
     $("wifiChip").className = "chip glass " + cls;
   }
   // the WiFi strength comes with the link every 10 s (cqLink asks for it, R31); no link: off
   function showWifiStatus(m) {
-    var rssi = typeof m.rssi === "number" ? m.rssi : null;
-    var k = rssi === null ? "zero" : rssi > -55 ? "full" : rssi > -65 ? "high" : rssi > -75 ? "low" : "zero";
-    showWifi(k, rssi === null || rssi <= -65 ? "warn" : "");
+    showWifi(cqVitals.wifiLevel(m.rssi), cqVitals.wifiWeak(m.rssi) ? "warn" : "");  // the shared levels (vitals.js)
   }
   showWifi("off", "bad");  // no link yet: off, as before R31 (its /info poll said so) - never a green "-" (owner 2026-11-05)
 

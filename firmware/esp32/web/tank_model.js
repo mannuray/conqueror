@@ -1,20 +1,12 @@
-/* TankModel (bridge LLD R31, design-notes §210): the tank's data and its rules, no screen code. The link (cqLink) hands
-   it every tank message; views (the status strip) listen with on() and draw from `state`. Raw values only - the views
-   turn them into text. Put into a page with the status strip (R30) as window.cqTank. */
+// TankModel (bridge LLD R31, design-notes §210): the tank's data and its rules, no screen code. The link (cqLink) hands
+// it every tank message; views (the status strip) listen with on() and draw from `state`. Raw values only - the views
+// turn them into text. Put into a page with the status strip (R30) as window.cqTank.
 var cqTankLib = (function () {
   "use strict";
-  // The battery as the drive page shows it: 2S Li-ion resting voltage -> percent (basic_drive.html BATT_CURVE),
-  // averaged over a few readings; under 5.5 V the tank runs on USB (no pack).
-  var BATT_CURVE = [[8.4, 100], [8.2, 90], [8.0, 80], [7.8, 65], [7.6, 50], [7.4, 35], [7.2, 20], [7.0, 10], [6.8, 5], [6.6, 0]];
-
-  function battPct(v) {
-    if (v >= BATT_CURVE[0][0]) return 100;
-    for (var i = 1; i < BATT_CURVE.length; ++i) {
-      var hi = BATT_CURVE[i - 1], lo = BATT_CURVE[i];
-      if (v >= lo[0]) return Math.round(lo[1] + (v - lo[0]) / (hi[0] - lo[0]) * (hi[1] - lo[1]));
-    }
-    return 0;
-  }
+  var V = typeof module !== "undefined" ? require("./vitals.js") : cqVitals;  // a page has it first (pack_web)
+  // The battery: percent from the shared curve (vitals.js), averaged over a few readings; under 5.5 V the tank runs on
+  // USB (no pack).
+  var battPct = V.battPct;
   function battState(v, flags) {
     if (v < 5.5) return { usb: true, pct: null, level: "ok" };
     var f = flags || [], pct = battPct(v);

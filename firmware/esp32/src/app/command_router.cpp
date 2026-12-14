@@ -2,8 +2,6 @@
 
 #include <string.h>
 
-#include "ports/client_out.h"
-
 namespace cq {
 namespace app {
 
@@ -11,6 +9,14 @@ namespace {
 using K = core::WsCmdKind;
 using C = CommandRouter;
 using W = core::WsCommand;
+
+logo::MoveEnd moveEnd(const W& c) {  // Plan N11 (Tank Logo LLD §29.3): a new move's end word, LOOKSTILL / CHECK's value
+  logo::MoveEnd m;
+  m.ended = c.ended;
+  m.has_value = c.has_value && c.value_bool;
+  m.value = m.has_value && c.value != 0;
+  return m;
+}
 }  // namespace
 
 // VARIANT POINT (LLD R15.4): one row per command kind.
@@ -49,81 +55,22 @@ const CommandRouter::Route CommandRouter::kRoutes[] = {
     {K::kBadField, [](C& r, int fd, int32_t id, const W&, uint32_t) { r.m_out.nack(fd, id, core::BridgeReason::kBadField); }},
     {K::kLogoStep, [](C& r, int fd, int32_t id, const W&, uint32_t) { r.m_logo.onStep(fd, id); }},
     {K::kLogoStop, [](C& r, int fd, int32_t id, const W&, uint32_t now) { r.m_logo.onStop(fd, id, now); }},
-    // Plan Z2a (bridge LLD R26.2): the skill server
-    {K::kSkillThings, [](C& r, int fd, int32_t id, const W& c, uint32_t) { r.onThings(fd, id, c); }},
-    {K::kSkillAnswer, [](C& r, int fd, int32_t, const W& c, uint32_t now) {
-       if (c.value_list) return r.onList(fd, c.id, now);  // Plan N11: a list, read from the frame itself (R35.3)
-       r.m_logo.onSkillAnswer(fd, c.id, c.value, now);
-       if (r.m_game.on_answer != nullptr && r.m_hub != nullptr && fd == r.m_hub->server()) r.m_game.on_answer(c.id, c.value, now);  // R34: back_ok
-     }},
+    // Plan Z2a (bridge LLD R26.2): the skill server - its protocol is SkillServerController's (review S-B2)
+    {K::kSkillThings, [](C& r, int fd, int32_t id, const W& c, uint32_t) { r.m_skill.onThings(fd, id, c, r.m_text, r.m_len); }},
+    {K::kSkillAnswer, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_skill.onAnswer(fd, c, r.m_text, r.m_len, now); }},
     {K::kSkillDrive, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_motion.onSkillDrive(fd, c.id, c.v, c.rate_ddps, now); }},
-    {K::kSkillDone, [](C& r, int fd, int32_t, const W& c, uint32_t now) {
-       logo::MoveEnd m;  // Plan N11 (Tank Logo LLD §29.3): a new move's end word, LOOKSTILL / CHECK's value
-       m.ended = c.ended;
-       m.has_value = c.has_value && c.value_bool;
-       m.value = m.has_value && c.value != 0;
-       r.m_logo.onSkillEnd(fd, c.id, logo::SkillEnd::kDone, now, m);
-     }},
+    {K::kSkillDone, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_logo.onSkillEnd(fd, c.id, logo::SkillEnd::kDone, now, moveEnd(c)); }},
     {K::kSkillFailed, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_logo.onSkillEnd(fd, c.id, c.skill_end, now); }},
-    // Plan Z2b-1 (bridge LLD R27.1): around a teach; the hub ignores it from anyone but the server
-    {K::kSkillLearning, [](C& r, int fd, int32_t, const W& c, uint32_t) { if (r.m_hub != nullptr) r.m_hub->onLearning(fd, c.on); }},
-    // R34.3: the engine's person estimate, from the server only (game mode takes it from the hub)
-    {K::kPerson, [](C& r, int fd, int32_t, const W& c, uint32_t now) {
-       core::PersonEst e;
-       if (r.m_hub == nullptr || !r.m_hub->onPerson(fd, c.person, c.person_age_ms, now) || !r.m_hub->takePerson(e)) return;
-       if (r.m_game.on_person != nullptr) r.m_game.on_person(e, now);  // game mode gets it now, not a loop later
-     }},
+    {K::kSkillLearning, [](C& r, int fd, int32_t, const W& c, uint32_t) { r.m_skill.onLearning(fd, c.on); }},
+    {K::kPerson, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_skill.onPerson(fd, c, now); }},
 };
 
 // hello: "ai-skills" registers the one skill server (another fd's gets BUSY, no welcome); everyone gets a welcome;
 // an "ai-page" also gets where the engine's AI feed is (Plan Z2b-1, R27.1).
 void CommandRouter::onHello(int fd, const core::WsCommand& c) {
-  if (m_hub != nullptr && strcmp(c.client, "ai-skills") == 0 && !registerServer(fd, c)) {
-    return m_out.nack(fd, c.has_id ? c.id : -1, core::BridgeReason::kBusy);
-  }
+  if (!m_skill.onHello(fd, c)) return;
   m_tel.hello(fd, m_fw, m_sensor ? m_sensor() : "none");
-  if (strcmp(c.client, "ai-page") != 0) return;
-  if (m_pages != nullptr && m_pages->onHello(fd)) sendAiAt(fd);
-  if (m_game.on_page != nullptr) m_game.on_page(fd);
-}
-
-// The skill server, with the address its socket comes from (never typed) and its page port; false = BUSY.
-bool CommandRouter::registerServer(int fd, const core::WsCommand& c) {
-  char ip[16] = "";
-  if (!ports::clientPeerIp(fd, ip, sizeof ip)) ip[0] = '\0';
-  return m_hub->onHello(fd, ip, c.page_port, c.page_proto, c.people) != core::SkillHub::Decision::kBusy;
-}
-
-void CommandRouter::sendAiAt(int fd) {
-  const char* url = m_hub != nullptr ? m_hub->pageUrl() : "";
-  const uint8_t proto = m_hub != nullptr ? m_hub->pageProto() : 0;
-  m_out.to(fd, core::AiPages::text(m_out.buf(), m_out.cap(), url, proto));
-}
-
-// skill_things: one part of the list, parsed from a copy of the message (the views point into it while it is staged:
-// ThingNames::add copies the text). Bad -> BAD_FIELD, over a bound -> TOO_BIG, not the server -> NOT_OWNER.
-// A list answer: the raw frame is read into a WireList on this (the link) task's stack; a bad list is nacked
-// BAD_FIELD - the question then runs out of time (7052), never half-read (bridge LLD R35.3).
-void CommandRouter::onList(int fd, int32_t id, uint32_t now) {
-  core::WireList wl;
-  if (!core::parseWireList(m_text, m_len, wl)) return m_out.nack(fd, id, core::BridgeReason::kBadField);
-  m_logo.onSkillList(fd, id, wl, now);
-}
-
-void CommandRouter::onThings(int fd, int32_t id, const core::WsCommand& c) {
-  if (m_hub == nullptr || m_len >= sizeof m_copy) return m_out.nack(fd, id, core::BridgeReason::kTooBig);
-  memcpy(m_copy, m_text, m_len);
-  m_copy[m_len] = '\0';
-  const core::ThingParse p = core::parseThingList(m_copy, m_len, m_things);
-  if (p != core::ThingParse::kOk) {
-    return m_out.nack(fd, id, p == core::ThingParse::kTooBig ? core::BridgeReason::kTooBig : core::BridgeReason::kBadField);
-  }
-  switch (m_hub->onThingsPart(fd, c.part, c.of, m_things)) {
-    case core::SkillHub::Decision::kOk: case core::SkillHub::Decision::kReady: return m_out.ack(fd, id);
-    case core::SkillHub::Decision::kTooBig: return m_out.nack(fd, id, core::BridgeReason::kTooBig);
-    case core::SkillHub::Decision::kNotServer: return m_out.nack(fd, id, core::BridgeReason::kNotOwner);
-    default: return m_out.nack(fd, id, core::BridgeReason::kBadField);
-  }
+  m_skill.onPageHello(fd, c);
 }
 
 CommandRouter::Handler CommandRouter::find(core::WsCmdKind kind) {

@@ -1,4 +1,6 @@
 // The skill server's registration, its things list, the one drive lease and its deadman (bridge LLD R26.1-R26.3).
+// Review S-B2: the things list (ThingsStore), the lease (DriveLease) and the waiting question (AskSlot) are their own
+// parts; this keeps who the server is, the one id counter, and checks that each message is the server's.
 // Pure and host-tested; link task only. Every id (a question's or a skill's) comes from one counter that never runs
 // back, so an old answer / end / drive frame - from before a STOP, a deadman or a reconnect - can never match a
 // newer question or lease: the RunController's onAskAnswer / onSkillEnd take no id, this is where stale ones die.
@@ -6,48 +8,14 @@
 
 #include <stdint.h>
 
-#include <atomic>
-
+#include "core/ask_slot.h"
+#include "core/drive_lease.h"
 #include "core/keep_out.h"
-#include "core/motion_config.h"
-#include "core/thing_list.h"
+#include "core/things_store.h"
 #include "logo/program.h"
-#include "logo/thing_names.h"
 
 namespace cq {
 namespace core {
-
-// A lock as function pointers (no virtual): the SkillHub's things list is read by the Logo worker's checks and
-// changed on the link task. take(ctx, wait_ms) false = not taken (nothing to give back); kForever waits.
-struct LockPort {
-  static constexpr uint32_t kForever = 0xFFFFFFFFu;
-  bool (*take)(void* ctx, uint32_t wait_ms);
-  void (*give)(void* ctx);
-  void* ctx;
-};
-
-// A value written on the link task and read on the Logo worker's (the server's fd, m_clear): an atomic that stays
-// copyable, so a SkillHub still is (a bool or an int: one 32-bit load / store on the ESP32-S3).
-template <class T>
-class Shared {
- public:
-  Shared() = default;
-  explicit Shared(T v) : m_v(v) {}
-  Shared(const Shared& o) : m_v(o.m_v.load()) {}
-  Shared& operator=(const Shared& o) {
-    m_v.store(o.m_v.load());
-    return *this;
-  }
-  Shared& operator=(T v) {
-    m_v.store(v);
-    return *this;
-  }
-  operator T() const { return m_v.load(); }
-
- private:
-  std::atomic<T> m_v{};
-};
-using SharedFlag = Shared<bool>;
 
 class SkillHub {
  public:
@@ -55,10 +23,10 @@ class SkillHub {
   // kBadPart (-> nack BAD_FIELD): out of order, `of` changed, part > of. kTooBig (-> nack TOO_BIG): over 48 words /
   // 8 names / 24 bytes over everything staged so far. Both drop the staging; the committed list is kept.
   enum class Decision : uint8_t { kOk, kReady, kBusy, kBadPart, kTooBig, kNotServer };
-  static constexpr uint32_t kDeadmanMs = motion::kRateDeadmanMs;  // no skill_drive for 300 ms ends the lease
-  static constexpr uint32_t kAskMs = 300;                          // SEE? / HOWFAR / back_ok wait this long
-  static constexpr uint32_t kMapAskMs = 1000;                      // the engine words' questions (bridge LLD R35.1)
-  static constexpr uint32_t kCommitWaitMs = 2;                     // the link task never waits longer for the lock
+  static constexpr uint32_t kDeadmanMs = DriveLease::kDeadmanMs;  // no skill_drive for 300 ms ends the lease
+  static constexpr uint32_t kAskMs = AskSlot::kAskMs;              // SEE? / HOWFAR / back_ok wait this long
+  static constexpr uint32_t kMapAskMs = AskSlot::kMapAskMs;        // the engine words' questions (bridge LLD R35.1)
+  static constexpr uint32_t kCommitWaitMs = ThingsStore::kCommitWaitMs;  // the link task never waits longer
 
   // A hello with client "ai-skills": the one skill server (things follow in skill_things parts). kBusy: another fd.
   // Plan Z2b-1 (R27.3): the server's socket address and its hello's page port / proto give where its AI feed is.
@@ -76,16 +44,16 @@ class SkillHub {
   bool learning() const { return m_learning; }
   // One `skill_things` frame (part of `of`, 1-based). Only the link task touches the staging: no lock needed here.
   Decision onThingsPart(int fd, uint8_t part, uint8_t of, const ThingList& t);
-  bool commitPending() const { return m_commit || m_clear; }
-  bool clearPending() const { return m_clear; }  // the live list is the last server's, to be emptied by tryCommit
+  bool commitPending() const { return m_things.commitPending(); }
+  bool clearPending() const { return m_things.clearPending(); }  // the live list is the last server's, to be emptied
   // Makes a finished staging (or the emptiness after a close) the live list: takes the lock for at most
   // kCommitWaitMs and only for the swap. False: nothing to do, or the lock was busy - call again next loop.
-  bool tryCommit(const LockPort& lock);
+  bool tryCommit(const LockPort& lock) { return m_things.tryCommit(lock); }
   // The fd closed (or went silent). The id of the lease that ended with it, or -1. Drops the staging; the live list
   // empties with the next tryCommit().
   int32_t onClose(int fd);
   int server() const { return m_server; }  // -1 = none
-  const logo::ThingNames& things() const { return m_sets[m_live]; }  // the committed list; read under the lock
+  const logo::ThingNames& things() const { return m_things.live(); }  // the committed list; read under the lock
 
   // A question for the server: its new id, or -1 with no server. It replaces an earlier question, whose answer is
   // dropped from now on.
@@ -93,7 +61,7 @@ class SkillHub {
   // True only for the pending question's id, from the server, inside its wait - 300 ms, or 1000 ms for the engine
   // words' questions (isMapAsk) - (an answer is used once: clearAsk).
   bool answerFor(int fd, int32_t id, uint32_t now) const;
-  void clearAsk() { m_ask_id = -1; }
+  void clearAsk() { m_ask.clear(); }
 
   // A fresh id for a skill; start() grants the lease to the server for it (replacing any older lease, whose id then
   // never matches); `replaced` gets that lease's id (or -1) so the caller can send it a skill_end. False: no server.
@@ -106,27 +74,16 @@ class SkillHub {
   bool leaseOk(int fd, int32_t id, uint32_t now);
   // The deadman: the lease id that ran out (the lease ends), else -1. Also lets an unanswered question lapse.
   int32_t tick(uint32_t now);
-  void endLease() { m_lease_id = -1; }
-  int32_t leaseId() const { return m_lease_id; }  // -1 = none
+  void endLease() { m_lease.end(); }
+  int32_t leaseId() const { return m_lease.id(); }  // -1 = none
 
  private:
-  bool stage(const ThingList& t);
-  Decision dropStaging(Decision why);
-  void beginStaging(uint8_t of);
-  bool partInOrder(uint8_t part, uint8_t of) const;
-  bool holder(int fd, int32_t id) const { return m_lease_id >= 0 && id == m_lease_id && fd == m_server; }
+  bool holder(int fd, int32_t id) const { return fd == m_server && m_server >= 0 && m_lease.holds(id); }
   Shared<int> m_server{-1};  // read by copyForCheck on the worker task (outside the things lock), written here
-  logo::ThingNames m_sets[2];  // the live list and the one being staged (a commit flips m_live)
-  uint8_t m_live = 0;
-  uint8_t m_next_part = 0, m_of = 0;  // staging: the part expected next (0 = none staging)
-  bool m_commit = false;
-  SharedFlag m_clear;  // read by copyForCheck on the worker task, written on the link task
+  ThingsStore m_things;
+  DriveLease m_lease;
+  AskSlot m_ask;
   int32_t m_next_id = 1;
-  int32_t m_ask_id = -1;
-  uint32_t m_ask_ms = 0;
-  uint32_t m_ask_wait_ms = kAskMs;  // the pending question's wait (R35.1)
-  int32_t m_lease_id = -1;
-  uint32_t m_last_drive_ms = 0;
   char m_page_url[40] = "";  // "ws://" + 15 + ":65535" + "/feed" fits
   uint8_t m_page_proto = 0;
   bool m_people = false;

@@ -93,16 +93,6 @@ void handleCommand(const LinkCommand& cmd, uint32_t now) {
   }
 }
 
-// Plan Z2b-1 (bridge LLD R27.1): the feed's address checked once a loop - so every way the server's socket ends
-// (a close, a ghost, the 3 s silent rule) reaches the pages as url null.
-void announceAiPages() {
-  if (!g_pages.changed(g_skills.pageUrl())) return;
-  const size_t len = core::AiPages::text(g_out.buf(), g_out.cap(), g_skills.pageUrl(), g_skills.pageProto());
-  for (uint8_t i = 0; i < core::AiPages::kMax; ++i) {
-    if (g_pages.fdAt(i) >= 0) g_out.to(g_pages.fdAt(i), len);
-  }
-}
-
 void telemetry(uint32_t now) {
   const app::TelemetryPublisher::News news = g_tel.poll();  // td / tds to the clients that asked
   if (news.fast) {
@@ -147,8 +137,7 @@ void step(uint32_t now) {
   g_game.tick(now);  // R34: the person estimate, the envelope, caught / held - before any DRIVE this loop
   telemetry(now);
   g_logo->tick(now);     // Plan N3: a running Tank Logo program's slice; Z2a: the lease deadman (SkillHub::tick)
-  if (g_skills.commitPending()) g_skills.tryCommit(logoThingsLock());  // a finished things list (2 ms lock at most)
-  announceAiPages();
+  g_router->skillServer().tick(logoThingsLock());  // the things list committed, the /ai pages told the feed's address
   g_settings.tick(now);  // confirmations, WiFi results, restart
   g_uno.tick(now);       // the next acked Uno request
   drainTx();

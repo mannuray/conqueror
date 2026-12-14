@@ -2252,7 +2252,7 @@ classDiagram
   class SkillKind { <<generated enum>> kFind … kCheck kFace kEscape kFollow }
   class AskQ { <<generated enum>> kSee kHowfar kPos … kMissed }
   class WordSpec { <<generated, words.h>> +name +kind +inputs }
-  class Mapper { +engineWord(EngineWord) bool }
+  class Mapper { -engineInputs(EngineWord) bool }
   class actionText { <<function>> }
   class ws_json_skill { +jsonSkillStart() +jsonSkillAsk() }
   class Compiler { +role(word) WordRole }

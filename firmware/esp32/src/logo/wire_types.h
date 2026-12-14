@@ -25,6 +25,10 @@ constexpr bool isGameWord(SkillKind k) { return engineWord(k).person; }
 constexpr bool carriesLookFor(SkillKind k) { return engineWord(k).look_for; }
 constexpr bool givesValue(SkillKind k) { return engineWord(k).value; }
 constexpr bool isNewMove(SkillKind k) { return carriesLookFor(k) && !givesValue(k); }
+// The word sends this key (its row's keys)
+constexpr bool hasKey(const gen::EngineWord& w, gen::WireKey key) {
+  return (w.n_keys > 0 && w.keys[0] == key) || (w.n_keys > 1 && w.keys[1] == key);
+}
 // How a skill ended on the laptop (Tank Logo LLD §24.2); tank-side endings come through onMotionEvent.
 enum class SkillEnd : uint8_t { kDone, kNotFound, kLost, kOutsideArea, kNoWay, kBlocked, kUnknownThing, kStale, kLearning, kRefused, kCaught, kNoFrame, kNoPlace };
 // skill_done's extras (Tank Logo LLD §29.3): a new move's end word, LOOKSTILL / CHECK's value.

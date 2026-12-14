@@ -4427,11 +4427,11 @@ sequenceDiagram
   GOTO's place, SETXY's two numbers, a number into its slot, LOOKSTILL's seconds as ms); `actionText`
   (`engineText`); `jsonSkillStart` / `jsonSkillAsk` (`wireArgs`: `"key":value`, GOTO by name `"place"`, then
   `"look_for"`; `"run"` when the row says so; `"game":true` only on a `game` row in a game run).
-  `RunController::carryAi` uses `givesValue` / `carriesLookFor`. Gone: `kSkillNames`, `kAskNames`, `kAskArgs`,
+  `RunController::carryAi` uses `givesValue` / `carriesLookFor`; the simulator `givesValue` and `hasKey` (a `to` key: a spot to draw; `s` / `ms`: its time). Gone: `kSkillNames`, `kAskNames`, `kAskArgs`,
   `kSkillWords`, `kAskWords`, the compiler's 28 skill / question rows, `moveArg` / `gameArg` / `skillArg`,
   `gameSkill` / `moveSkill` / `inputs`, and the text switches.
 - **Unchanged:** every byte on the wire and every Logo text (`test_engine_word_golden`, untouched, green); the web
-  pages (`words.json` has no `wire`). Bridge flash 1 445 491 → 1 444 403 B; static RAM 78 620 B (same).
+  pages (`words.json` has no `wire`). Bridge flash 1 445 491 → 1 444 443 B; static RAM 78 620 B (same).
 
 ```mermaid
 classDiagram

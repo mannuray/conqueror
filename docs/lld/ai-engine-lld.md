@@ -4549,3 +4549,22 @@ classDiagram
 - The ramp uses the measured tick time (ticks come per picture), not `lim.dt_s`.
 - FOLLOW's replan keeps the command it is driving and the progress watch / ways out of the route it replaces.
 - The routes ESCAPE and FOLLOW build carry the run's play area, so they drive on the run's cost map.
+
+### 29.12 Quicker ticks and the home writer (design-notes §287, 2026-12-14)
+
+```mermaid
+sequenceDiagram
+  participant L as event loop (ServeApp)
+  participant W as writer task
+  participant T as worker thread
+  L->>L: word ends / skill_run: _save_home_soon()
+  L->>L: Home.from_run(...) (a copy)
+  L->>W: _home_next = home; start the writer if idle
+  W->>T: asyncio.to_thread(store.save) (compress + fsync)
+  T-->>W: "home 'h' saved"
+  W->>W: a newer _home_next? write it too
+  Note over L: helper stops: await the writer, then the last save
+```
+
+- `Footprint.world_all(poses)` gives the outline at every pose at once; `highest_cost`, `mean_cost` and the seen-floor
+  part of `turn_ok` read the cost map once per move. `CostMap.cells` (was `_cells`) is public for it.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -24,8 +25,8 @@ class FakeServer:
         self.frames: list[bytes] = []
         self.sent: list[dict[str, Any]] = []
 
-    def frame(self, data: bytes) -> None:
-        self.frames.append(data)
+    def frame(self, data: bytes | Callable[[], bytes]) -> None:
+        self.frames.append(data if isinstance(data, bytes) else data())  # as a page taking it
 
     def send(self, msg: dict[str, Any]) -> None:
         self.sent.append(msg)

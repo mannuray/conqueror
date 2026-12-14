@@ -1,8 +1,9 @@
 """The AI feed for /ai pages (AI engine LLD §22.1, §22.5): one WebSocket on the laptop,
 ws://0.0.0.0:8770/feed, that up to four pages open. Each page has an outbox that keeps only the newest of
 each kind (frames first), so a slow phone gets the newest picture, never a growing queue, and a page whose
-send stalls for 5 s is closed. Nothing here can drive the tank: STOP and the programs go from the page to
-the tank."""
+send stalls for 5 s is closed. A picture frame may come as a maker of its bytes: it is encoded only when a
+page takes it, once for every page (review 2026-12-14 E-E7: a frame a slow page never takes is never
+encoded). Nothing here can drive the tank: STOP and the programs go from the page to the tank."""
 
 from __future__ import annotations
 
@@ -21,6 +22,25 @@ FRAME = "frame"  # the outbox slot of the binary frames
 MAP = "map"  # the ROOM tab's map frame (LLD §23.2)
 TRY_AGAIN = 1013  # a fifth page: "try again later"
 
+FrameMaker = Callable[[], bytes]
+
+
+class _Once:
+    """A frame's bytes, made the first time a page takes it and kept for the other pages."""
+
+    def __init__(self, make: FrameMaker) -> None:
+        self._make: FrameMaker | None = make
+        self._data = b""
+
+    def __call__(self) -> bytes:
+        if self._make is not None:
+            make, self._make = self._make, None
+            self._data = make()
+        return self._data
+
+
+Item = str | bytes | _Once
+
 
 class PageConn(Protocol):
     async def send(self, message: str | bytes, /) -> None: ...
@@ -33,15 +53,15 @@ class PageConn(Protocol):
 class _Page:
     def __init__(self, n: int, conn: PageConn) -> None:
         self.n, self.conn = n, conn
-        self.slots: dict[str, str | bytes] = {}  # one per kind, newest wins; insertion order = send order
+        self.slots: dict[str, Item] = {}  # one per kind, newest wins; insertion order = send order
         self.room = False  # the page shows its ROOM tab (LLD §23.2); a page starts off
         self.wake = asyncio.Event()
 
-    def put(self, kind: str, data: str | bytes) -> None:
+    def put(self, kind: str, data: Item) -> None:
         self.slots[kind] = data
         self.wake.set()
 
-    def take(self) -> str | bytes | None:
+    def take(self) -> Item | None:
         """The small text kinds first, the frame last (final review I1): a page too slow for every frame
         still gets the status and a teach reply - only frames are skipped."""
         if not self.slots:
@@ -69,6 +89,7 @@ class FeedServer:
         self._requests: asyncio.Queue[tuple[int, dict[str, Any]]] = asyncio.Queue()
         self._opening = 0
         self._closing: set[asyncio.Task[None]] = set()
+        self.frame_errors = 0  # frames whose bytes could not be made (said once; the pages go on)
 
     @property
     def pages(self) -> int:
@@ -121,7 +142,10 @@ class FeedServer:
         while True:
             await page.wake.wait()
             page.wake.clear()
-            while (data := page.take()) is not None:
+            while (item := page.take()) is not None:
+                data = self._bytes(item)
+                if data is None:
+                    continue
                 try:
                     await asyncio.wait_for(page.conn.send(data), self.stall_s)
                 except TimeoutError:  # a stalled page: closed, its reader then ends
@@ -135,9 +159,24 @@ class FeedServer:
                 except ConnectionClosed:
                     return
 
-    def frame(self, data: bytes) -> None:
+    def _bytes(self, item: Item) -> str | bytes | None:
+        if not isinstance(item, _Once):
+            return item
+        try:
+            return item()
+        except Exception as e:  # the pages' pictures never stop the feed: that frame is skipped
+            self.frame_errors += 1
+            if self.frame_errors == 1:
+                print(f"the AI feed's picture failed: {type(e).__name__}: {e}")
+            return None
+
+    def frame(self, data: bytes | FrameMaker) -> None:
+        """A picture frame for every page (newest wins): its bytes, or what makes them when one takes it."""
+        if not self._pages:
+            return
+        item = data if isinstance(data, bytes) else _Once(data)
         for p in self._pages.values():
-            p.put(FRAME, data)
+            p.put(FRAME, item)
 
     def send(self, msg: dict[str, object]) -> None:
         text = json.dumps(msg)

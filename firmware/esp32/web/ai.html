@@ -473,11 +473,14 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   function onFrame(buf, hd) { frames++; show(buf, hd); }
   function show(buf, hd) {
     if (decoding) { waiting = [buf, hd]; return; }
-    var f; try { f = A.splitFrame(buf, hd); } catch (x) { return; }
+    var f, cam, dep, mk;
+    try {  // a frame that throws here is skipped and never leaves `decoding` set
+      f = A.splitFrame(buf, hd);
+      cam = createImageBitmap(new Blob([f.cam], { type: "image/jpeg" }));
+      dep = f.depth ? createImageBitmap(new Blob([f.depth], { type: "image/jpeg" })) : Promise.resolve(null);
+      mk = f.marks ? A.unpackMarks(f.marks) : Promise.resolve(null);
+    } catch (x) { return; }
     decoding = true;
-    var cam = createImageBitmap(new Blob([f.cam], { type: "image/jpeg" }));
-    var dep = f.depth ? createImageBitmap(new Blob([f.depth], { type: "image/jpeg" })) : Promise.resolve(null);
-    var mk = f.marks ? A.unpackMarks(f.marks) : Promise.resolve(null);
     Promise.all([cam, dep, mk]).then(function (b) {
       if (b[2]) { lastMarks = { w: f.marks.w, h: f.marks.h, bytes: b[2] }; marksAt = Date.now(); sawMarks = true; }  // with its picture (M1)
       if (b[1]) { if (lastDepth && lastDepth.close) lastDepth.close(); lastDepth = b[1]; }

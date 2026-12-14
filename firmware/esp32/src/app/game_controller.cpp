@@ -1,5 +1,7 @@
 #include "app/game_controller.h"
 
+#include "core/ws_json_skill.h"
+
 namespace cq {
 namespace app {
 
@@ -77,10 +79,10 @@ void GameController::tick(uint32_t now) {
     m_env_on = on;
   }
   envelope();
-  if (m_mode.justCaught() && m_h.caught != nullptr) m_h.caught(now);
+  if (m_mode.justCaught()) caughtNow(now);
   if (m_keep_away) {
     m_keep_away = false;
-    if (m_h.keep_away != nullptr) m_h.keep_away(now);
+    keepAwayNow(now);
   }
   transitions(now);
 }
@@ -111,7 +113,7 @@ void GameController::transitions(uint32_t now) {
   engine(s != core::GameState::kOff);
   if (s == m_last) return;
   m_last = s;
-  if (m_h.event != nullptr) m_h.event(s, m_mode.lastDistance(), m_mode.caughtCount());
+  sendEvent(-1);
   if (m_h.end_run == nullptr) return;
   if (s == core::GameState::kHeld) m_h.end_run(7066, now);  // no person news: held (design-notes §236)
   if (s == core::GameState::kOff && m_was_arming && m_mode.lastRefusal() == core::GameMode::Start::kNoCap) {
@@ -123,7 +125,8 @@ void GameController::transitions(uint32_t now) {
 void GameController::engine(bool on) {
   if (on == m_game_on) return;
   m_game_on = on;
-  if (m_h.send_game != nullptr) m_h.send_game(on);
+  const int fd = m_h.server != nullptr ? m_h.server() : -1;
+  if (m_out != nullptr && fd >= 0) m_out->to(fd, core::jsonGame(m_out->buf(), m_out->cap(), on));
 }
 
 bool GameController::gateClamp(void* ctx, int8_t& v, int8_t& w, proto::Source src) {
@@ -191,7 +194,7 @@ bool GameController::backAllowed(proto::Source src, uint32_t now) {
   if (m_back_cm <= 0 && src != proto::Source::kHuman) return true;  // a skill's drive: not ours to ask
   const int16_t cm = m_back_cm > 0 ? m_back_cm : kBackDefaultCm;
   m_back_cm = 0;
-  m_back_id = m_h.ask_back != nullptr ? m_h.ask_back(cm) : -1;
+  m_back_id = askBack(cm);
   m_back = m_back_id >= 0 ? Back::kAsking : Back::kNo;
   m_back_at = now;
   return false;
@@ -201,6 +204,53 @@ void GameController::backTimeout(uint32_t now) {
   if (m_back != Back::kAsking || now - m_back_at <= kBackAnswerMs) return;
   m_back = Back::kDone;
   m_keep_away = true;
+}
+
+bool GameController::onStall(uint32_t now) {
+  if (m_mode.state() == core::GameState::kOff) return false;
+  m_mode.onCaughtEvent(now);
+  return true;
+}
+
+core::PrimitiveEnd GameController::filterEnd(const core::PrimitiveEnd& e) const {
+  core::PrimitiveEnd x = e;
+  if (x.reason == core::EndReason::kBlocked && m_mode.state() != core::GameState::kOff) {
+    x.reason = core::EndReason::kDone;
+    x.ok = true;
+  }
+  return x;
+}
+
+// R34 S3: caught - everything stops, one beep; the program goes on.
+void GameController::caughtNow(uint32_t now) {
+  if (m_h.skill_caught != nullptr) m_h.skill_caught(now);          // a running skill ends "caught"
+  if (m_h.motion_keep_away != nullptr) m_h.motion_keep_away(now);  // any other primitive ends as done
+  if (m_h.queue_sound != nullptr) m_h.queue_sound(static_cast<uint8_t>(proto::SoundId::kBlip));
+}
+
+void GameController::keepAwayNow(uint32_t now) {
+  if (m_h.skill_kept_away != nullptr) m_h.skill_kept_away(now);
+  if (m_h.motion_keep_away != nullptr) m_h.motion_keep_away(now);
+}
+
+// R34: may a backward move this long run over trusted floor? The question's id, -1 with no engine.
+int32_t GameController::askBack(int16_t cm) {
+  const int fd = m_h.server != nullptr ? m_h.server() : -1;
+  if (fd < 0 || m_h.new_id == nullptr || m_out == nullptr) return -1;
+  const int32_t id = m_h.new_id();
+  m_out->to(fd, core::jsonSkillAskBackOk(m_out->buf(), m_out->cap(), id, cm));
+  return id;
+}
+
+void GameController::sendState(int fd) { sendEvent(fd); }
+
+void GameController::sendEvent(int fd) {
+  if (m_out == nullptr) return;
+  const uint32_t seq = m_h.event_seq != nullptr ? m_h.event_seq() : 0;
+  const uint32_t ms = m_h.tank_ms != nullptr ? m_h.tank_ms() : 0;
+  const size_t len = core::jsonGameEvent(m_out->buf(), m_out->cap(), seq, ms, m_mode.state(), m_mode.caughtCount());
+  if (fd >= 0) return m_out->to(fd, len);
+  m_out->all(len);
 }
 
 }  // namespace app

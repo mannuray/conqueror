@@ -26,3 +26,15 @@ def test_allow_list_silences() -> None:
 
 def test_parse_allow_ignores_comments() -> None:
     assert sc.parse_allow("a.cpp:f  # long table\n\n# note\nb.cpp  # big\n") == {"a.cpp:f", "b.cpp"}
+
+
+def test_web_files_have_their_line_budgets() -> None:  # review S-W1: the HTML pages in the size check
+    w = sc.WEB_DIR
+    lines = {f"{w}/bar.js": 400, f"{w}/room.js": 401, f"{w}/settings.html": 1050, f"{w}/ai.html": 921}
+    assert sc.web_violations(lines) == [f"{w}/ai.html  921 lines > 920", f"{w}/room.js  401 lines > 400"]
+
+
+def test_the_web_files_pass_today() -> None:
+    files = sc.web_sources()
+    assert f"{sc.WEB_DIR}/settings.html" in files and all(not p.startswith(f"{sc.WEB_DIR}/test") for p in files)
+    assert sc.web_violations(files) == []

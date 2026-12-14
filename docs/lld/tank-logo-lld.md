@@ -2185,3 +2185,87 @@ A false sighting only makes the tank stop, so the person watch needs no seeing t
   any end but done-with-TRUE.
 - `EMPTY?` of a word is still 7012, so "no move yet" is `ENDED = "` (not `EMPTY? ENDED`).
 - `/logo` stays inside its 32 KB budget by inlining `words.json` minified.
+
+### 29.10 One generated descriptor per engine word (review 2026-12-14 S-B4 - lead's design, not yet reviewed by the owner)
+**Why:** each engine word (the AI words, the game words, the engine words of §29.2) was hand-written in about five
+places on the bridge, kept in step by enum order: the compiler's word list, `SkillKind` / `AskQ` and their Logo names,
+the `skill_start` / `skill_ask` JSON builder, the inputs → `Action` switches and the Logo text. The wire is
+irregular and stays so (the engine reads it as it is; `test_engine_word_golden` pins every byte); the descriptor
+writes the irregularities down once instead of hiding them in switches.
+
+**The schema** - one optional `wire:` block on a word in `logo/spec/words.yaml`:
+
+| Field | Meaning |
+|---|---|
+| `skill: <name>` or `ask: <name>` | sent as `skill_start` `"skill"` (a lease) or `skill_ask` `"q"` (a question), with this wire name |
+| `send: [key, …]` | the word's arguments on the wire, in input order (below); none = nothing |
+| `run: true` | the message carries `"run":n` (the run frame, §29.5) |
+| `look_for: true` | a move: carries `"look_for"` when a `LOOKFOR` is on (§29.5) |
+| `game: true` | a question that may name the person in a game run, sending `"game":true` then (SEE? / HOWFAR, §27.2) |
+| `cpp: <Name>` | the C++ enumerator when the word's own name does not give it (only `LOOKSTILL` → `kLookStill`) |
+
+The keys, each a fixed `Action` slot and unit (the generator knows this small table; a word may use at most 2):
+
+| Key | Takes (input types) | `Action` slot | On the wire | In the Logo text |
+|---|---|---|---|---|
+| `thing` | thing / person | `thing` | `"thing":"ball"` (escaped) | `ball` |
+| `to` | spot, place (GOTO), or two numbers (SETXY) | `x_cm`, `y_cm`; a place name: `thing` + `by_place` | `"to":[x,y]`, by name `"place":"door"` | `x y` / `door` |
+| `at` | spot | `x_cm`, `y_cm` | `"at":[x,y]` | `x y` |
+| `s` | number (seconds) | `seconds` | `"s":12` | `12` |
+| `cm` | number (cm) | `cm` | `"cm":45` | `45` |
+| `deg` | number (degrees) | `spin_deg` | `"deg":-90` | `-90` |
+| `pan` | number (degrees) | `pan_deg` | `"pan":35` | `35` |
+| `ms` | number (seconds) | `ms` = seconds × 1000 | `"ms":1500` | `1500` (as before) |
+
+A word's input types fix the rest: a `person` input makes a **game word** (FACE / ESCAPE / FOLLOW); a skill that is a
+reporter gives a value (LOOKSTILL / CHECK); a `look_for` command is a **new move** that ends in `ENDED` (§29.3).
+
+**What `logogen` emits** into `src/logo/generated/words.h` (never into `words.json`: the pages do not change):
+- `enum class SkillKind` - the skills in `words.yaml` order, the game words last (as before: `isGameWord`);
+  `enum class AskQ` - the questions in `words.yaml` order. Both were hand-written in `logo/wire_types.h`, which now
+  names the generated ones.
+- `enum class WireKey`, `kWireKeys[]` (the JSON names) and **`kSkills[]` / `kAsks[]`**: one `EngineWord` per
+  `SkillKind` / `AskQ`.
+- `logogen` refuses a `wire:` block whose keys do not match the word's inputs, an unknown key, or more than 2 keys.
+
+**Who reads it:** the compiler (a word's role: skill or question, by its `kWords` index), `effectWord` (the Logo name),
+the `Mapper` (one loop over the keys reads the inputs into the `Action`), `actionText` (one loop writes the Logo
+text), `jsonSkillStart` / `jsonSkillAsk` (one loop writes the arguments), `isGameWord` / `isNewMove` / `isMapAsk` and
+`RunController` (look_for, gives a value). Bridge LLD R36.1 has the bridge's side. A new engine word is now one
+`words.yaml` entry with its `wire:` block, plus its engine side (`ai-engine` `WORDS`, one test checks they agree).
+
+```mermaid
+classDiagram
+  class EngineWord {
+    <<generated, words.h>>
+    +uint8 word  // index into kWords
+    +const char* wire  // "goto_near", "inarea?"
+    +bool run
+    +bool look_for
+    +bool game
+    +bool person
+    +bool value
+    +uint8 n_keys
+    +WireKey keys[2]
+  }
+  class WireKey { <<enum>> kThing kTo kAt kS kCm kDeg kPan kMs }
+  class SkillKind { <<generated enum>> kFind … kCheck kFace kEscape kFollow }
+  class AskQ { <<generated enum>> kSee kHowfar kPos … kMissed }
+  class WordSpec { <<generated, words.h>> +name +kind +inputs }
+  class Mapper { -engineInputs(EngineWord) bool }
+  class actionText { <<function>> }
+  class ws_json_skill { +jsonSkillStart() +jsonSkillAsk() }
+  class Compiler { +role(word) WordRole }
+  EngineWord --> WordSpec : word
+  EngineWord *-- WireKey
+  SkillKind ..> EngineWord : kSkills[k]
+  AskQ ..> EngineWord : kAsks[q]
+  Mapper ..> EngineWord : inputs to Action
+  actionText ..> EngineWord : Logo text
+  ws_json_skill ..> EngineWord : wire JSON
+  Compiler ..> EngineWord : skill or question
+```
+
+**Tests:** `test_engine_word_golden` unchanged (every word's wire JSON and text, byte for byte); `logo/tests`: the
+generated table for a few words and the refusals; `ai-engine/tests/test_words_wire.py`: the engine's `WORDS` agree with
+`words.yaml` on the skills, which carry a thing, a spot (`to` / `at`), a place name and a person.

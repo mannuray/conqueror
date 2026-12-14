@@ -23,34 +23,6 @@ constexpr WordUse kUses[] = {
     fx("LOOK", EffectKind::kLook), fx("HOME", EffectKind::kHome), fx("ARC", EffectKind::kArc),
     fx("PIVOT", EffectKind::kPivot), fx("PLAY", EffectKind::kPlay), fx("SAY", EffectKind::kSay),
     fx("GO", EffectKind::kGo), fx("HOLD", EffectKind::kHold), fx("AREA", EffectKind::kArea),
-    {"FIND", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kFind)},
-    {"WANDER", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kWander)},
-    {"EXPLORE", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kExplore)},
-    {"SETXY", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kSetxy)},
-    {"FACE", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kFace)},
-    {"ESCAPE", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kEscape)},
-    {"FOLLOW", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kFollow)},
-    {"GOTO", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kGoto)},
-    {"GOTO.NEAR", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kGotoNear)},
-    {"GOTO.FOR", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kGotoFor)},
-    {"APPROACH", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kApproach)},
-    {"SPIN", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kSpin)},
-    {"LOOKSTILL", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kLookStill)},
-    {"CHECK", WordRole::kSkill, static_cast<uint8_t>(SkillKind::kCheck)},
-    {"SEE?", WordRole::kAsk, static_cast<uint8_t>(AskQ::kSee)},
-    {"HOWFAR", WordRole::kAsk, static_cast<uint8_t>(AskQ::kHowfar)},
-    {"POS", WordRole::kAsk, static_cast<uint8_t>(AskQ::kPos)},
-    {"WHERE", WordRole::kAsk, static_cast<uint8_t>(AskQ::kWhere)},
-    {"INAREA?", WordRole::kAsk, static_cast<uint8_t>(AskQ::kInarea)},
-    {"REMEMBER", WordRole::kAsk, static_cast<uint8_t>(AskQ::kRemember)},
-    {"MAYBES", WordRole::kAsk, static_cast<uint8_t>(AskQ::kMaybes)},
-    {"GLIMPSES", WordRole::kAsk, static_cast<uint8_t>(AskQ::kGlimpses)},
-    {"UNSEEN", WordRole::kAsk, static_cast<uint8_t>(AskQ::kUnseen)},
-    {"EDGES", WordRole::kAsk, static_cast<uint8_t>(AskQ::kEdges)},
-    {"FREE?", WordRole::kAsk, static_cast<uint8_t>(AskQ::kFree)},
-    {"WANDERSPOT", WordRole::kAsk, static_cast<uint8_t>(AskQ::kWanderspot)},
-    {"RULEOUT", WordRole::kAsk, static_cast<uint8_t>(AskQ::kRuleout)},
-    {"MISSED", WordRole::kAsk, static_cast<uint8_t>(AskQ::kMissed)},
     fx("LOOKFOR", EffectKind::kLookFor),
     {"REPEAT", WordRole::kRepeat, 0}, {"FOREVER", WordRole::kForever, 0}, {"IF", WordRole::kIf, 0},
     {"IFELSE", WordRole::kIfElse, 0}, {"WHILE", WordRole::kWhile, 0}, {"WAIT UNTIL", WordRole::kWaitUntil, 0},
@@ -173,6 +145,12 @@ void Compiler::full(const Node* n, const char* what) {
 }
 
 WordRole Compiler::role(int16_t word, uint8_t& arg) const {
+  for (arg = 0; arg < gen::kSkillsCount; ++arg) {  // the engine words by their generated rows (Tank Logo LLD §29.10)
+    if (gen::kSkills[arg].word == word) return WordRole::kSkill;
+  }
+  for (arg = 0; arg < gen::kAsksCount; ++arg) {
+    if (gen::kAsks[arg].word == word) return WordRole::kAsk;
+  }
   const char* name = gen::kWords[word].name;
   for (const WordUse& u : kUses) {
     if (strcmp(u.name, name) != 0) continue;

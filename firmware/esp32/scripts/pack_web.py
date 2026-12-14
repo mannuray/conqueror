@@ -48,6 +48,7 @@ import cq_icons as icons
 # the raise is written next to the budget with the plan and date (as below).
 PAGE_BUDGET = 25 * 1024
 HELP_BUDGET = 16 * 1024
+MANIFEST_BUDGET = 384  # review S-W1 (2026-12-15): the one served file without a budget; 263 B gzipped that day
 LOGO_BUDGET = 32 * 1024  # Plan N4 (Tank Logo LLD §21.9): /logo, gzipped, words included; R25: 26 KB with icons; R28: 28 KB with the shared look; R29: 30 KB with the top bar; R30: 32 KB with the status strip (owner)
 SETTINGS_BUDGET = 36 * 1024  # Plan M: /settings, gzipped; Plan O (LLD R13.1): 36 KB for four tabs
 AI_BUDGET = 34 * 1024  # Plan Z2b-1 (bridge LLD R27.4, design-notes §200): /ai, gzipped, ai.js and icons in; R32: 30 KB with the ROOM tab; R33: 32 KB with the MARKS layer (owner 2026-11-07); R34.7: 34 KB with the GAMES card (owner 2026-11-09)
@@ -310,6 +311,8 @@ def build(project: pathlib.Path) -> None:
         ),
         ("/icon-192.png", "image/png", png_icon(), False),
     ]
+    if len(assets[1][2]) > MANIFEST_BUDGET:
+        raise SystemExit(f"pack_web: /manifest.webmanifest {len(assets[1][2])} B gzipped > {MANIFEST_BUDGET} B budget")
     if len(assets[0][2]) > PAGE_BUDGET:
         raise SystemExit(f"pack_web: page {len(assets[0][2])} B gzipped > {PAGE_BUDGET} B budget")
     settings = gz(assemble_page(project, "/settings"))  # Plan M (spec 02 Part I)

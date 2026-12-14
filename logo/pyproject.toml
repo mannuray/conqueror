@@ -3,10 +3,13 @@ name = "logogen"
 version = "0.1.0"
 description = "Tank Logo generator: words.yaml and the conformance tests -> C++ / JSON"
 requires-python = ">=3.12"
-dependencies = ["pyyaml>=6.0"]
+dependencies = ["pyyaml>=6.0", "gencheck"]
 
 [project.scripts]
 logogen = "logogen.cli:main"
+
+[tool.uv.sources]
+gencheck = { path = "../tools/gencheck", editable = true }
 
 [dependency-groups]
 dev = ["pytest>=8.3", "ruff>=0.7", "pyright>=1.1.385", "types-PyYAML>=6.0"]

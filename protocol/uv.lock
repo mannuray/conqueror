@@ -32,6 +32,11 @@ version = "0.1.0"
 source = { editable = "python" }
 
 [[package]]
+name = "gencheck"
+version = "0.1.0"
+source = { editable = "../tools/gencheck" }
+
+[[package]]
 name = "iniconfig"
 version = "2.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -73,6 +78,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "conqueror-protocol" },
+    { name = "gencheck" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -88,6 +94,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "conqueror-protocol", editable = "python" },
+    { name = "gencheck", editable = "../tools/gencheck" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]

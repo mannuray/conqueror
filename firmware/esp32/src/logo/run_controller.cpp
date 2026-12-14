@@ -306,8 +306,8 @@ bool RunController::carryAi(const Action& a, const RunTelem&, uint32_t now_ms, R
   snprintf(m_thing, sizeof m_thing, "%s", a.thing);
   m_game_word = isGameWord(a.skill);
   m_new_move = isNewMove(a.skill);
-  m_value_move = a.skill == SkillKind::kLookStill || a.skill == SkillKind::kCheck;
-  if (a.skill >= SkillKind::kGoto && !m_game_word) snprintf(out.action.look_for, sizeof out.action.look_for, "%s", m_look_for);
+  m_value_move = givesValue(a.skill);
+  if (carriesLookFor(a.skill)) snprintf(out.action.look_for, sizeof out.action.look_for, "%s", m_look_for);
   cur().state = RunState::kSkill;
   return true;
 }

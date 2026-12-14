@@ -70,6 +70,53 @@ def _moves(w: Word) -> bool:
     return w.group in ("move", "turn") or w.name == "LOOK"
 
 
+def _b(v: bool) -> str:
+    return "true" if v else "false"
+
+
+def _person(w: Word) -> bool:
+    return any(i.type == "person" for i in w.inputs)
+
+
+def engine_words(spec: Spec, msg: str) -> list[tuple[int, Word]]:
+    """The engine words of one kind with their kWords index (Tank Logo LLD §29.10): the questions in words.yaml
+    order; the skills too, but the game words last (isGameWord)."""
+    out = [(i, w) for i, w in enumerate(spec.words) if w.wire is not None and w.wire.msg == msg]
+    return sorted(out, key=lambda iw: _person(iw[1])) if msg == "skill" else out
+
+
+def _engine_table(spec: Spec) -> list[str]:
+    from logogen.model import WIRE_KEYS, WIRE_MAX_KEYS
+
+    keys = list(WIRE_KEYS)
+    lines = [
+        "\n// The engine words on the wire (Tank Logo LLD §29.10): one EngineWord per SkillKind / AskQ\n",
+        "enum class WireKey : uint8_t { " + ", ".join("k" + k.capitalize() for k in keys) + " };\n",
+        f"inline constexpr const char* kWireKeys[] = {{{', '.join(c_string(k) for k in keys)}}};\n",
+        (
+            "struct EngineWord { uint8_t word; const char* wire; bool run; bool look_for; bool game; bool person; "
+            f"bool value; uint8_t n_keys; WireKey keys[{WIRE_MAX_KEYS}]; }};\n"
+        ),
+    ]
+    for msg, enum, table in (("skill", "SkillKind", "kSkills"), ("ask", "AskQ", "kAsks")):
+        rows = engine_words(spec, msg)
+        lines.append(
+            f"enum class {enum} : uint8_t {{ " + ", ".join("k" + w.cpp for _, w in rows) + " };\n"
+        )
+        lines.append(f"inline constexpr EngineWord {table}[] = {{\n")
+        for i, w in rows:
+            wire = w.wire
+            assert wire is not None
+            ks = ", ".join("WireKey::k" + k.capitalize() for k in wire.send) or "WireKey::kThing"
+            lines.append(
+                f"    {{{i}, {c_string(wire.name)}, {_b(wire.run)}, {_b(wire.look_for)}, {_b(wire.game)}, "
+                f"{_b(_person(w))}, {_b(w.kind == 'reporter')}, {len(wire.send)}, {{{ks}}}}},  // {w.name}\n"
+            )
+        lines.append("};\n")
+        lines.append(f"inline constexpr uint8_t {table}Count = {len(rows)};\n")
+    return lines
+
+
 def render_words_h(spec: Spec) -> str:
     lines = [
         HEADER,
@@ -116,7 +163,9 @@ def render_words_h(spec: Spec) -> str:
         + ", ".join(f"{{{c_string(a)}, {i}}}" for a, i in aliases)
         + "};\n"
     )
-    lines.append(f"inline constexpr uint8_t kAliasCount = {len(aliases)};\n\n")
+    lines.append(f"inline constexpr uint8_t kAliasCount = {len(aliases)};\n")
+    lines += _engine_table(spec)
+    lines.append("\n")
     for key, cname in (
         ("side", "Sides"),
         ("colour", "Colours"),
@@ -129,7 +178,9 @@ def render_words_h(spec: Spec) -> str:
         )
         lines.append(f"inline constexpr uint8_t k{cname}Count = {len(vals)};\n")
     pw = spec.person_words
-    lines.append(f"inline constexpr const char* kPersonWords[] = {{{', '.join(c_string(w) for w in pw)}}};\n")
+    lines.append(
+        f"inline constexpr const char* kPersonWords[] = {{{', '.join(c_string(w) for w in pw)}}};\n"
+    )
     lines.append(f"inline constexpr uint8_t kPersonWordCount = {len(pw)};\n")
     ew = spec.end_words
     lines.append(
@@ -138,7 +189,9 @@ def render_words_h(spec: Spec) -> str:
         + ", ".join("k" + "".join(p.capitalize() for p in w.split("_")) for w in ew)
         + " };\n"
     )
-    lines.append(f"inline constexpr const char* kEndWords[] = {{\"\", {', '.join(c_string(w) for w in ew)}}};\n")
+    lines.append(
+        f'inline constexpr const char* kEndWords[] = {{"", {", ".join(c_string(w) for w in ew)}}};\n'
+    )
     lines.append(f"inline constexpr uint8_t kEndWordCount = {len(ew) + 1};\n")
     lines.append("\nstruct Rgb { uint8_t r; uint8_t g; uint8_t b; };  // indexed like kColours\n")
     rgb = [spec.colour_rgb[c] for c in spec.presets["colour"]]
@@ -176,7 +229,9 @@ def render_words_h(spec: Spec) -> str:
     lines.append(f"inline constexpr uint16_t kGameRunTimeS = {lim['game_run_time_s']};\n")
     lines.append(f"inline constexpr uint8_t kWaitS = {lim['wait_s']};\n")
     lines.append(f"inline constexpr uint8_t kNesting = {lim['nesting']};\n")
-    lines.append(f"inline constexpr uint32_t kListCells = {lim['list_cells']};  // the list pool (LLD §28.3)\n")
+    lines.append(
+        f"inline constexpr uint32_t kListCells = {lim['list_cells']};  // the list pool (LLD §28.3)\n"
+    )
     lines.append("\n}  // namespace gen\n}  // namespace logo\n}  // namespace cq\n")
     return "".join(lines)
 

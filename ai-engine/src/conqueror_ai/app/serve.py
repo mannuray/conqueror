@@ -48,7 +48,6 @@ from conqueror_ai.adapters.taught_words import TaughtWords
 from conqueror_ai.app import word_questions as wq
 from conqueror_ai.app.feed import FeedPublisher, TickFan, make_feed
 from conqueror_ai.app.game_serve import (
-    GAME_SKILLS,
     PersonStream,
     back_ok,
     is_person,
@@ -64,8 +63,7 @@ from conqueror_ai.app.runner import TICK_S, SkillRunner, TickView
 from conqueror_ai.app.seeing_pass import SeeingPass
 from conqueror_ai.app.teach import Reply, Teacher, run_export
 from conqueror_ai.app.words import (
-    MOVES,
-    NEEDS_DEPTH,
+    WORDS,
     SkillCall,
     SkillMaker,
     book_for,
@@ -497,12 +495,12 @@ class ServeApp:
             await self._send(self.link.failed(ev.id, "stale", ev.thing or ""))
             return
         call = skill_call(ev, self.book, self.names, self._place_spot)
-        if not isinstance(call, str) and call.skill in GAME_SKILLS and not self.stream.on:
+        if not isinstance(call, str) and WORDS[call.skill].game and not self.stream.on:
             call = "stale"  # a game word only inside the bridge's game mode (G3 final review M6)
         if isinstance(call, str):  # before any frame: the lease's first v 0 would be one
             await self._send(self.link.failed(ev.id, call, ev.thing or ""))
             return
-        if call.skill in NEEDS_DEPTH and self.world.map_run.depth is None:  # as cq-drive's refusal (§188)
+        if WORDS[call.skill].needs_depth and self.world.map_run.depth is None:  # as cq-drive's refusal (§188)
             print(
                 f"word {ev.id} {call.skill} refused: it needs the depth model (the map has only the sensor)"
             )
@@ -584,16 +582,16 @@ class ServeApp:
         """After an old word, always; after a move at most every HOME_SAVE_S (a new run and the session's end
         save what the moves since learned)."""
         now = time.monotonic()
-        if call.skill in MOVES and now - self._home_saved_s < HOME_SAVE_S:
+        if WORDS[call.skill].move and now - self._home_saved_s < HOME_SAVE_S:
             return
-        if call.skill in MOVES:
+        if WORDS[call.skill].move:
             self._home_saved_s = now
         self._save_home_soon()
 
     def _first_pan(self, call: SkillCall) -> float:
         """A game word keeps the camera where it points (FACE may have panned it to the person, design-notes
         §236); the other words start from straight ahead. cam_set's pan: + = right."""
-        left = self.world.map_run.camera_pan_left_deg() if call.skill in GAME_SKILLS else None
+        left = self.world.map_run.camera_pan_left_deg() if WORDS[call.skill].game else None
         return 0.0 if left is None else -left
 
     async def _drive_word(self, w: _Word, call: SkillCall) -> tuple[Result, str | None, bool | None]:

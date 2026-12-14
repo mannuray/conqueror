@@ -23,7 +23,6 @@ from conqueror_ai.domain.names import squeeze
 from conqueror_ai.domain.person import PersonEst, PersonWatch
 
 PERSON_WORDS = frozenset({"baby", "person", "kid"})  # the game's person (Tank Logo LLD §27)
-GAME_SKILLS = ("face", "escape", "follow")
 PERSON_EVERY_S = 0.1  # the stream: at least 10 times a second (>= 5 Hz, R34.2), unseen too
 PERSON_POLL_S = 0.02  # ... and each new estimate as soon as it is made (§237); the clock not ready: retry
 SEEN_S = 0.5  # SEE? "baby: a picture with the person this recently

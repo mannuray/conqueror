@@ -8,11 +8,11 @@ import random
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from conqueror_ai.adapters.decisions import DecisionLog
 from conqueror_ai.adapters.skill_link import Start
-from conqueror_ai.app.game_serve import GAME_SKILLS, game_refusal, game_skill
+from conqueror_ai.app.game_serve import game_refusal, game_skill
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.goal import kind_of
@@ -27,12 +27,6 @@ from conqueror_ai.domain.names import Names
 
 if TYPE_CHECKING:
     from conqueror_ai.app.world import World
-
-MOVES = ("goto", "goto_near", "goto_for", "approach", "spin", "lookstill", "check")  # the moves (LLD §29.5)
-THING_MOVES = ("approach", "check")  # moves with a thing of their own (not LOOKFOR's)
-SKILLS = ("find", "wander", "explore", "setxy", *GAME_SKILLS, *MOVES)
-GOTOS = ("goto", "goto_near", "goto_for")
-NEEDS_DEPTH = ("find", "explore")  # without depth find would end at once, explore has nowhere to go
 
 
 @dataclass(frozen=True)
@@ -53,8 +47,174 @@ class SkillCall:
     ms: int | None = None  # lookstill: still pictures this long
     look_for: str | None = None  # a move: the LOOKFOR thing it watches for (the resolved word)
 
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any]) -> SkillCall:
+        """Read back by keyword (JSON makes the places lists)."""
+        kw = dict(d)
+        for k in ("point", "centre"):
+            v = kw.get(k)
+            kw[k] = None if v is None else (float(v[0]), float(v[1]))
+        return cls(**kw)
+
 
 PlaceSpot = Callable[[str], tuple[float, float] | None]  # a name on the map -> its GO THERE spot
+
+
+@dataclass(frozen=True)
+class Make:
+    """What a word's skill is made from: its call, the planner (its limits), the cost settings, the memory of
+    things, wander's rng and the run's memory for the word's thing."""
+
+    call: SkillCall
+    planner: Planner
+    cost: CostSettings | None
+    memory: ThingMemory | None
+    rng: random.Random
+    book: SearchBook | None
+
+    @property
+    def area(self) -> tuple[float, float, float] | None:
+        c = self.call
+        return None if c.area_m is None or c.centre is None else (*c.centre, c.area_m)
+
+    @property
+    def point(self) -> tuple[float, float]:
+        if self.call.point is None:
+            raise ValueError(f"{self.call.skill} needs a point")
+        return self.call.point
+
+
+Build = Callable[[Make], Skill]
+Thing = Literal["own", "look_for", "person"] | None  # what the word's thing is
+Spot = Literal["to", "at"] | None  # where its spot comes from
+
+
+@dataclass(frozen=True)
+class WordSpec:
+    """What one action word needs and how its skill is made (review 2026-12-14 S-E4: one row a word instead
+    of name tuples and if-chains in ten places). VARIANT POINT: a new word is a new row in WORDS."""
+
+    build: Build
+    thing: Thing = None  # own: the word's thing (unknown_thing); look_for: a move's LOOKFOR; person: a game's
+    spot: Spot = None  # the run-frame spot it goes to (no_frame without the run's origin)
+    place: bool = False  # or a name on the map instead of `to` (GOTO, no_place)
+    run_ready: bool = False  # a run it names must be one the engine has (its AREA too, else no_frame)
+    needs_depth: bool = False  # without the depth model it is refused (stale) before any frame
+    move: bool = False  # a move (LLD §29.5): the home saved at most every HOME_SAVE_S after it
+    game: bool = False  # only in the bridge's game mode; the camera stays where it points
+    cm_to: Literal["back_m", "near_m"] | None = None  # what the start's cm means
+
+
+def _roam(m: Make, mode: Literal["find", "wander", "explore", "point"]) -> Skill:
+    c = m.call
+    return RoamSkill(
+        m.planner,
+        mode,
+        seconds=c.seconds if mode in ("wander", "explore") else None,
+        rng=m.rng,
+        cost=m.cost,
+        area_m=c.area_m,
+        centre=c.centre,
+        memory=m.memory if mode == "find" else None,
+        kind=kind_of(c.word or "") if mode == "find" else None,
+        point=c.point if mode == "point" else None,
+        book=m.book,
+    )
+
+
+def _goto(m: Make) -> Skill:
+    c = m.call
+    return GotoMove(
+        m.planner,
+        m.point,
+        near_m=c.near_m if c.skill == "goto_near" else None,
+        for_s=c.seconds if c.skill == "goto_for" else None,
+        look_for=c.look_for is not None,
+        area=m.area,
+        book=m.book,
+        cost=m.cost,
+        rng=m.rng,
+    )
+
+
+def _approach(m: Make) -> Skill:
+    near = m.call.near_m or m.planner.lim.stop_range_m
+    return ApproachMove(m.planner, near, area=m.area, book=m.book, cost=m.cost)
+
+
+def _spin(m: Make) -> Skill:
+    return SpinMove(m.planner, m.call.deg or 0.0, area=m.area, book=m.book, cost=m.cost)
+
+
+def _lookstill(m: Make) -> Skill:
+    c = m.call
+    look = c.look_for is not None
+    return LookStillMove(m.planner.lim, c.pan or 0.0, c.ms or 0, look_for=look, area=m.area, book=m.book)
+
+
+def _check(m: Make) -> Skill:
+    return CheckMove(m.planner.lim, m.point, area=m.area, book=m.book)
+
+
+def _game(m: Make) -> Skill:
+    c = m.call
+    return game_skill(c.skill, m.planner.lim, c.back_m, c.seconds, c.stop_m)
+
+
+_GAME = WordSpec(_game, thing="person", game=True, cm_to="back_m")
+WORDS: dict[str, WordSpec] = {
+    "find": WordSpec(lambda m: _roam(m, "find"), thing="own", run_ready=True, needs_depth=True),
+    "wander": WordSpec(lambda m: _roam(m, "wander"), run_ready=True),
+    "explore": WordSpec(lambda m: _roam(m, "explore"), run_ready=True, needs_depth=True),
+    "setxy": WordSpec(lambda m: _roam(m, "point"), spot="to"),
+    "face": _GAME,
+    "escape": _GAME,
+    "follow": _GAME,
+    "goto": WordSpec(_goto, thing="look_for", spot="to", place=True, move=True),
+    "goto_near": WordSpec(_goto, thing="look_for", spot="to", place=True, move=True, cm_to="near_m"),
+    "goto_for": WordSpec(_goto, thing="look_for", spot="to", place=True, move=True),
+    "approach": WordSpec(_approach, thing="own", move=True, cm_to="near_m"),
+    "spin": WordSpec(_spin, thing="look_for", move=True),
+    "lookstill": WordSpec(_lookstill, thing="look_for", move=True),
+    "check": WordSpec(_check, thing="own", spot="at", move=True),
+}
+SKILLS = tuple(WORDS)
+
+
+def _thing_of(spec: WordSpec, ev: Start, names: Names) -> tuple[str | None, str | None] | str:
+    """The word's own thing and its LOOKFOR (resolved), or why not."""
+    if spec.game:
+        no = game_refusal(ev.skill, ev.thing, ev.cm, ev.seconds)
+        return (None, None) if no is None else no
+    if spec.thing == "own":
+        word = names.resolve(ev.thing or "")
+        return "unknown_thing" if word is None else (word, None)
+    if spec.thing == "look_for" and ev.look_for:
+        look = names.resolve(ev.look_for)
+        return "unknown_thing" if look is None else (None, look)
+    return None, None
+
+
+def _point_of(
+    spec: WordSpec, ev: Start, book: RunBook, places: PlaceSpot | None
+) -> tuple[float, float] | str | None:
+    """The word's map point (None: it has none), or why not."""
+    if spec.place and ev.to is None:  # a name on the map instead of a spot
+        if ev.place is None:
+            return "stale"
+        point = None if places is None else places(ev.place)
+        return "no_place" if point is None else point
+    if spec.spot is None:
+        return None
+    spot = ev.at if spec.spot == "at" else ev.to
+    if spot is None:
+        return "stale"  # no place given
+    if book.frame is None or not book.ready(ev.run):
+        return "no_frame"
+    return book.frame.to_map(spot)
 
 
 def skill_call(ev: Start, book: RunBook, names: Names, places: PlaceSpot | None = None) -> SkillCall | str:
@@ -62,55 +222,33 @@ def skill_call(ev: Start, book: RunBook, names: Names, places: PlaceSpot | None 
     the engine doesn't know (a person never resolves) is `unknown_thing`; a word it can't start `stale`; a
     spot in a run whose origin the engine doesn't have `no_frame` (LLD §29.2); a GOTO to a name the map
     doesn't have `no_place` (Tank Logo LLD §29.2, 7068)."""
-    if ev.skill not in SKILLS:
+    spec = WORDS.get(ev.skill)
+    if spec is None:
         return "stale"
-    if ev.skill in GAME_SKILLS and (no := game_refusal(ev.skill, ev.thing, ev.cm, ev.seconds)) is not None:
-        return no
-    word = None
-    if ev.skill in ("find", *THING_MOVES):
-        word = names.resolve(ev.thing or "")
-        if word is None:
-            return "unknown_thing"
-    look_for = None
-    if ev.skill in MOVES and ev.skill not in THING_MOVES and ev.look_for:
-        look_for = names.resolve(ev.look_for)
-        if look_for is None:
-            return "unknown_thing"
-    if ev.skill in ("find", "wander", "explore") and ev.run is not None and not book.ready(ev.run):
+    things = _thing_of(spec, ev, names)
+    if isinstance(things, str):
+        return things
+    if spec.run_ready and ev.run is not None and not book.ready(ev.run):
         return "no_frame"  # a run the engine missed: its AREA too (review 2026-12-13)
-    point = None
-    if ev.skill in GOTOS and ev.to is None:  # a name on the map instead of a spot
-        if ev.place is None:
-            return "stale"
-        point = None if places is None else places(ev.place)
-        if point is None:
-            return "no_place"
-    elif ev.skill in ("setxy", "check", *GOTOS):
-        spot = ev.at if ev.skill == "check" else ev.to
-        if spot is None:
-            return "stale"  # no place given
-        if book.frame is None or not book.ready(ev.run):
-            return "no_frame"
-        point = book.frame.to_map(spot)
+    point = _point_of(spec, ev, book, places)
+    if isinstance(point, str):
+        return point
     area_m, centre = (None, None) if book.area is None else (book.area[2], book.area[:2])
     cm_m = None if ev.cm is None else ev.cm / 100
-    back_m = cm_m if ev.skill in GAME_SKILLS else None
-    near_m = cm_m if ev.skill in ("goto_near", "approach") else None
-    stop_m = None if ev.stop_cm is None else ev.stop_cm / 100
     return SkillCall(
-        ev.skill,
-        word,
-        ev.seconds,
-        point,
-        area_m,
-        centre,
-        back_m,
-        stop_m,
-        near_m,
-        ev.deg,
-        ev.pan,
-        None if ev.ms is None else round(ev.ms),
-        look_for,
+        skill=ev.skill,
+        word=things[0],
+        seconds=ev.seconds,
+        point=point,
+        area_m=area_m,
+        centre=centre,
+        back_m=cm_m if spec.cm_to == "back_m" else None,
+        stop_m=None if ev.stop_cm is None else ev.stop_cm / 100,
+        near_m=cm_m if spec.cm_to == "near_m" else None,
+        deg=ev.deg,
+        pan=ev.pan,
+        ms=None if ev.ms is None else round(ev.ms),
+        look_for=things[1],
     )
 
 
@@ -122,74 +260,15 @@ def word_skill(
     seed: int,
     book: SearchBook | None = None,
 ) -> Skill:
-    """The skill for a word (LLD §21.2, the game words §28.3), from what the decisions log keeps (so a
-    replay builds the same one); seed: wander's random choices; book: the run's memory for the word's thing
-    (LLD §29.3)."""
-    if call.skill in GAME_SKILLS:
-        return game_skill(call.skill, lim, call.back_m, call.seconds, call.stop_m)
-    planner, rng = Planner(lim), random.Random(seed)
-    area_m, centre = call.area_m, call.centre
-    if call.skill in MOVES:
-        return move_skill(call, planner, cost, rng, book)
-    if call.skill == "find":
-        kind = kind_of(call.word or "")
-        return RoamSkill(
-            planner,
-            "find",
-            rng=rng,
-            cost=cost,
-            area_m=area_m,
-            centre=centre,
-            memory=memory,
-            kind=kind,
-            book=book,
-        )
-    if call.skill == "setxy":
-        return RoamSkill(
-            planner, "point", rng=rng, cost=cost, area_m=area_m, centre=centre, point=call.point, book=book
-        )
-    mode = "wander" if call.skill == "wander" else "explore"
-    return RoamSkill(
-        planner, mode, seconds=call.seconds, rng=rng, cost=cost, area_m=area_m, centre=centre, book=book
-    )
-
-
-def move_skill(
-    call: SkillCall,
-    planner: Planner,
-    cost: CostSettings | None,
-    rng: random.Random,
-    book: SearchBook | None,
-) -> Skill:
-    """A move (LLD §29.5) in the run's area, watching for its LOOKFOR thing."""
-    area = None if call.area_m is None or call.centre is None else (*call.centre, call.area_m)
-    look = call.look_for is not None
-    if call.skill == "spin":
-        return SpinMove(planner, call.deg or 0.0, area=area, book=book, cost=cost)
-    if call.skill == "lookstill":
-        return LookStillMove(planner.lim, call.pan or 0.0, call.ms or 0, look_for=look, area=area, book=book)
-    if call.skill == "approach":
-        return ApproachMove(planner, call.near_m or planner.lim.stop_range_m, area=area, book=book, cost=cost)
-    if call.point is None:
-        raise ValueError(f"{call.skill} needs a point")
-    if call.skill == "check":
-        return CheckMove(planner.lim, call.point, area=area, book=book)
-    return GotoMove(
-        planner,
-        call.point,
-        near_m=call.near_m if call.skill == "goto_near" else None,
-        for_s=call.seconds if call.skill == "goto_for" else None,
-        look_for=look,
-        area=area,
-        book=book,
-        cost=cost,
-        rng=rng,
-    )
+    """The skill for a word (LLD §21.2, the game words §28.3, the moves §29.5), from what the decisions log
+    keeps (so a replay builds the same one); seed: wander's random choices; book: the run's memory for the
+    word's thing (LLD §29.3)."""
+    return WORDS[call.skill].build(Make(call, Planner(lim), cost, memory, random.Random(seed), book))
 
 
 def sought(call: SkillCall) -> str | None:
     """The thing a word looks for: find's, APPROACH's and CHECK's own, another move's LOOKFOR."""
-    return call.word if call.skill in ("find", *THING_MOVES) else call.look_for
+    return call.word if WORDS[call.skill].thing == "own" else call.look_for
 
 
 def remember_found(memory: ThingMemory, word: str, at: tuple[float, float], wall_s: float, run: str) -> None:
@@ -199,7 +278,7 @@ def remember_found(memory: ThingMemory, word: str, at: tuple[float, float], wall
 
 def book_for(call: SkillCall, world: World) -> SearchBook:
     """The run's memory for a word: find's or a move's own thing, the others the LOOKFOR thing's (§29.3)."""
-    own = call.skill == "find" or call.skill in MOVES
+    own = WORDS[call.skill].thing in ("own", "look_for")
     return world.book.search_book(sought(call) if own else world.book.look_for)
 
 
@@ -212,7 +291,7 @@ def word_log(
     call: SkillCall,
     seed: int,
     lim: Limits,
-    cost: CostSettings,
+    cost: CostSettings | None,
     memory: ThingMemory,
     book: SearchBook | None = None,
 ) -> DecisionLog:
@@ -225,17 +304,9 @@ def word_log(
     things = memory.things()
     log.head(
         limits=asdict(lim),
-        cost=asdict(cost),
+        cost=None if cost is None else asdict(cost),
         remembered=[asdict(r) for r in things],
-        point=call.point,
-        centre=call.centre,
-        back_m=call.back_m,
-        stop_m=call.stop_m,
-        near_m=call.near_m,
-        deg=call.deg,
-        pan=call.pan,
-        ms=call.ms,
-        look_for=call.look_for,
+        call=call.to_json(),  # the whole call, read back by keyword (review S-E4)
         book=None if book is None else book.to_json(things),
     )
     return log
@@ -249,28 +320,23 @@ def book_of(head: dict[str, Any], memory: ThingMemory) -> SearchBook | None:
 
 
 def call_of(head: dict[str, Any]) -> SkillCall | None:
-    """A serve word's call from its log's first line, None for a cq-drive run's (no `centre` key)."""
+    """A word's call from its log's first line; a serve log from before S-E4 had its fields beside the
+    mission (`centre`); None for an older cq-drive run's (its mission only)."""
+    if "call" in head:
+        return SkillCall.from_json(head["call"])
     if "centre" not in head:
         return None
     m = head["mission"]
-
-    def xy(v: Any) -> tuple[float, float] | None:
-        return None if v is None else (float(v[0]), float(v[1]))
-
-    return SkillCall(
-        m["action"],
-        m["thing"],
-        m["seconds"],
-        xy(head["point"]),
-        m["area_m"],
-        xy(head["centre"]),
-        head.get("back_m"),
-        head.get("stop_m"),
-        head.get("near_m"),
-        head.get("deg"),
-        head.get("pan"),
-        head.get("ms"),
-        head.get("look_for"),
+    old = {k: head.get(k) for k in ("point", "centre", "back_m", "stop_m", "near_m", "deg", "pan", "ms")}
+    return SkillCall.from_json(
+        {
+            "skill": m["action"],
+            "word": m["thing"],
+            "seconds": m["seconds"],
+            "area_m": m["area_m"],
+            "look_for": head.get("look_for"),
+            **old,
+        }
     )
 
 
@@ -281,4 +347,4 @@ def mission_call(action: str, thing: str | None, seconds: float | None, area_m: 
     """cq-drive's mission (find / wander / explore, an area round the start) as a word's call: the same
     skill as serve builds (a find with no thing seeks a ball, as cq-drive always did)."""
     word = (thing or "ball") if action == "find" else None
-    return SkillCall(action, word, seconds, None, area_m, None)
+    return SkillCall(skill=action, word=word, seconds=seconds, point=None, area_m=area_m, centre=None)

@@ -1437,3 +1437,33 @@ async def test_the_live_memory_is_pruned_as_a_home_after_a_word(
         assert book.to_json(w.memory.things())["candidates"][0]["r"] is None
     finally:
         await s.close()
+
+
+def test_the_words_table_has_every_word_and_a_call_round_trips_by_keyword(tmp_path: Path) -> None:
+    """Review 2026-12-14 S-E4: one row a word; the call goes to the log whole and comes back by keyword; a
+    serve log from before (its fields beside the mission) still reads."""
+    import json
+
+    assert set(words.WORDS) == {
+        "find", "wander", "explore", "setxy", "face", "escape", "follow",
+        "goto", "goto_near", "goto_for", "approach", "spin", "lookstill", "check",
+    }  # fmt: skip
+    assert [w for w, s in words.WORDS.items() if s.game] == ["face", "escape", "follow"]
+    assert [w for w, s in words.WORDS.items() if s.needs_depth] == ["find", "explore"]
+    call = SkillCall(
+        skill="goto_near", word=None, seconds=None, point=(1.0, 0.5), area_m=2.0, centre=(0.0, 0.0),
+        near_m=0.4, look_for="toy",
+    )  # fmt: skip
+    from conqueror_ai.domain.drive.costmap import CostSettings
+    from conqueror_ai.domain.drive.limits import Limits
+    from conqueror_ai.domain.memory import ThingMemory
+
+    words.word_log(tmp_path, call, 1, Limits(), CostSettings(), ThingMemory()).close()
+    head = json.loads((tmp_path / "decisions.jsonl").read_text().splitlines()[0])
+    assert words.call_of(head) == call
+    old = {
+        "mission": {"action": "setxy", "thing": None, "seconds": None, "area_m": 1.0},
+        "point": [1.0, 2.0], "centre": [0.0, 0.0], "back_m": None, "deg": None,
+    }  # fmt: skip
+    assert words.call_of(old) == SkillCall("setxy", None, None, (1.0, 2.0), 1.0, (0.0, 0.0))
+    assert words.call_of({"mission": {"action": "wander"}}) is None  # an older cq-drive log

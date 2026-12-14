@@ -17,10 +17,6 @@ constexpr uint16_t kMaxCps = StallGuardLite::kMaxCps;  // 2500 counts/s at PWM 2
 IrController g_ir;
 bool g_ir_driving = false;  // an IR drive key is held (its release frees the stall / runaway latch)
 
-void setFast(proto::FastFlagBit bit, bool on) {
-  const uint16_t m = static_cast<uint16_t>(1u << static_cast<uint8_t>(bit));
-  g_lite.fast_flags = on ? static_cast<uint16_t>(g_lite.fast_flags | m) : static_cast<uint16_t>(g_lite.fast_flags & ~m);
-}
 void zeroTeleop() {
   g_lite.teleop_v = 0;
   g_lite.teleop_w = 0;

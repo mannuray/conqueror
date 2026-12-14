@@ -1,3 +1,4 @@
+#include "domain/comms/frame_tx.h"
 #include "domain/lite/lite_frames.h"
 #include "domain/lite/lite_telemetry.h"
 #include "lite/lite_tasks.h"
@@ -20,27 +21,12 @@ LiteAppSet g_lite_set;
 
 namespace {
 constexpr uint8_t kPollSteps = 64;  // same bound as the full app (LLD §5: one hostile byte ≤ ~0.7 ms)
-uint8_t g_tx[proto::kMaxPayload + 5];
-
-// Frame into g_tx: header + payload already at g_tx + 4; refused before a seq is spent.
-bool sendFrame(uint8_t type, uint8_t n) {
-  const uint8_t total = static_cast<uint8_t>(n + 5);
-  if (port::link::txFree() < total) {
-    ++g_lite.parser.errors().tx_dropped;
-    return false;
-  }
-  g_lite.writer.build(type, g_tx + 4, n, g_tx);
-  return port::link::write(g_tx, total);
-}
+FrameTx<port::link::Port> g_tx;  // room first, encoded in place (shared with the Mega app)
 
 template <typename Msg>
-bool sendMsg(const Msg& m) {
-  const uint8_t n = proto::encode(m, g_tx + 4);
-  if (n == proto::kEncodeError) return false;
-  return sendFrame(static_cast<uint8_t>(Msg::kType), n);
-}
+bool sendMsg(const Msg& m) { return g_tx.sendMsg(g_lite.writer, m, g_lite.parser.errors().tx_dropped); }
 
-bool sendRaw(uint8_t type) { return sendFrame(type, 0); }
+bool sendRaw(uint8_t type) { return g_tx.send(g_lite.writer, type, 0, g_lite.parser.errors().tx_dropped); }
 }  // namespace
 
 // lite_routes.cpp: true when an ACK must be sent.

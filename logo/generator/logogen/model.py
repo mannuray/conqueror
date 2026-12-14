@@ -57,6 +57,34 @@ class Input:
         return f"{article} {self.name}"
 
 
+# The engine words' wire keys (Tank Logo LLD §29.10): what input types each key takes. `to` / `at` take one spot
+# (or GOTO's place), or two numbers (SETXY); the number keys one number each.
+WIRE_KEYS = {
+    "thing": ("thing", "person"),
+    "to": ("spot", "place", "number"),
+    "at": ("spot",),
+    "s": ("number",),
+    "cm": ("number",),
+    "deg": ("number",),
+    "pan": ("number",),
+    "ms": ("number",),
+}
+WIRE_MAX_KEYS = 2
+
+
+@dataclass
+class Wire:
+    """How an engine word travels to the AI engine (Tank Logo LLD §29.10)."""
+
+    msg: str  # "skill" (skill_start) or "ask" (skill_ask)
+    name: str  # its wire name
+    send: list[str] = field(default_factory=list[str])
+    run: bool = False
+    look_for: bool = False
+    game: bool = False
+    cpp: str = ""  # the C++ enumerator's name without k ("" = from the word's name)
+
+
 @dataclass
 class Word:
     name: str
@@ -69,6 +97,14 @@ class Word:
     example: str = ""
     help: str = ""
     missing: str = ""
+    wire: Wire | None = None
+
+    @property
+    def cpp(self) -> str:
+        """The word's SkillKind / AskQ enumerator without k: GOTO.NEAR -> GotoNear, FREE? -> Free."""
+        if self.wire is not None and self.wire.cpp:
+            return self.wire.cpp
+        return "".join(p.capitalize() for p in self.name.replace("?", "").split("."))
 
 
 @dataclass
@@ -125,7 +161,9 @@ class Spec:
     )
     look_deg: dict[str, tuple[int, int]] = field(default_factory=dict[str, tuple[int, int]])
     run_cases: list[RunCase] = field(default_factory=list[RunCase])
-    person_words: list[str] = field(default_factory=list[str])  # the game's person (Tank Logo LLD §27.1)
+    person_words: list[str] = field(
+        default_factory=list[str]
+    )  # the game's person (Tank Logo LLD §27.1)
     end_words: list[str] = field(default_factory=list[str])  # ENDED's words (Tank Logo LLD §29.3)
 
     def word(self, name: str) -> Word:
@@ -137,6 +175,42 @@ class Spec:
 
 def _milli(v: Any) -> int:
     return round(float(v) * 1000)
+
+
+def _load_wire(name: str, raw: dict[str, Any] | None, inputs: list[Input]) -> Wire | None:
+    """A word's wire: block, checked against its inputs (Tank Logo LLD §29.10)."""
+    if raw is None:
+        return None
+    msgs = [m for m in ("skill", "ask") if m in raw]
+    if len(msgs) != 1:
+        raise ValueError(f"{name}: wire needs exactly one of skill: or ask:")
+    known = {"skill", "ask", "send", "run", "look_for", "game", "cpp"}
+    if set(raw) - known:
+        raise ValueError(f"{name}: wire has unknown fields {sorted(set(raw) - known)}")
+    send = [str(k) for k in raw.get("send", [])]
+    if len(send) > WIRE_MAX_KEYS:
+        raise ValueError(f"{name}: wire sends more than {WIRE_MAX_KEYS} keys")
+    i = 0
+    for key in send:
+        if key not in WIRE_KEYS:
+            raise ValueError(f"{name}: unknown wire key {key}")
+        if i >= len(inputs) or inputs[i].type not in WIRE_KEYS[key]:
+            raise ValueError(f"{name}: wire key {key} does not match its inputs")
+        two = key == "to" and inputs[i].type == "number"  # SETXY: x then y
+        if two and (i + 1 >= len(inputs) or inputs[i + 1].type != "number"):
+            raise ValueError(f"{name}: wire key to needs a spot, a place or two numbers")
+        i += 2 if two else 1
+    if i != len(inputs):
+        raise ValueError(f"{name}: wire sends {i} of its {len(inputs)} inputs")
+    return Wire(
+        msg=msgs[0],
+        name=str(raw[msgs[0]]),
+        send=send,
+        run=bool(raw.get("run", False)),
+        look_for=bool(raw.get("look_for", False)),
+        game=bool(raw.get("game", False)),
+        cpp=str(raw.get("cpp", "")),
+    )
 
 
 def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
@@ -173,6 +247,7 @@ def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
                 example=str(w.get("example", "")),
                 help=str(w.get("help", "")),
                 missing=str(w.get("missing", "")),
+                wire=_load_wire(name, w.get("wire"), inputs),
             )
         )
     return words
@@ -206,7 +281,10 @@ def _things(d: Any) -> str:
     return out
 
 
-RUNNER_VERSIONS = ("v1", "v1.1")  # the versions the tank's runner builds (Tank Logo LLD §28, Plan N10)
+RUNNER_VERSIONS = (
+    "v1",
+    "v1.1",
+)  # the versions the tank's runner builds (Tank Logo LLD §28, Plan N10)
 
 
 def _load_cases(path: Path) -> list[Case]:
@@ -312,7 +390,9 @@ def _skill_ends(raw: list[Any], end_words: list[str]) -> str:
             elif "value" in d and isinstance(d["value"], bool):
                 out.append(f"value:{1 if d['value'] else 0}")
             else:
-                raise ValueError(f"world: skill end {e!r} is not {{ended: <end word>}} or {{value: true / false}}")
+                raise ValueError(
+                    f"world: skill end {e!r} is not {{ended: <end word>}} or {{value: true / false}}"
+                )
         elif str(e) in SKILL_ENDS:
             out.append(str(e))
         else:

@@ -36,7 +36,9 @@ def test_c_string_escapes_quotes_newlines_and_utf8() -> None:
     assert emit.c_string("—") == '"\\342\\200\\224"'
 
 
-def test_cases_include_v11_and_carry_expectations() -> None:  # Plan N10: the runner builds v1.1 (lists)
+def test_cases_include_v11_and_carry_expectations() -> (
+    None
+):  # Plan N10: the runner builds v1.1 (lists)
     cases = spec().cases
     names = [c.name for c in cases]
     assert "a template with two values" in names  # version v1.1
@@ -247,7 +249,11 @@ def test_good_things_still_encode() -> None:
 def test_moving_words_are_flagged_for_launch() -> None:
     """Tank Logo LLD §26.3: the move and turn groups and LOOK move the tank (7057 inside LAUNCH)."""
     text = emit.render_words_h(spec())
-    row = {line.split(",")[0].strip(' {"'): line for line in text.splitlines() if line.startswith('    {"')}
+    row = {
+        line.split(",")[0].strip(' {"'): line
+        for line in text.splitlines()
+        if line.startswith('    {"')
+    }
     for name in ("FORWARD", "RIGHT", "LOOK", "WANDER", "AREA", "GO"):
         assert row[name].rstrip("},\n ").endswith("true"), name
     for name in ("BEEP", "SAY", "HOWFAR", "WAIT", "LAUNCH"):
@@ -270,7 +276,11 @@ def test_the_game_words_are_level_2_with_a_person_input() -> None:
 
 def test_the_person_words_and_7062() -> None:
     s = spec()
-    assert s.person_words == ["baby", "person", "kid"]  # the engine's PERSON_WORDS (AI engine LLD §28.9)
+    assert s.person_words == [
+        "baby",
+        "person",
+        "kid",
+    ]  # the engine's PERSON_WORDS (AI engine LLD §28.9)
     assert s.errors[7062] == "FACE, ESCAPE and FOLLOW are for a person in a game."
     text = emit.render_words_h(s)
     assert "InType::kPerson" in text
@@ -281,5 +291,60 @@ def test_a_skill_may_end_caught() -> None:
     assert "caught" in model.SKILL_ENDS
 
 
-def test_words_h_carries_the_list_pool_size() -> None:  # Plan N10: one place for list_cells (words.yaml)
+def test_words_h_carries_the_list_pool_size() -> (
+    None
+):  # Plan N10: one place for list_cells (words.yaml)
     assert "kListCells = 50000" in emit.render_words_h(spec())
+
+
+# Review S-B4 (Tank Logo LLD §29.10): one generated descriptor per engine word
+def test_engine_words_keep_their_order_and_the_game_words_last() -> None:
+    s = spec()
+    skills = [w.name for _, w in emit.engine_words(s, "skill")]
+    assert skills[:4] == ["FIND", "WANDER", "EXPLORE", "SETXY"]
+    assert skills[-3:] == ["FACE", "ESCAPE", "FOLLOW"]
+    asks = [w.name for _, w in emit.engine_words(s, "ask")]
+    assert asks[:3] == ["SEE?", "HOWFAR", "POS"] and asks[-1] == "MISSED"
+
+
+def test_engine_table_rows() -> None:
+    h = emit.render_words_h(spec())
+    assert (
+        "enum class SkillKind : uint8_t { kFind, kWander, kExplore, kSetxy, kGoto, kGotoNear" in h
+    )
+    assert "kLookStill" in h  # the cpp: override
+    assert (
+        '"lookstill", true, true, false, false, true, 2, {WireKey::kPan, WireKey::kMs}},  // LOOKSTILL'
+        in h
+    )
+    assert '"see?", false, false, true, false, true, 1, {WireKey::kThing}},  // SEE?' in h
+    assert '"face", false, false, false, true, false, 1, {WireKey::kThing}},  // FACE' in h
+
+
+def test_words_json_has_no_wire() -> None:  # the pages stay as they are
+    assert "wire" not in json.loads(emit.render_words_json(spec()))["words"][0]
+    assert "goto_near" not in emit.render_words_json(spec())
+
+
+@pytest.mark.parametrize(
+    ("raw", "why"),
+    [
+        ({"send": ["thing"]}, "exactly one of skill"),
+        ({"skill": "x", "ask": "y"}, "exactly one of skill"),
+        ({"skill": "x", "send": ["thing"], "colour": 1}, "unknown fields"),
+        ({"skill": "x", "send": ["bogus"]}, "unknown wire key"),
+        ({"skill": "x", "send": ["at"]}, "does not match"),
+        ({"skill": "x", "send": []}, "sends 0 of its 1"),
+        ({"skill": "x", "send": ["thing", "s", "cm"]}, "more than 2"),
+    ],
+)
+def test_a_bad_wire_block_is_refused(raw: dict[str, object], why: str) -> None:
+    thing = [model.Input(name="thing", type="thing")]
+    with pytest.raises(ValueError, match=why):
+        model._load_wire("W", raw, thing)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_setxy_to_takes_two_numbers() -> None:
+    nums = [model.Input(name="x", type="number"), model.Input(name="y", type="number")]
+    w = model._load_wire("SETXY", {"skill": "setxy", "send": ["to"]}, nums)  # pyright: ignore[reportPrivateUsage]
+    assert w is not None and w.send == ["to"]

@@ -185,6 +185,47 @@ struct Alias { const char* alias; uint8_t word; };
 inline constexpr Alias kAliases[] = {{"FD", 0}, {"BK", 1}, {"RT", 2}, {"LT", 3}, {"OP", 43}, {"BF", 46}, {"BL", 47}, {"SE", 55}};
 inline constexpr uint8_t kAliasCount = 8;
 
+// The engine words on the wire (Tank Logo LLD §29.10): one EngineWord per SkillKind / AskQ
+enum class WireKey : uint8_t { kThing, kTo, kAt, kS, kCm, kDeg, kPan, kMs };
+inline constexpr const char* kWireKeys[] = {"thing", "to", "at", "s", "cm", "deg", "pan", "ms"};
+struct EngineWord { uint8_t word; const char* wire; bool run; bool look_for; bool game; bool person; bool value; uint8_t n_keys; WireKey keys[2]; };
+enum class SkillKind : uint8_t { kFind, kWander, kExplore, kSetxy, kGoto, kGotoNear, kGotoFor, kApproach, kSpin, kLookStill, kCheck, kFace, kEscape, kFollow };
+inline constexpr EngineWord kSkills[] = {
+    {63, "find", false, false, false, false, false, 1, {WireKey::kThing}},  // FIND
+    {64, "wander", false, false, false, false, false, 1, {WireKey::kS}},  // WANDER
+    {65, "explore", false, false, false, false, false, 0, {WireKey::kThing}},  // EXPLORE
+    {66, "setxy", true, false, false, false, false, 1, {WireKey::kTo}},  // SETXY
+    {87, "goto", true, true, false, false, false, 1, {WireKey::kTo}},  // GOTO
+    {88, "goto_near", true, true, false, false, false, 2, {WireKey::kTo, WireKey::kCm}},  // GOTO.NEAR
+    {89, "goto_for", true, true, false, false, false, 2, {WireKey::kTo, WireKey::kS}},  // GOTO.FOR
+    {90, "approach", true, true, false, false, false, 2, {WireKey::kThing, WireKey::kCm}},  // APPROACH
+    {91, "spin", true, true, false, false, false, 1, {WireKey::kDeg}},  // SPIN
+    {92, "lookstill", true, true, false, false, true, 2, {WireKey::kPan, WireKey::kMs}},  // LOOKSTILL
+    {93, "check", true, true, false, false, true, 2, {WireKey::kThing, WireKey::kAt}},  // CHECK
+    {70, "face", false, false, false, true, false, 1, {WireKey::kThing}},  // FACE
+    {71, "escape", false, false, false, true, false, 2, {WireKey::kThing, WireKey::kCm}},  // ESCAPE
+    {72, "follow", false, false, false, true, false, 2, {WireKey::kThing, WireKey::kS}},  // FOLLOW
+};
+inline constexpr uint8_t kSkillsCount = 14;
+enum class AskQ : uint8_t { kSee, kHowfar, kPos, kWhere, kInarea, kRemember, kMaybes, kGlimpses, kUnseen, kEdges, kFree, kWanderspot, kRuleout, kMissed };
+inline constexpr EngineWord kAsks[] = {
+    {68, "see?", false, false, true, false, true, 1, {WireKey::kThing}},  // SEE?
+    {69, "howfar", false, false, true, false, true, 1, {WireKey::kThing}},  // HOWFAR
+    {75, "pos", true, false, false, false, true, 0, {WireKey::kThing}},  // POS
+    {76, "where", true, false, false, false, true, 1, {WireKey::kThing}},  // WHERE
+    {77, "inarea?", true, false, false, false, true, 1, {WireKey::kAt}},  // INAREA?
+    {78, "remember", true, false, false, false, true, 1, {WireKey::kThing}},  // REMEMBER
+    {79, "maybes", true, false, false, false, true, 1, {WireKey::kThing}},  // MAYBES
+    {80, "glimpses", true, false, false, false, true, 1, {WireKey::kThing}},  // GLIMPSES
+    {81, "unseen", true, false, false, false, true, 0, {WireKey::kThing}},  // UNSEEN
+    {82, "edges", true, false, false, false, true, 0, {WireKey::kThing}},  // EDGES
+    {83, "free?", true, false, false, false, true, 1, {WireKey::kAt}},  // FREE?
+    {84, "wanderspot", true, false, false, false, true, 0, {WireKey::kThing}},  // WANDERSPOT
+    {94, "ruleout", true, false, false, false, false, 1, {WireKey::kAt}},  // RULEOUT
+    {95, "missed", true, false, false, false, false, 1, {WireKey::kAt}},  // MISSED
+};
+inline constexpr uint8_t kAsksCount = 14;
+
 inline constexpr const char* kSides[] = {"LEFT", "RIGHT"};
 inline constexpr uint8_t kSidesCount = 2;
 inline constexpr const char* kColours[] = {"RED", "GREEN", "BLUE", "YELLOW", "PURPLE", "WHITE", "ORANGE", "OFF"};

@@ -24,15 +24,12 @@ constexpr uint16_t kBattMvPerCountX100 = 4050, kBattLow = 7200, kBattCrit = 6600
 uint32_t g_last_init_ms = 0;
 BootButton g_button;
 
-void setFast(proto::FastFlagBit bit, bool on) {
-  const uint16_t m = static_cast<uint16_t>(1u << static_cast<uint8_t>(bit));
-  g_lite.fast_flags = on ? static_cast<uint16_t>(g_lite.fast_flags | m) : static_cast<uint16_t>(g_lite.fast_flags & ~m);
-}
-void setSlow(proto::SlowFlagBit bit, bool on) {
-  const uint32_t m = 1UL << static_cast<uint8_t>(bit);
-  g_lite.slow_flags = on ? (g_lite.slow_flags | m) : (g_lite.slow_flags & ~m);
-}
 uint8_t eeRead(uint16_t a) { return port::eeprom::read(a); }
+// EVENT SELFTEST + the locked flag: after the boot self-test and when a battery failure recovers.
+void reportSelfTest() {
+  g_lite.events.push(proto::EventKind::kSelftest, g_lite.self_test.failMask(), g_lite.self_test.locked() ? 1 : 0);
+  setSlow(proto::SlowFlagBit::kSelftestLocked, g_lite.self_test.locked());
+}
 }  // namespace
 
 bool imuUsable() { return g_lite.imu_ok && g_lite.imu_fail_streak < kFaultStreak; }
@@ -194,15 +191,11 @@ void selfTestTask() {
   g_lite.self_test.report(SelfTest::Check::kBattery, SelfTest::batteryPlausible(g_lite_set.batt.mv()));
   g_lite.self_test.report(SelfTest::Check::kSettings, g_lite.settings_loaded);
   g_lite.self_test.complete();
-  g_lite.events.push(proto::EventKind::kSelftest, g_lite.self_test.failMask(), g_lite.self_test.locked() ? 1 : 0);
-  setSlow(proto::SlowFlagBit::kSelftestLocked, g_lite.self_test.locked());
+  reportSelfTest();
 }
 
 void selfTestRecoverTask() {
-  if (g_lite.self_test.tickBattery(SelfTest::batteryPlausible(g_lite_set.batt.mv()), port::clock::nowMs())) {
-    g_lite.events.push(proto::EventKind::kSelftest, g_lite.self_test.failMask(), g_lite.self_test.locked() ? 1 : 0);
-    setSlow(proto::SlowFlagBit::kSelftestLocked, g_lite.self_test.locked());
-  }
+  if (g_lite.self_test.tickBattery(SelfTest::batteryPlausible(g_lite_set.batt.mv()), port::clock::nowMs())) reportSelfTest();
 }
 
 void settingsLoad() {

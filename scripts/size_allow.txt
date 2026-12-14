@@ -31,7 +31,6 @@ firmware/uno/src/domain/safety/safety_supervisor.cpp:cq::SafetySupervisor::apply
 firmware/uno/src/domain/ui/annunciator.cpp:cq::Annunciator::update  # baseline 2026-10-19
 firmware/uno/src/domain/ui/led_sequencer.cpp:cq::LedSequencer::raw  # baseline 2026-10-19
 firmware/uno/src/lite/lite_comms.cpp:cq::lite::txPump  # baseline 2026-10-19
-firmware/uno/src/lite/lite_control.cpp:cq::lite::driveTargets  # baseline 2026-10-19
 firmware/uno/src/lite/lite_control.cpp:cq::lite::irInput  # baseline 2026-10-19
 firmware/uno/src/lite/lite_routes.cpp:cq::lite::handle  # baseline 2026-10-19
 firmware/uno/src/lite/lite_routes.cpp:cq::lite::handleCamera  # baseline 2026-10-19

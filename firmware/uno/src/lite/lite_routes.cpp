@@ -165,16 +165,16 @@ proto::AckStatus handleUi(uint8_t type, const uint8_t* p, uint8_t len) {
   }
 }
 
-// VARIANT POINT: the frame families of the Lite firmware (lite_frames.cpp decides which types are handled at all).
-proto::AckStatus handle(uint8_t type, const uint8_t* p, uint8_t len) {
-  using F = proto::FrameType;
-  switch (static_cast<F>(type)) {
-    case F::kHeartbeat: case F::kHelloAck: case F::kHelloReq: case F::kEspAck: return handleLink(type, p, len);
-    case F::kDrive: case F::kStop: case F::kBrake: case F::kEnvelope: case F::kOwnerHint: return handleMotion(type, p, len);
-    case F::kCamJoy: case F::kCamSet: case F::kCamNudge: case F::kCamHome: case F::kCamLock: return handleCamera(type, p, len);
-    case F::kSettingSet: case F::kSettingGet: case F::kSettingsSave: return handleSettings(type, p, len);
-    case F::kLed: case F::kSound: case F::kTone: case F::kAudioMode: return handleUi(type, p, len);
-    case F::kCalibrate: {  // Uno Lite LLD §21: SELF_TEST re-runs the boot self-test (EVENT SELFTEST); nothing else
+// VARIANT POINT: the frame families of the Lite firmware (the table in lite_frames.cpp names each type's family).
+proto::AckStatus handle(lite_frames::Family family, uint8_t type, const uint8_t* p, uint8_t len) {
+  using lite_frames::Family;
+  switch (family) {
+    case Family::kLink: return handleLink(type, p, len);
+    case Family::kMotion: return handleMotion(type, p, len);
+    case Family::kCamera: return handleCamera(type, p, len);
+    case Family::kSettings: return handleSettings(type, p, len);
+    case Family::kUi: return handleUi(type, p, len);
+    case Family::kCalibrate: {  // Uno Lite LLD §21: SELF_TEST re-runs the boot self-test (EVENT SELFTEST); nothing else
       proto::CalibrateMsg m{};
       if (!dec(p, len, m)) return proto::AckStatus::kInvalidCommand;
       if (m.op != static_cast<uint8_t>(proto::CalOp::kStart) || m.script != static_cast<uint8_t>(proto::CalScript::kSelfTest)) {
@@ -184,19 +184,21 @@ proto::AckStatus handle(uint8_t type, const uint8_t* p, uint8_t len) {
       g_lite_set.self_test_pending = true;
       return proto::AckStatus::kOk;
     }
-    default: return proto::AckStatus::kUnavailable;
+    case Family::kUnavailable: break;
   }
+  return proto::AckStatus::kUnavailable;
 }
 
 }  // namespace
 
 bool route(uint8_t type, const uint8_t* p, uint8_t len, proto::AckStatus& st) {
-  switch (lite_frames::frameUse(type)) {
-    case lite_frames::FrameUse::kUnknown: ++g_lite.parser.errors().unknown_type; return false;
-    case lite_frames::FrameUse::kUnavailable: st = proto::AckStatus::kUnavailable; return true;
-    case lite_frames::FrameUse::kHandled: st = handle(type, p, len); return lite_frames::needsAck(type);
+  lite_frames::FrameRoute r{};
+  if (!lite_frames::findRoute(type, r)) {
+    ++g_lite.parser.errors().unknown_type;
+    return false;
   }
-  return false;
+  st = handle(r.family, type, p, len);
+  return r.ack;
 }
 
 void applySettings() {

@@ -104,6 +104,16 @@ struct LiteAppSet {
 extern LiteApp g_lite;
 extern LiteAppSet g_lite_set;
 
+// One bit of TELEM_FAST.flags / TELEM_SLOW.flags2 (one copy for every Lite task).
+inline void setFast(proto::FastFlagBit bit, bool on) {
+  const uint16_t m = static_cast<uint16_t>(1u << static_cast<uint8_t>(bit));
+  g_lite.fast_flags = on ? static_cast<uint16_t>(g_lite.fast_flags | m) : static_cast<uint16_t>(g_lite.fast_flags & ~m);
+}
+inline void setSlow(proto::SlowFlagBit bit, bool on) {
+  const uint32_t m = 1UL << static_cast<uint8_t>(bit);
+  g_lite.slow_flags = on ? (g_lite.slow_flags | m) : (g_lite.slow_flags & ~m);
+}
+
 void setup();
 void loop();
 void commsPoll();

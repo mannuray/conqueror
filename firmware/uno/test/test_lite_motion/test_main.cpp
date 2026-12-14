@@ -104,6 +104,26 @@ void test_yaw_still_clamp_only_when_stationary() {
   TEST_ASSERT_INT32_WITHIN(5, 305, y.yawCdeg());
 }
 
+// Review U9: yawCdeg() is kept per update; it must equal the old acc / 131 after every sample.
+void test_yaw_cdeg_kept_per_update_matches_acc() {
+  YawLite y;
+  int32_t acc = 0;
+  uint32_t r = 12345;
+  for (int i = 0; i < 20000; ++i) {
+    r = r * 1103515245u + 12345u;
+    int16_t g = static_cast<int16_t>(static_cast<int32_t>((r >> 8) % 20001u) - 10000);
+    const bool still = (i % 7) == 0;
+    y.update(g, still);
+    if (still && g > -YawLite::kStillRaw && g < YawLite::kStillRaw) g = 0;
+    acc += g;
+    if (acc >= YawLite::kTurn) acc -= YawLite::kTurn;
+    if (acc < 0) acc += YawLite::kTurn;
+    TEST_ASSERT_EQUAL_INT32(acc / 131, y.yawCdeg());
+  }
+  y.reset();
+  TEST_ASSERT_EQUAL_INT32(0, y.yawCdeg());
+}
+
 namespace {
 HeadingHoldLite hh() {
   HeadingHoldLite h;
@@ -183,6 +203,89 @@ void test_heading_stop_resets() {
   h.teleop(80, 0, true, 1000, 0, s, c);
   h.teleop(0, 0, true, 1000, 0, s, c);
   TEST_ASSERT_FALSE(h.holding());
+}
+
+namespace {
+// The hold as it was before review U9 (integral limit divided every tick): the reference for the cached limit.
+struct OldHold {
+  HeadingGains g{1575, 307};
+  uint8_t state = 0;  // 0 idle, 1 steering, 2 settling, 3 holding
+  int32_t held = 0;
+  uint8_t settle = 0;
+  int32_t err_ = 0;
+  int32_t i = 0;
+  bool frozen = false;
+  void reset() { state = 0; settle = 0; err_ = 0; i = 0; }
+  void teleop(int8_t v, int8_t w, bool ok, int32_t yaw, int16_t rate, int8_t& ws, int8_t& wc) {
+    ws = 0;
+    wc = 0;
+    if (!ok) { reset(); ws = w; return; }
+    if (v == 0 && w == 0) { reset(); return; }
+    if (w != 0) { state = 1; err_ = 0; i = 0; ws = w; return; }
+    if (state != 3) {
+      if (state != 2) { state = 2; settle = 0; }
+      const int16_t r = rate < 0 ? static_cast<int16_t>(-rate) : rate;
+      if (r > HeadingHoldLite::kCaptureDdps && settle < HeadingHoldLite::kSettleTicks) { ++settle; return; }
+      held = yaw;
+      i = 0;
+      state = 3;
+    }
+    int32_t err = held - yaw;
+    if (err >= 18000) err -= 36000;
+    if (err < -18000) err += 36000;
+    err_ = err;
+    const int32_t p = static_cast<int32_t>(g.kp_q8) * err / 25600;
+    if (!frozen && p < 100 && p > -100) i += err;
+    if (g.kp_q8 > 0) {
+      const int32_t lim = HeadingHoldLite::kIMaxPct * 25600L * HeadingHoldLite::kIDivTicks / g.kp_q8;
+      if (i > lim) i = lim;
+      if (i < -lim) i = -lim;
+    } else {
+      i = 0;
+    }
+    int32_t out = p + static_cast<int32_t>(g.kp_q8) * i / (25600L * HeadingHoldLite::kIDivTicks) -
+                  static_cast<int32_t>(g.kd_q8) * rate / 2560;
+    if (out > 100) out = 100;
+    if (out < -100) out = -100;
+    wc = static_cast<int8_t>(out);
+  }
+};
+}  // namespace
+
+// Review U9: the integral limit is computed in configure(), not divided every tick - the same output for any gains
+// (incl. 0 and negative kp, and the unconfigured default), steering, settling, freezing and the limit itself.
+void test_heading_cached_integral_limit_same_output() {
+  const int16_t kps[] = {1575, 1, 300, 27000, 0, -50};
+  for (uint8_t k = 0; k < 7; ++k) {
+    HeadingHoldLite h;
+    OldHold o;
+    if (k < 6) {
+      const HeadingGains g{kps[k], 307};
+      h.configure(g);
+      o.g = g;
+    }  // k == 6: never configured
+    uint32_t r = 777u + k;
+    int32_t offset = 0;
+    for (int t = 0; t < 12000; ++t) {
+      r = r * 1103515245u + 12345u;
+      const uint32_t pick = (r >> 16) % 1000u;
+      const int8_t w = pick < 2 ? 40 : 0;  // rare steering / stop / gyro loss: long holds fill the integral
+      const int8_t v = pick < 3 ? 0 : 80;
+      const bool ok = pick != 7;
+      const bool frozen = (t / 1500) % 4 == 3;
+      if (t % 1000 == 0) offset = static_cast<int32_t>((r >> 5) % 181u) - 90;  // a steady error of up to ±0.9°
+      const int32_t yaw = (1000 + offset + static_cast<int32_t>((r >> 4) % 11u) - 5 + 36000) % 36000;
+      const int16_t rate = static_cast<int16_t>(static_cast<int32_t>((r >> 9) % 301u) - 150);
+      h.freezeIntegral(frozen);
+      o.frozen = frozen;
+      int8_t s1 = 0, c1 = 0, s2 = 0, c2 = 0;
+      h.teleop(v, w, ok, yaw, rate, s1, c1);
+      o.teleop(v, w, ok, yaw, rate, s2, c2);
+      TEST_ASSERT_EQUAL_INT8(s2, s1);
+      TEST_ASSERT_EQUAL_INT8(c2, c1);
+      TEST_ASSERT_EQUAL_INT32(o.err_, h.errorCdeg());
+    }
+  }
 }
 
 // Plan H review C1 (option A): car-style reverse steering flips only a driver's stick, never the bridge
@@ -344,6 +447,7 @@ int main() {
   RUN_TEST(test_yaw_integrates_ccw);
   RUN_TEST(test_yaw_wraps_below_zero);
   RUN_TEST(test_yaw_still_clamp_only_when_stationary);
+  RUN_TEST(test_yaw_cdeg_kept_per_update_matches_acc);
   RUN_TEST(test_heading_gains_from_settings);
   RUN_TEST(test_heading_steering_is_open_loop);
   RUN_TEST(test_heading_captures_then_corrects_drift);
@@ -352,6 +456,7 @@ int main() {
   RUN_TEST(test_heading_wraps_short_way);
   RUN_TEST(test_heading_gyro_lost_is_open_loop);
   RUN_TEST(test_heading_stop_resets);
+  RUN_TEST(test_heading_cached_integral_limit_same_output);
   RUN_TEST(test_steer_lite_car_flip_except_auto);
   RUN_TEST(test_mix_steering_scaled_gyro_not);
   RUN_TEST(test_mix_turning_priority);

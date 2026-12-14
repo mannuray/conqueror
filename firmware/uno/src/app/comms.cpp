@@ -3,6 +3,7 @@
 
 #include "app/app.h"
 #include "app/comms.h"
+#include "domain/comms/frame_tx.h"
 #include "drivers/board_config.h"
 #include "ports/clock.h"
 #include "ports/link.h"
@@ -61,32 +62,12 @@ void commsPoll() {
 
 namespace {
 
-uint8_t g_tx[proto::kMaxPayload + 5];
+FrameTx<port::link::Port> g_tx;  // room first, encoded in place (shared with the Lite app)
 
 template <typename Msg>
-bool sendMsg(const Msg& m) {
-  uint8_t payload[proto::kMaxPayload];
-  const uint8_t n = proto::encode(m, payload);
-  if (n == proto::kEncodeError) return false;
-  const uint8_t total =
-      g_app.writer.build(static_cast<uint8_t>(Msg::kType), payload, n, g_tx);
-  if (port::link::txFree() < total) {
-    g_app.writer.setSeq(g_app.writer.lastSeq());  // reuse the seq next time
-    ++g_app.parser.errors().tx_dropped;
-    return false;
-  }
-  return port::link::write(g_tx, total);
-}
+bool sendMsg(const Msg& m) { return g_tx.sendMsg(g_app.writer, m, g_app.parser.errors().tx_dropped); }
 
-bool sendRaw(uint8_t type) {
-  const uint8_t total = g_app.writer.build(type, nullptr, 0, g_tx);
-  if (port::link::txFree() < total) {
-    g_app.writer.setSeq(g_app.writer.lastSeq());
-    ++g_app.parser.errors().tx_dropped;  // counted like sendMsg (Plan E deferred minor)
-    return false;
-  }
-  return port::link::write(g_tx, total);
-}
+bool sendRaw(uint8_t type) { return g_tx.send(g_app.writer, type, 0, g_app.parser.errors().tx_dropped); }
 
 }  // namespace
 

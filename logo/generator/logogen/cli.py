@@ -25,8 +25,8 @@ def main() -> int:
         text = render(spec)
         if cmd == "write":
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
-        elif not path.exists() or path.read_text() != text:
+            path.write_text(text, encoding="utf-8")
+        elif not path.exists() or path.read_text(encoding="utf-8") != text:
             stale.append(path.relative_to(ROOT))
     if cmd == "write":
         print(f"logogen: wrote {len(OUTPUTS)} files")

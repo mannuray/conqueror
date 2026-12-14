@@ -55,10 +55,19 @@ class SonarModel:
 
     @staticmethod
     def _fan(sx: float, sy: float, th: float, radii: FloatArray, half: float, step: float) -> FloatArray:
-        """Room points on arcs of the given radii, +-half around the heading, about `step` apart."""
-        pts: list[FloatArray] = []
-        for r in radii:
-            k = max(2, math.ceil(2 * half * max(float(r), step) / step) + 1)
-            a = th + np.linspace(-half, half, k)
-            pts.append(np.stack([sx + r * np.cos(a), sy + r * np.sin(a)], axis=1))
-        return np.concatenate(pts)
+        """Room points on arcs of the given radii, +-half around the heading, about `step` apart.
+
+        One numpy pass over all radii (review E-E5): each arc has its own count of angles, so the angles are
+        laid end to end; the arithmetic is `np.linspace`'s own (start + i * (stop - start) / (k - 1), the
+        last angle exactly +half), so the points - and the cells - are the same as one linspace per radius."""
+        r = np.asarray(radii, np.float64)
+        if r.size == 0:
+            return np.zeros((0, 2), np.float64)
+        k = np.maximum(2, np.ceil(2 * half * np.maximum(r, step) / step).astype(np.intp) + 1)
+        ends = np.cumsum(k)
+        j = np.arange(int(ends[-1]), dtype=np.float64) - np.repeat(ends - k, k)
+        a = j * np.repeat((half - -half) / (k - 1), k) + -half
+        a[ends - 1] = half
+        a = th + a
+        rr = np.repeat(r, k)
+        return np.stack([sx + rr * np.cos(a), sy + rr * np.sin(a)], axis=1)

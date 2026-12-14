@@ -30,6 +30,7 @@ from conqueror_ai.domain.drive.moves import (
 )
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.roam import POINT_DONE_M, RoamSkill
+from conqueror_ai.domain.drive.route_follower import RouteFollower
 from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.sim import SimTank
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillOut, make_input
@@ -117,11 +118,12 @@ def test_goto_ends_within_5_cm() -> None:
 
 
 def point_skill(coast_m: float | None) -> RoamSkill:
+    p = Planner(LIM)
     if coast_m is None:
-        return RoamSkill(Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0)
-    return RoamSkill(
-        Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0, done_m=GOTO_DONE_M, coast_m=coast_m
-    )
+        f = RouteFollower(p, (1.0, 0.0), stand_s=0.0)
+    else:
+        f = RouteFollower(p, (1.0, 0.0), stand_s=0.0, done_m=GOTO_DONE_M, coast_m=coast_m)
+    return RoamSkill(p, "point", follower=f)
 
 
 @pytest.mark.parametrize(

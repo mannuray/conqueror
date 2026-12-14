@@ -20,6 +20,7 @@ from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.moves import ApproachMove, CheckMove, GotoMove, LookStillMove, SpinMove
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
+from conqueror_ai.domain.drive.route_follower import RouteFollower
 from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.skill import Skill
 from conqueror_ai.domain.memory import ThingMemory
@@ -110,6 +111,9 @@ class WordSpec:
 
 def _roam(m: Make, mode: Literal["find", "wander", "explore", "point"]) -> Skill:
     c = m.call
+    follower = None  # setxy: a RouteFollower to the point (review S-E1), in a RoamSkill for its book
+    if mode == "point":
+        follower = RouteFollower(m.planner, m.point, cost=m.cost, area_m=c.area_m, centre=c.centre)
     return RoamSkill(
         m.planner,
         mode,
@@ -120,8 +124,8 @@ def _roam(m: Make, mode: Literal["find", "wander", "explore", "point"]) -> Skill
         centre=c.centre,
         memory=m.memory if mode == "find" else None,
         kind=kind_of(c.word or "") if mode == "find" else None,
-        point=c.point if mode == "point" else None,
         book=m.book,
+        follower=follower,
     )
 
 

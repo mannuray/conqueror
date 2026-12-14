@@ -9,6 +9,7 @@
 #include "net/logo_http.h"
 #include "net/logo_worker.h"
 #include "net/program_store.h"
+#include "net/run_stats.h"
 #include "net/boot_diag.h"
 #include "net/camera_service.h"
 #include "net/http_server.h"
@@ -73,6 +74,12 @@ void logStatus(uint32_t now_ms, const cq::net::LinkStatus& s) {
                 static_cast<unsigned long>(s.frames_rx),
                 static_cast<unsigned long>(s.frames_tx), static_cast<unsigned long>(s.bad_crc),
                 static_cast<unsigned long>(ESP.getFreeHeap()));
+  const cq::net::RunStats m = cq::net::runStats();  // review E-B6: what the internal RAM and the stacks have left
+  cq::net::logf("mem: internal free %lu largest %lu min %lu psram %lu; stack free link %ld logo %ld http %ld loop %ld",
+                static_cast<unsigned long>(m.int_free), static_cast<unsigned long>(m.int_largest),
+                static_cast<unsigned long>(m.int_min), static_cast<unsigned long>(m.psram_free),
+                static_cast<long>(m.stack_link), static_cast<long>(m.stack_logo), static_cast<long>(m.stack_http),
+                static_cast<long>(m.stack_loop));
 }
 
 }  // namespace

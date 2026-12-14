@@ -1,7 +1,12 @@
 """Every drive run's decisions (AI engine LLD §19.6, review F8): `decisions.jsonl` beside the recording, one
 line a tick - the whole SkillInput (the snapshot's layers packed), the SkillOut, the skill's state and debug
 notes - and a replay that feeds the logged inputs to a fresh skill and finds the first tick it decides
-differently. Local only, like the recordings (they show the home)."""
+differently. Local only, like the recordings (they show the home).
+
+A map layer is written whole only when it changed a lot since the line before (or on a keyframe, every
+KEYFRAME_TICKS lines); otherwise `{"same": true}` or the cells that flipped `{"flip": [i, ...]}` (review
+2026-12-14 E-E4: four whole 160 x 160 layers a tick were ~18 KB a line). A log is read from its start, so
+every layer resolves against the line before; a log from before has whole layers only and reads as ever."""
 
 from __future__ import annotations
 
@@ -36,48 +41,90 @@ def unpack(d: dict[str, Any]) -> NDArray[np.bool_]:
     return np.unpackbits(bits)[: int(np.prod(shape))].reshape(shape).astype(bool)
 
 
-def _snap_out(s: MapSnapshot) -> dict[str, Any]:
+KEYFRAME_TICKS = 100  # every layer whole this often: no line depends on more than this many before it
+FLIP_CHARS = 7  # about what one flipped cell's index costs in the line ("12345, ")
+LAYERS = ("blocked", "high", "seen", "driven")
+Layers = dict[str, NDArray[np.bool_]]  # the last layers written / read, by name
+
+
+def _layer_out(name: str, a: NDArray[np.bool_], last: Layers | None, key: bool) -> dict[str, Any]:
+    """A layer as the reader can rebuild it from the line before: unchanged, the flipped cells, or whole."""
+    before = None if last is None else last.get(name)
+    if last is None:
+        return pack(a)
+    if not key and before is not None and before.shape == a.shape:
+        if np.array_equal(a, before):
+            return {"same": True}
+        flips = np.flatnonzero(a != before)
+        if flips.size * FLIP_CHARS < a.size // 6:  # smaller than the whole layer packed (base64)
+            last[name] = a.copy()
+            return {"flip": flips.tolist()}
+    last[name] = a.copy()
+    return pack(a)
+
+
+def _layer_in(name: str, d: dict[str, Any], last: Layers | None) -> NDArray[np.bool_]:
+    if "bits" in d:
+        a = unpack(d)
+    else:
+        before = None if last is None else last.get(name)
+        if before is None:
+            raise ValueError(f"the log's {name} layer refers to a line before it that is not there")
+        if d.get("same"):
+            return before
+        a = before.copy()
+        a.reshape(-1)[np.asarray(d["flip"], np.int64)] ^= True
+    a.flags.writeable = False  # one array for every line it stays the same in: never changed in place
+    if last is not None:
+        last[name] = a
+    return a
+
+
+def _snap_out(s: MapSnapshot, last: Layers | None = None, key: bool = True) -> dict[str, Any]:
+    """last: the layers the line before wrote (updated here; None: every layer whole). key: whole anyway."""
     p = s.pose
     return {
         "t_us": s.t_us,
         "pose": None if p is None else [p.t_us, p.x_m, p.y_m, p.th_rad, p.v_mps, p.w_rps],
         "cell_m": s.cell_m,
-        "blocked": pack(s.blocked),
-        "high": pack(s.high),
-        "seen": pack(s.seen),
+        "blocked": _layer_out("blocked", s.blocked, last, key),
+        "high": _layer_out("high", s.high, last, key),
+        "seen": _layer_out("seen", s.seen, last, key),
         "stale": s.stale,
         "depth_ok": s.depth_ok,
         "angle_trusted": s.angle_trusted,
-        "driven": None if s.driven is None else pack(s.driven),
+        "driven": None if s.driven is None else _layer_out("driven", s.driven, last, key),
     }
 
 
-def _snap_in(d: dict[str, Any]) -> MapSnapshot:
+def _snap_in(d: dict[str, Any], last: Layers | None = None) -> MapSnapshot:
+    """last: the layers read so far (updated here), for the lines that refer to the one before."""
     p = d["pose"]
     pose = (
         None
         if p is None
         else Pose(int(p[0]), float(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5]))
     )
+    driven = d.get("driven")  # none in a log from before Plan Z10d
     return MapSnapshot(
         int(d["t_us"]),
         pose,
         float(d["cell_m"]),
-        unpack(d["blocked"]),
-        unpack(d["high"]),
-        unpack(d["seen"]),
+        _layer_in("blocked", d["blocked"], last),
+        _layer_in("high", d["high"], last),
+        _layer_in("seen", d["seen"], last),
         bool(d["stale"]),
         bool(d["depth_ok"]),
         bool(d["angle_trusted"]),
-        None if d.get("driven") is None else unpack(d["driven"]),  # none in a log from before Plan Z10d
+        None if driven is None else _layer_in("driven", driven, last),
     )
 
 
-def _input_out(inp: SkillInput) -> dict[str, Any]:
+def _input_out(inp: SkillInput, last: Layers | None = None, key: bool = True) -> dict[str, Any]:
     c = inp.costs
     return {
         "at": None if inp.at is None else list(inp.at),
-        "snap": None if inp.snap is None else _snap_out(inp.snap),
+        "snap": None if inp.snap is None else _snap_out(inp.snap, last, key),
         "area": None if c is None or c.area is None else list(c.area),
         "settings": None if c is None or c.settings is None else asdict(c.settings),
         "fix": None if inp.fix is None else asdict(inp.fix),
@@ -92,8 +139,8 @@ def _input_out(inp: SkillInput) -> dict[str, Any]:
     }
 
 
-def _input_in(d: dict[str, Any]) -> SkillInput:
-    snap = None if d["snap"] is None else _snap_in(d["snap"])
+def _input_in(d: dict[str, Any], last: Layers | None = None) -> SkillInput:
+    snap = None if d["snap"] is None else _snap_in(d["snap"], last)
     area = None if d["area"] is None else cast("tuple[float, float, float]", tuple(d["area"]))
     settings = None if d["settings"] is None else CostSettings(**d["settings"])
     at = None if d["at"] is None else cast("tuple[float, float, float]", tuple(d["at"]))
@@ -145,6 +192,8 @@ class DecisionLog:
         self._f: IO[str] = path.open("w", encoding="utf-8")
         self._head: dict[str, Any] = {"mission": mission, "seed": seed}
         self._wrote_head = False
+        self._layers: Layers = {}  # the layers the last line holds (review E-E4)
+        self._lines = 0
 
     def head(self, **more: Any) -> None:
         """More for the first line (the limits, the cost settings) - before the first tick."""
@@ -160,7 +209,15 @@ class DecisionLog:
     ) -> None:
         self._first()
         notes = {k: v for k, v in debug.items() if k != "looked"}  # big; the viewer gets it live (Z8 minor 3)
-        line = {"now_s": now_s, "inp": _input_out(inp), "out": _out_out(out), "state": state, "debug": notes}
+        key = self._lines % KEYFRAME_TICKS == 0
+        self._lines += 1
+        line = {
+            "now_s": now_s,
+            "inp": _input_out(inp, self._layers, key),
+            "out": _out_out(out),
+            "state": state,
+            "debug": notes,
+        }
         self._f.write(json.dumps(line, default=str) + "\n")
 
     def close(self) -> None:
@@ -180,13 +237,14 @@ def read_decisions(path: Path) -> tuple[dict[str, Any], list[LoggedTick]]:
     with path.open(encoding="utf-8") as f:
         head = cast("dict[str, Any]", json.loads(f.readline()))
         ticks: list[LoggedTick] = []
+        layers: Layers = {}  # the last line's layers: a line refers to them for a layer that hardly changed
         for raw in f:
             try:
                 d = json.loads(raw)
             except json.JSONDecodeError:  # half a line: the run was cut off mid-write (Z7 minor 7)
                 break
             ticks.append(
-                LoggedTick(float(d["now_s"]), _input_in(d["inp"]), _out_in(d["out"]), str(d["state"]))
+                LoggedTick(float(d["now_s"]), _input_in(d["inp"], layers), _out_in(d["out"]), str(d["state"]))
             )
     return head, ticks
 

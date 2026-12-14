@@ -9,122 +9,73 @@
 namespace cq {
 namespace core {
 using namespace detail;
+namespace gen = logo::gen;
 
 namespace {
 
-const char* const kSkillNames[] = {"find",     "wander", "explore",   "setxy", "goto", "goto_near", "goto_for",
-                                   "approach", "spin",   "lookstill", "check", "face", "escape",    "follow"};
-static_assert(sizeof kSkillNames / sizeof kSkillNames[0] == static_cast<size_t>(logo::SkillKind::kFollow) + 1,
-              "one name per SkillKind; the game words are last (isGameWord)");
-// The questions' names on the wire (bridge LLD R35.2), one per AskQ
-const char* const kAskNames[] = {"see?",   "howfar", "pos",   "where", "inarea?",    "remember", "maybes",
-                                 "glimpses", "unseen", "edges", "free?", "wanderspot", "ruleout",  "missed"};
-static_assert(sizeof kAskNames / sizeof kAskNames[0] == static_cast<size_t>(logo::AskQ::kMissed) + 1, "one per AskQ");
-
-// What a question carries: a thing, a spot ("at"), or nothing.
-enum class AskArg : uint8_t { kNone, kThing, kAt };
-constexpr AskArg kAskArgs[] = {AskArg::kThing, AskArg::kThing, AskArg::kNone,  AskArg::kThing, AskArg::kAt,
-                               AskArg::kThing, AskArg::kThing, AskArg::kThing, AskArg::kNone,  AskArg::kNone,
-                               AskArg::kAt,    AskArg::kNone,  AskArg::kAt,    AskArg::kAt};  // one per AskQ
-static_assert(sizeof kAskArgs / sizeof kAskArgs[0] == static_cast<size_t>(logo::AskQ::kMissed) + 1, "one per AskQ");
-AskArg askArg(logo::AskQ q) { return kAskArgs[static_cast<uint8_t>(q)]; }
-
-// A new move's own arguments as `,"key":value…` (Tank Logo LLD §29.2, bridge LLD R35.2).
-int moveArg(char* out, size_t cap, const logo::Action& a) {
-  char thing[64];
-  jsonEscape(thing, sizeof thing, a.thing);
-  switch (a.skill) {
-    case logo::SkillKind::kGoto:
-      if (a.by_place) return snprintf(out, cap, ",\"place\":\"%s\"", thing);
-      return snprintf(out, cap, ",\"to\":[%d,%d]", a.x_cm, a.y_cm);
-    case logo::SkillKind::kGotoNear:
-      return snprintf(out, cap, ",\"to\":[%d,%d],\"cm\":%u", a.x_cm, a.y_cm, a.cm);
-    case logo::SkillKind::kGotoFor:
-      return snprintf(out, cap, ",\"to\":[%d,%d],\"s\":%u", a.x_cm, a.y_cm, static_cast<unsigned>(a.seconds));
-    case logo::SkillKind::kApproach:
-      return snprintf(out, cap, ",\"thing\":\"%s\",\"cm\":%u", thing, a.cm);
-    case logo::SkillKind::kSpin:
-      return snprintf(out, cap, ",\"deg\":%d", a.spin_deg);
-    case logo::SkillKind::kLookStill:
-      return snprintf(out, cap, ",\"pan\":%d,\"ms\":%lu", a.pan_deg, static_cast<unsigned long>(a.ms));
-    case logo::SkillKind::kCheck:
-      return snprintf(out, cap, ",\"thing\":\"%s\",\"at\":[%d,%d]", thing, a.x_cm, a.y_cm);
-    case logo::SkillKind::kSetxy:
-      return snprintf(out, cap, ",\"to\":[%d,%d]", a.x_cm, a.y_cm);
-    default:
-      out[0] = '\0';
-      return 0;
-  }
-}
 const char* const kEndWhy[] = {"stop", "deadman", "page", "owner", "ended", "caught"};
 
-// The game words: the person, then ESCAPE's cm or FOLLOW's seconds (bridge LLD R34.3).
-int gameArg(char* out, size_t cap, const logo::Action& a) {
-  char who[64];
-  jsonEscape(who, sizeof who, a.thing);
-  if (a.skill == logo::SkillKind::kEscape) return snprintf(out, cap, ",\"thing\":\"%s\",\"cm\":%u", who, a.cm);
-  if (a.skill == logo::SkillKind::kFollow) {
-    return snprintf(out, cap, ",\"thing\":\"%s\",\"s\":%u", who, static_cast<unsigned>(a.seconds));
+// An engine word's arguments as `,"key":value…` from its generated row (Tank Logo LLD §29.10): a thing (escaped), a
+// spot `[x,y]` (GOTO by name: `"place":"door"`), a number; then a move's `"look_for"` when one is on.
+int wireKey(char* out, size_t cap, gen::WireKey k, const logo::Action& a) {
+  char esc[56];
+  const char* key = gen::kWireKeys[static_cast<uint8_t>(k)];
+  if (k == gen::WireKey::kThing || (k == gen::WireKey::kTo && a.by_place)) {
+    jsonEscape(esc, sizeof esc, a.thing);
+    return snprintf(out, cap, ",\"%s\":\"%s\"", k == gen::WireKey::kThing ? key : "place", esc);
   }
-  return snprintf(out, cap, ",\"thing\":\"%s\"", who);
+  if (k == gen::WireKey::kTo || k == gen::WireKey::kAt) return snprintf(out, cap, ",\"%s\":[%d,%d]", key, a.x_cm, a.y_cm);
+  return snprintf(out, cap, ",\"%s\":%ld", key, logo::wireNumber(a, k));
 }
 
-// An old skill's own argument as `,"key":value` (nothing for explore).
-int skillArg(char* out, size_t cap, const logo::Action& a) {
-  char thing[64];
-  if (logo::isGameWord(a.skill)) return gameArg(out, cap, a);
-  switch (a.skill) {
-    case logo::SkillKind::kFind:
-      jsonEscape(thing, sizeof thing, a.thing);
-      return snprintf(out, cap, ",\"thing\":\"%s\"", thing);
-    case logo::SkillKind::kWander:
-      return snprintf(out, cap, ",\"s\":%u", static_cast<unsigned>(a.seconds));
-    default:
-      out[0] = '\0';
-      return 0;
+size_t wireArgs(char* out, size_t cap, const gen::EngineWord& w, const logo::Action& a) {
+  size_t n = 0;
+  out[0] = '\0';
+  for (uint8_t i = 0; i < w.n_keys && n < cap; ++i) {
+    const int m = wireKey(out + n, cap - n, w.keys[i], a);
+    n += m > 0 ? static_cast<size_t>(m) : 0;
   }
+  if (w.look_for && a.look_for[0] != '\0' && n < cap) {
+    char esc[56];
+    jsonEscape(esc, sizeof esc, a.look_for);
+    snprintf(out + n, cap - n, ",\"look_for\":\"%s\"", esc);
+  }
+  return n;
+}
+
+// `,"run":n` for a word that carries the run frame, else nothing.
+void runArg(char* out, size_t cap, const gen::EngineWord& w, uint16_t run) {
+  if (w.run) snprintf(out, cap, ",\"run\":%u", static_cast<unsigned>(run));
+  else out[0] = '\0';
 }
 
 }  // namespace
 
 size_t jsonSkillAsk(char* out, size_t cap, int32_t id, logo::AskQ q, const char* thing, bool game) {
-  char t[64];
-  jsonEscape(t, sizeof t, thing);
-  return fmt(out, cap, "{\"t\":\"skill_ask\",\"id\":%ld,\"q\":\"%s\",\"thing\":\"%s\"%s}", static_cast<long>(id),
-             q == logo::AskQ::kSee ? "see?" : "howfar", t, game ? ",\"game\":true" : "");
+  logo::Action a;
+  a.ask_q = q;
+  snprintf(a.thing, sizeof a.thing, "%s", thing);
+  return jsonSkillAsk(out, cap, id, a, 0, game);
 }
 
+// {"t":"skill_ask","id":n[,"run":n],"q":…, its arguments[,"game":true]} (bridge LLD R35.2, R36.1)
 size_t jsonSkillAsk(char* out, size_t cap, int32_t id, const logo::Action& a, uint16_t run, bool game) {
-  if (!logo::isMapAsk(a.ask_q)) return jsonSkillAsk(out, cap, id, a.ask_q, a.thing, game);
-  char arg[64] = "";
-  const AskArg k = askArg(a.ask_q);
-  if (k == AskArg::kThing) {
-    char t[56];
-    jsonEscape(t, sizeof t, a.thing);
-    snprintf(arg, sizeof arg, ",\"thing\":\"%s\"", t);
-  } else if (k == AskArg::kAt) {
-    snprintf(arg, sizeof arg, ",\"at\":[%d,%d]", a.x_cm, a.y_cm);
-  }
-  return fmt(out, cap, "{\"t\":\"skill_ask\",\"id\":%ld,\"run\":%u,\"q\":\"%s\"%s}", static_cast<long>(id),
-             static_cast<unsigned>(run), kAskNames[static_cast<uint8_t>(a.ask_q)], arg);
+  const gen::EngineWord& w = logo::engineWord(a.ask_q);
+  char arg[128], r[16];
+  wireArgs(arg, sizeof arg, w, a);
+  runArg(r, sizeof r, w, run);
+  return fmt(out, cap, "{\"t\":\"skill_ask\",\"id\":%ld%s,\"q\":\"%s\"%s%s}", static_cast<long>(id), r, w.wire, arg,
+             w.game && game ? ",\"game\":true" : "");
 }
 
+// {"t":"skill_start","id":n[,"run":n],"skill":…, its arguments[,"look_for":…]} (bridge LLD R26.2, R35.2, R36.1)
 size_t jsonSkillStart(char* out, size_t cap, int32_t id, const logo::Action& a, uint16_t run) {
-  char arg[128], look[64] = "";
-  const bool ours = a.skill >= logo::SkillKind::kGoto && !logo::isGameWord(a.skill);
-  if (!ours && a.skill != logo::SkillKind::kSetxy) {
-    skillArg(arg, sizeof arg, a);
-    return fmt(out, cap, "{\"t\":\"skill_start\",\"id\":%ld,\"skill\":\"%s\"%s}", static_cast<long>(id),
-               kSkillNames[static_cast<uint8_t>(a.skill)], arg);
-  }
-  moveArg(arg, sizeof arg, a);
-  if (ours && a.look_for[0] != '\0') {
-    char t[56];
-    jsonEscape(t, sizeof t, a.look_for);
-    snprintf(look, sizeof look, ",\"look_for\":\"%s\"", t);
-  }
-  return fmt(out, cap, "{\"t\":\"skill_start\",\"id\":%ld,\"run\":%u,\"skill\":\"%s\"%s%s}", static_cast<long>(id),
-             static_cast<unsigned>(run), kSkillNames[static_cast<uint8_t>(a.skill)], arg, look);
+  const gen::EngineWord& w = logo::engineWord(a.skill);
+  char arg[160], r[16];
+  wireArgs(arg, sizeof arg, w, a);
+  runArg(r, sizeof r, w, run);
+  return fmt(out, cap, "{\"t\":\"skill_start\",\"id\":%ld%s,\"skill\":\"%s\"%s}", static_cast<long>(id), r, w.wire,
+             arg);
 }
 
 size_t jsonSkillRun(char* out, size_t cap, uint16_t run) {

@@ -14,15 +14,6 @@ constexpr const char* kEffectWords[] = {"FORWARD", "BACK",  "RIGHT", "LEFT", "SP
                                         "WAIT UNTIL", "WAIT UNTIL", "GO", "HOLD", "SEE?", "FIND", "AREA",
                                         "LAUNCH", "LOOKFOR"};
 static_assert(sizeof kEffectWords / sizeof kEffectWords[0] == static_cast<size_t>(EffectKind::kCount), "one per kind");
-constexpr const char* kAskWords[] = {"SEE?",    "HOWFAR",   "POS",      "WHERE",  "INAREA?", "REMEMBER", "MAYBES",
-                                     "GLIMPSES", "UNSEEN",  "EDGES",    "FREE?",  "WANDERSPOT", "RULEOUT", "MISSED"};
-static_assert(sizeof kAskWords / sizeof kAskWords[0] == static_cast<size_t>(AskQ::kMissed) + 1, "one per AskQ");
-constexpr const char* kSkillWords[] = {"FIND",     "WANDER", "EXPLORE",   "SETXY", "GOTO",  "GOTO.NEAR", "GOTO.FOR",
-                                       "APPROACH", "SPIN",   "LOOKSTILL", "CHECK", "FACE",  "ESCAPE",    "FOLLOW"};
-static_assert(sizeof kSkillWords / sizeof kSkillWords[0] == static_cast<size_t>(SkillKind::kFollow) + 1,
-              "one word per SkillKind");
-static_assert(sizeof kEffectWords / sizeof kEffectWords[0] == static_cast<size_t>(EffectKind::kCount), "one per kind");
-
 constexpr uint8_t kMaxDepth = 64;
 
 char upper(char c) { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32) : c; }
@@ -80,8 +71,8 @@ bool sameScalar(const Program& p, Value a, Value b) {
 }  // namespace
 
 const char* effectWord(EffectKind k, uint8_t sub) {
-  if (k == EffectKind::kAsk && sub < sizeof kAskWords / sizeof kAskWords[0]) return kAskWords[sub];
-  if (k == EffectKind::kSkill && sub < sizeof kSkillWords / sizeof kSkillWords[0]) return kSkillWords[sub];
+  if (k == EffectKind::kAsk && sub < gen::kAsksCount) return gen::kWords[gen::kAsks[sub].word].name;
+  if (k == EffectKind::kSkill && sub < gen::kSkillsCount) return gen::kWords[gen::kSkills[sub].word].name;
   return kEffectWords[static_cast<uint8_t>(k)];
 }
 

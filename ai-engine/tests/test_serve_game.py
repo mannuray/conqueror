@@ -311,7 +311,7 @@ async def test_the_feed_gets_people_and_the_person_in_a_game(bridge: FakeBridge,
         link, p, w, NAMES, None, None, skills=Maker(), seeing=SeeingPass(tmp_path / "p.yaml", DET, CAL)
     )
     pub = FeedPublisher(FakeServer(), lambda: [])  # pyright: ignore[reportArgumentType]
-    app.publisher = pub
+    app.pages.publisher = pub  # the GAMES card only (no feed server to run)
     stop = asyncio.Event()
     task = asyncio.create_task(app.run(stop))
     s = Serving(app, task, stop, p)

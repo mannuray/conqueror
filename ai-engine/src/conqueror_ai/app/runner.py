@@ -32,7 +32,8 @@ class TickView(Protocol):
 
 
 class Pictures(Protocol):
-    t0: float
+    @property
+    def t0(self) -> float: ...
 
     async def next_picture(self, timeout_s: float) -> object: ...
 

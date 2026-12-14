@@ -24,6 +24,7 @@ from conqueror_ai.adapters.skill_link import SkillBusy, SkillLink, Start, Things
 from conqueror_ai.adapters.taught_words import TaughtWords
 from conqueror_ai.app import serve, words
 from conqueror_ai.app.feed import FeedPublisher
+from conqueror_ai.app.home import HOME_SAVE_S
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
 from conqueror_ai.app.teach import Reply, Teacher
@@ -1212,7 +1213,7 @@ async def test_replay_log_has_new_messages(
 async def test_home_saved_at_most_every_10s(bridge: FakeBridge, tmp_path: Path) -> None:
     """A Logo search is many short moves: the home is saved after a move at most every HOME_SAVE_S; an old
     word still saves after each, and a new run saves what the last one learned."""
-    assert serve.HOME_SAVE_S == 10.0
+    assert HOME_SAVE_S == 10.0
     store = stored_home(tmp_path)
     saves: list[int] = []
     real = store.save

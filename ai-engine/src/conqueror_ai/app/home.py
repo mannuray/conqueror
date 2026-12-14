@@ -4,15 +4,26 @@ S-E5: serve reached into the cq-drive tool for these)."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import asyncio
+import contextlib
+import math
+import threading
+import time
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.app import paths
 from conqueror_ai.domain.depth import MapSettings
-from conqueror_ai.domain.home import Home
+from conqueror_ai.domain.home import KEEP_PER_WORD, Home
 from conqueror_ai.domain.memory import ThingMemory
-from conqueror_ai.domain.places import Place
+from conqueror_ai.domain.places import Place, Places
 from conqueror_ai.domain.room_map import RoomMap
+
+if TYPE_CHECKING:
+    from conqueror_ai.app.world import World
+
+HOME_SAVE_S = 10.0  # after a move the home is saved at most this often (a Logo search is many moves)
 
 
 def home_store() -> HomeStore:
@@ -63,3 +74,93 @@ def end_home(
     """Save what this run leaves for the next. places: the names on the map (None: the earlier home's carried
     through, LLD §23.3)."""
     return save_home(store, name, Home.from_run(room, memory, earlier, run_id, places))
+
+
+class HomeKeeper:
+    """A skill-server session's home (LLD §20, §29.3; review 2026-12-14 S-E3: out of ServeApp): loaded at
+    the start, saved after the words in a worker thread (review E-E3), once more at the end; the names on
+    the map; the live memory pruned as the saved copy is (review E-E9)."""
+
+    def __init__(
+        self,
+        home: str | None,
+        store: HomeStore | None,
+        world: World,
+        tick_lock: threading.Lock,
+        connected: Callable[[], bool],
+    ) -> None:
+        """home: its name (None: no --home). connected: the session ever reached the tank (one that never
+        did learned nothing, so nothing is saved)."""
+        self.home, self.world, self.tick_lock, self.connected = home, world, tick_lock, connected
+        self._store = store
+        self.places = Places()  # the names on the map (LLD §23.3); a home's come back in load()
+        self._earlier: Home | None = None
+        self._saved_s = -math.inf  # when a move last saved the home (HOME_SAVE_S)
+        self._next: Home | None = None  # the newest home waiting for the writer
+        self._task: asyncio.Task[None] | None = None  # the writer: one save at a time, off the loop
+
+    def store(self) -> HomeStore:
+        if self._store is None:
+            self._store = home_store()
+        return self._store
+
+    def load(self) -> None:
+        if self.home is None:
+            return
+        room, memory, self._earlier, message = start_home(self.store(), self.home, self.world.cfg.map)
+        print(message)
+        self.world.load_home(room, memory)
+        if self._earlier is not None:
+            self.places = Places(self._earlier.places)
+
+    def _now(self) -> Home | None:
+        """What a save now would write (a copy: the map and memory may change while it is written)."""
+        if self.home is None or not self.connected():
+            return None
+        w = self.world
+        return Home.from_run(w.map_run.room, w.memory, self._earlier, w.run_id, self.places.all())
+
+    def after_word(self, move: bool) -> None:
+        """After an old word, always; after a move at most every HOME_SAVE_S (a new run and the session's end
+        save what the moves since learned)."""
+        now = time.monotonic()
+        if move and now - self._saved_s < HOME_SAVE_S:
+            return
+        if move:
+            self._saved_s = now
+        self.save_soon()
+
+    def save_soon(self) -> None:
+        """Save in a worker thread (compress + fsync took 7-35 ms on the event loop). One write at a time; a
+        newer home waiting replaces an older one, so the file ends as the newest. The live memory is pruned
+        as the saved copy is, between the skill's ticks, with or without a home."""
+        memory = self.world.memory
+        with self.tick_lock:
+            memory.keep_only(memory.kept(None, KEEP_PER_WORD))
+        home = self._now()
+        if home is None:
+            return
+        self._next = home
+        if self._task is None or self._task.done():
+            self._task = asyncio.get_running_loop().create_task(self._writer())
+
+    async def _writer(self) -> None:
+        while (home := self._next) is not None:
+            self._next = None
+            assert self.home is not None
+            print(await asyncio.to_thread(save_home, self.store(), self.home, home))
+
+    async def finish(self) -> None:
+        """The session's last save, after a write in flight (the helper is stopping)."""
+        if self._task is not None and not self._task.done():
+            self._next = None
+            with contextlib.suppress(Exception):
+                await asyncio.shield(self._task)
+        if self.home is None or not self.connected():
+            return
+        w = self.world
+        print(
+            end_home(
+                self.store(), self.home, self._earlier, w.map_run.room, w.memory, w.run_id, self.places.all()
+            )
+        )

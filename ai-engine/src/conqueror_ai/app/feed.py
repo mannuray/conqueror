@@ -75,12 +75,25 @@ class FeedPublisher:
         self._sent_why: list[str] | None = None
         self._sent_things: list[dict[str, object]] | None = None
         self._pan: float | None = None
-        self.room: RoomFeed | None = None  # the ROOM tab's data (LLD §23.4), set by serve
+        self.room: RoomFeed | None = None  # the ROOM tab's data (LLD §23.4): set_room
         self.area: tuple[float, float, float] | None = None  # the running (else last) word's play area
         # the GAMES card (design-notes §224): the seeing test passed, and the person while a game is on
-        # (the `person` message the bridge gets, AI engine LLD §28.1); set by serve
+        # (the `person` message the bridge gets, AI engine LLD §28.1): set_games
         self.people = False
         self.person: Callable[[], dict[str, Any] | None] | None = None
+
+    # ---- what the serve tells it (review 2026-12-14 S-E3: setters, not fields set from outside)
+    def set_room(self, room: RoomFeed | None) -> None:
+        self.room = room
+
+    def set_area(self, area: tuple[float, float, float] | None) -> None:
+        self.area = area
+
+    def set_games(self, people: bool, person: Callable[[], dict[str, Any] | None] | None) -> None:
+        self.people, self.person = people, person
+
+    def set_things(self, things: Things) -> None:
+        self.things = things
 
     # ---- what happens
     def on_frame(

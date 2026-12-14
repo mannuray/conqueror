@@ -34,6 +34,7 @@
 #include "net/app_settings.h"
 #include "net/log.h"
 #include "net/logo_worker.h"
+#include "net/psram.h"
 #include "net/uart_port.h"
 #include "version.h"
 
@@ -53,8 +54,8 @@ core::FrameTx g_tx;
 core::BodyLink g_link(g_tx);
 core::LinkOwner g_owner;
 core::WsClients g_ws;
-core::EventLog g_log;  // Plan O (LLD R13): the Log tab
-app::Replies g_out(g_ws);
+core::EventLog& g_log = *inPsram<core::EventLog>();  // Plan O (LLD R13): the Log tab; E-B1: 7 KB in PSRAM
+app::Replies& g_out = *inPsram<app::Replies>(g_ws);  // review E-B1: its 4 KB of buffers in PSRAM
 app::TelemetryPublisher g_tel(g_out, g_link);
 app::UnoChannel g_uno(g_link, g_tx, g_out);
 app::MotionController g_motion(g_out, g_log, g_link, g_owner, g_tel);
@@ -62,12 +63,11 @@ app::SettingsController g_settings(g_out, g_log, g_link);
 app::TankAppController g_tank(g_out, g_log, g_link);
 app::DriveController g_drive(g_out, g_log, g_owner, g_uno, g_motion, g_settings, g_tel);
 app::UnoEventRouter g_events(g_out, g_log, g_tel, g_link);
-core::SkillHub g_skills;  // Plan Z2a (bridge LLD R26.1): the skill server, its things, the one drive lease
+core::SkillHub& g_skills = *inPsram<core::SkillHub>();  // Z2a (R26.1): the skill server, its things, the lease; PSRAM
 core::AiPages g_pages;    // Plan Z2b-1 (bridge LLD R27.1): the /ai pages, told where the engine's AI feed is
 app::GameController g_game;  // Plan G1 (bridge LLD R34): game mode - the people games' safety under every program
 // Plan N3: built in linkTaskStart - the running program and its Vm live in the logo worker's memory (PSRAM).
 alignas(app::LogoController) unsigned char g_logo_mem[sizeof(app::LogoController)];
-alignas(app::CommandRouter) unsigned char g_router_mem[sizeof(app::CommandRouter)];
 app::LogoController* g_logo = nullptr;
 app::CommandRouter* g_router = nullptr;
 
@@ -358,7 +358,7 @@ void linkTaskStart(const char* (*camera_sensor)()) {
   g_logo = new (g_logo_mem) app::LogoController(g_out, g_log, g_link, g_tel, logoRunningProgram(), logoVm(),
                                                 logoLaunchedVm());
   g_logo->setListPool(logoListPool());  // Plan N10
-  g_router = new (g_router_mem) app::CommandRouter(g_drive, g_motion, g_settings, g_tank, *g_logo, g_tel, g_out);
+  g_router = inPsram<app::CommandRouter>(g_drive, g_motion, g_settings, g_tank, *g_logo, g_tel, g_out);
   g_router->setHello(CQ_FW_VERSION, g_sensor);
   g_router->setSkillHub(&g_skills);
   g_router->setAiPages(&g_pages);

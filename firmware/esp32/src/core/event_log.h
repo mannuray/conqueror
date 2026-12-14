@@ -28,12 +28,12 @@ class EventLog {
   uint32_t add(LogKind kind, int32_t a, int32_t b, const char* client, uint32_t uno_ms, uint32_t now_ms);
   // Entries with seq > `seq`, oldest first, at most `max`; gap = some asked-for entries were already overwritten.
   uint8_t since(uint32_t seq, LogEntry* out, uint8_t max, bool& gap) const;
-  uint32_t last() const { return m_next - 1; }
-  uint32_t oldest() const { return m_next > kCap ? m_next - kCap : 1; }
+  uint32_t last() const { return m_added; }
+  uint32_t oldest() const { return m_added >= kCap ? m_added + 1 - kCap : 1; }
 
  private:
   LogEntry m_e[kCap];
-  uint32_t m_next = 1;  // seq of the next entry
+  uint32_t m_added = 0;  // entries added = the last seq (all zero at start: .bss, review E-B1)
 };
 
 }  // namespace core

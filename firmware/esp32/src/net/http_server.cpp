@@ -11,6 +11,7 @@
 #include "core/ws_json.h"
 #include "net/link_task.h"
 #include "net/log.h"
+#include "net/psram.h"
 
 namespace cq {
 namespace net {
@@ -30,6 +31,8 @@ struct BigMsg {  // Plan O tank check: the log / tank replies are larger than an
 httpd_handle_t g_server = nullptr;
 QueueHandle_t g_out = nullptr;
 QueueHandle_t g_out_big = nullptr;  // 2 slots
+BigMsg* g_big_in = nullptr;   // review E-B1: the link task's copy into g_out_big (PSRAM)
+BigMsg* g_big_out = nullptr;  // the httpd task's copy out of it (PSRAM)
 std::atomic<bool> g_work_pending{false};
 std::atomic<uint32_t> g_dropped{0};
 
@@ -67,7 +70,6 @@ struct SendPass {
 void sendWork(void*) {
   g_work_pending = false;  // cleared first: a message posted while we drain queues new work
   static OutMsg m;         // httpd task only
-  static BigMsg big;
   constexpr int kMaxPerPass = 16;
   SendPass pass;
   int sent = 0;
@@ -75,7 +77,9 @@ void sendWork(void*) {
     ++sent;
     pass.send(m.fd, m.data, m.len);
   }
-  if (xQueueReceive(g_out_big, &big, 0) == pdTRUE) pass.send(big.fd, big.data, big.len);  // one big reply per pass
+  if (xQueueReceive(g_out_big, g_big_out, 0) == pdTRUE) {
+    pass.send(g_big_out->fd, g_big_out->data, g_big_out->len);  // one big reply per pass
+  }
   if (uxQueueMessagesWaiting(g_out) > 0 || uxQueueMessagesWaiting(g_out_big) > 0) queueSendWork();  // rest next pass
 }
 
@@ -163,8 +167,11 @@ void onSockClose(httpd_handle_t, int fd) {
 }  // namespace
 
 bool httpServerStart() {
-  g_out = xQueueCreate(24, sizeof(OutMsg));  // allocated once at startup
-  g_out_big = xQueueCreate(2, sizeof(BigMsg));  // Plan O: ~7 KB for the log / tank replies
+  // Allocated once at startup; review E-B1: in PSRAM (~16 KB), the internal RAM is WiFi's and lwIP's.
+  g_out = xQueueCreateWithCaps(24, sizeof(OutMsg), MALLOC_CAP_SPIRAM);
+  g_out_big = xQueueCreateWithCaps(2, sizeof(BigMsg), MALLOC_CAP_SPIRAM);  // Plan O: the log / tank replies
+  g_big_in = inPsram<BigMsg>();
+  g_big_out = inPsram<BigMsg>();
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.server_port = board::kHttpPort;
   cfg.ctrl_port = 32768;
@@ -196,7 +203,7 @@ httpd_handle_t httpServer() { return g_server; }
 bool wsSend(int fd, const char* json, size_t len) {
   if (g_server == nullptr || len == 0 || len > core::kWsBigMax) return false;
   if (len > core::kWsJsonMax) {  // Plan O: a log / tank reply
-    static BigMsg b;  // link_task only
+    BigMsg& b = *g_big_in;  // link_task only
     b.fd = fd;
     b.len = static_cast<uint16_t>(len);
     memcpy(b.data, json, len);

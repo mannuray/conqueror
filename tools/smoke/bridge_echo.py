@@ -39,6 +39,7 @@ class WsClient:
                 connect(
                     f"ws://{host}:{port}{path}",
                     open_timeout=5.0,
+                    close_timeout=1.0,  # a quiet bridge must not stall other clients (3 s reap)
                     ping_interval=None,
                     compression=None,
                 )

@@ -116,6 +116,40 @@ void test_frames_same_rules_for_every_type() {
   }
 }
 
+namespace {
+// The old family dispatch (lite_routes.cpp handle(), before review U7c).
+lite_frames::Family oldFamily(uint8_t type) {
+  using F = proto::FrameType;
+  using lite_frames::Family;
+  switch (static_cast<F>(type)) {
+    case F::kHeartbeat: case F::kHelloAck: case F::kHelloReq: case F::kEspAck: return Family::kLink;
+    case F::kDrive: case F::kStop: case F::kBrake: case F::kEnvelope: case F::kOwnerHint: return Family::kMotion;
+    case F::kCamJoy: case F::kCamSet: case F::kCamNudge: case F::kCamHome: case F::kCamLock: return Family::kCamera;
+    case F::kSettingSet: case F::kSettingGet: case F::kSettingsSave: return Family::kSettings;
+    case F::kLed: case F::kSound: case F::kTone: case F::kAudioMode: return Family::kUi;
+    case F::kCalibrate: return Family::kCalibrate;
+    default: return Family::kUnavailable;
+  }
+}
+}  // namespace
+
+// Review U7c: the route table sends every type to the handler family the old switch did (STOP to motion, ...).
+void test_route_table_families_as_before() {
+  for (uint16_t i = 0; i < 256; ++i) {
+    const uint8_t type = static_cast<uint8_t>(i);
+    lite_frames::FrameRoute r{};
+    const bool found = lite_frames::findRoute(type, r);
+    TEST_ASSERT_EQUAL_MESSAGE(oldUse(type) != FrameUse::kUnknown, found, "known");
+    if (!found) continue;
+    TEST_ASSERT_EQUAL_UINT8(type, r.type);
+    if (oldUse(type) == FrameUse::kHandled) {
+      TEST_ASSERT_EQUAL_MESSAGE(oldFamily(type), r.family, "family");
+    } else {
+      TEST_ASSERT_EQUAL_MESSAGE(lite_frames::Family::kUnavailable, r.family, "unavailable");
+    }
+  }
+}
+
 // Uno Lite LLD §21: CALIBRATE is handled now (SELF_TEST re-runs the boot self-test; other scripts UNAVAILABLE).
 void test_calibrate_is_handled_for_self_test() {
   TEST_ASSERT_EQUAL(static_cast<int>(cq::lite_frames::FrameUse::kHandled),
@@ -126,6 +160,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_frames_driving_is_handled);
   RUN_TEST(test_frames_same_rules_for_every_type);
+  RUN_TEST(test_route_table_families_as_before);
   RUN_TEST(test_frames_unsupported_are_unavailable);
   RUN_TEST(test_frames_hello_caps);
   RUN_TEST(test_frames_sound_and_led_handled);

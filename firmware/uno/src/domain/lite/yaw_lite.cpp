@@ -8,6 +8,7 @@ void YawLite::update(int16_t g, bool stationary) {
   m_acc += g;
   if (m_acc >= kTurn) m_acc -= kTurn;
   if (m_acc < 0) m_acc += kTurn;
+  m_cdeg = static_cast<uint16_t>(m_acc / 131);
 }
 
 }  // namespace cq

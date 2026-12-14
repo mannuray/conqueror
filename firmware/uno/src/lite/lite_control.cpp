@@ -13,7 +13,6 @@ namespace lite {
 namespace {
 constexpr uint16_t kDeadmanMs = 300;      // full default (setting 15)
 constexpr uint16_t kIrHandbackMs = 3000;  // full default (setting 19)
-constexpr uint16_t kMaxCps = StallGuardLite::kMaxCps;  // 2500 counts/s at PWM 255 (design-notes §70)
 IrController g_ir;
 bool g_ir_driving = false;  // an IR drive key is held (its release frees the stall / runaway latch)
 
@@ -196,8 +195,8 @@ void publish(uint32_t now, const PwmOutput& out, const DriveOut& d) {
   f.pwm_r = out.right();
   f.spd_cmd_l = static_cast<int8_t>(d.pm_l / 10);
   f.spd_cmd_r = static_cast<int8_t>(d.pm_r / 10);
-  f.spd_act_l = speedPctLite(g_lite.enc_l.cps(), out.left(), kMaxCps, g_lite.encoders_enabled);
-  f.spd_act_r = speedPctLite(g_lite.enc_r.cps(), out.right(), kMaxCps, g_lite.encoders_enabled);
+  f.spd_act_l = speedPctLite(g_lite.enc_l.cps(), out.left(), g_lite.encoders_enabled);
+  f.spd_act_r = speedPctLite(g_lite.enc_r.cps(), out.right(), g_lite.encoders_enabled);
   f.pan = g_lite_set.cam.outPan();
   f.tilt = g_lite_set.cam.outTilt();
   f.flags = g_lite.fast_flags;

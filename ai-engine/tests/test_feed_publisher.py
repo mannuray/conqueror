@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -24,8 +25,8 @@ class FakeServer:
         self.frames: list[bytes] = []
         self.sent: list[dict[str, Any]] = []
 
-    def frame(self, data: bytes) -> None:
-        self.frames.append(data)
+    def frame(self, data: bytes | Callable[[], bytes]) -> None:
+        self.frames.append(data if isinstance(data, bytes) else data())  # as a page taking it
 
     def send(self, msg: dict[str, Any]) -> None:
         self.sent.append(msg)
@@ -182,7 +183,7 @@ def test_status_says_whether_people_may_play() -> None:
     pub = FeedPublisher(FakeServer(), lambda: THINGS)  # pyright: ignore[reportArgumentType]
     st = pub.greeting()[0]
     assert st["people"] is False and "person" not in st
-    pub.people = True
+    pub.set_games(True, None)
     assert pub.greeting()[0]["people"] is True
 
 
@@ -190,7 +191,7 @@ def test_status_carries_the_person_only_in_a_game() -> None:
     pub = FeedPublisher(FakeServer(), lambda: THINGS)  # pyright: ignore[reportArgumentType]
     wire = {"t": "person", "seen": True, "d_cm": 72, "bearing": 5, "coming": 1, "sure": 0.9, "age_ms": 80}
     game = {"on": False}
-    pub.person = lambda: wire if game["on"] else None
+    pub.set_games(True, lambda: wire if game["on"] else None)
     assert "person" not in pub.greeting()[0]
     game["on"] = True
     assert pub.greeting()[0]["person"] == {"seen": True, "d_cm": 72, "coming": 1}  # the bridge's own number

@@ -8,11 +8,13 @@ words, and they answer from PersonWatch - never from the tracker, the memory or 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from conqueror_ai.app.questions import SEEN_S
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.game_skills import BLIND_TURN_M, EscapeSkill, FaceSkill, FollowSkill
 from conqueror_ai.domain.drive.limits import Limits
@@ -22,10 +24,8 @@ from conqueror_ai.domain.names import squeeze
 from conqueror_ai.domain.person import PersonEst, PersonWatch
 
 PERSON_WORDS = frozenset({"baby", "person", "kid"})  # the game's person (Tank Logo LLD §27)
-GAME_SKILLS = ("face", "escape", "follow")
 PERSON_EVERY_S = 0.1  # the stream: at least 10 times a second (>= 5 Hz, R34.2), unseen too
-PERSON_POLL_S = 0.02  # ... and each new estimate as soon as it is made (design-notes §237)
-SEEN_S = 0.5  # SEE? "baby: a picture with the person this recently
+PERSON_POLL_S = 0.02  # ... and each new estimate as soon as it is made (§237); the clock not ready: retry
 FOLLOW_STOP_CM = 30.0  # FOLLOW's default follow distance: the nearest S4 allows (design-notes §244, §248)
 NO_PICTURE_AGE_MS = 60_000  # the stream's age before any picture: never fresh
 
@@ -78,7 +78,7 @@ def close_note(e: PersonEst | None) -> str | None:
 
 def back_ok(world: World, cm: int | None, now_us: int) -> bool:
     """May a game's backward move of `cm` run: every cell behind trusted (LLD §28.4)."""
-    pose = world.map_run.p.pose()
+    pose = world.pose()
     if pose is None or cm is None or cm <= 0:
         return False
     at = (pose.x_m, pose.y_m, pose.th_rad)
@@ -96,7 +96,8 @@ def person_answer(world: World, q: str, now_us: int) -> bool | int:
 
 
 class PersonStream:
-    """The person stream while the bridge's game mode is on; off at every new link (Review Focus 3)."""
+    """The person stream while the bridge's game mode is on; off at every new link (Review Focus 3). It
+    waits for game on, a new picture (`poke`) or the next 0.1 s - no polling (review 2026-12-14 E-E9)."""
 
     def __init__(
         self,
@@ -105,26 +106,51 @@ class PersonStream:
         bridge_now_s: Callable[[], float | None],
     ) -> None:
         self.world, self.send, self.bridge_now_s = world, send, bridge_now_s
-        self.on = False
+        self._on = False
+        self._wake = asyncio.Event()
+
+    @property
+    def on(self) -> bool:
+        return self._on
+
+    @on.setter
+    def on(self, on: bool) -> None:
+        self._on = on
+        self._wake.set()
+
+    def poke(self) -> None:
+        """A picture went into the World (its person estimate may be new): sent at once (§237)."""
+        self._wake.set()
+
+    async def _wait(self, timeout_s: float) -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._wake.wait(), max(0.0, timeout_s))
 
     async def run(self) -> None:
         last_us: int | None = None  # the newest picture the last message was made from
         last_s = -math.inf
         while True:
-            await asyncio.sleep(PERSON_POLL_S)
+            self._wake.clear()  # before looking: a poke from now on wakes the wait below
+            if not self._on:
+                await self._wake.wait()
+                continue
             now = self.bridge_now_s()
-            if not self.on or now is None:
+            if now is None:  # no bridge clock yet (before the first pong): looked at again soon
+                await self._wait(PERSON_POLL_S)
                 continue
             fresh = self.world.person.last_us != last_us
-            if not fresh and time.monotonic() - last_s < PERSON_EVERY_S - 1e-3:
-                continue
-            last_us, last_s = self.world.person.last_us, time.monotonic()
-            note = close_note(self.world.person.latest(round(now * 1e6))) if fresh else None
-            if note is not None:
-                print(note)
-            try:
-                msg = person_message(self.world.person, round(now * 1e6), self.world.pose_at())
-            except Exception as e:  # said, and the stream goes on; the bridge's deadman holds meanwhile (M3)
-                print(f"the person stream failed: {type(e).__name__}: {e}")
-                continue
-            await self.send(msg)
+            if fresh or time.monotonic() - last_s >= PERSON_EVERY_S - 1e-3:
+                last_us, last_s = self.world.person.last_us, time.monotonic()
+                await self._send_now(now, fresh)
+            await self._wait(PERSON_EVERY_S - (time.monotonic() - last_s))
+
+    async def _send_now(self, now: float, fresh: bool) -> None:
+        note = close_note(self.world.person.latest(round(now * 1e6))) if fresh else None
+        if note is not None:
+            print(note)
+        try:
+            msg = person_message(self.world.person, round(now * 1e6), self.world.pose_at())
+        except Exception as e:  # said, and the stream goes on; the bridge's deadman holds meanwhile (M3)
+            print(f"the person stream failed: {type(e).__name__}: {e}")
+            return
+        await self.send(msg)

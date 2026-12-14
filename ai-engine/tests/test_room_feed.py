@@ -227,3 +227,25 @@ def test_ago_in_the_words_steps() -> None:
 def test_unname_without_a_place_is_said_plainly() -> None:
     f, _ = feed()
     assert f.on_name({"t": "unname", "id": 3, "place": "x"})["msg"] == "I can't find that name."
+
+
+def test_the_room_world_is_read_only_when_something_may_go() -> None:
+    """Review 2026-12-14 E-E9: ticks come at 10 Hz, the room goes at most twice a second and the map once:
+    the snapshot is taken only then (it was taken every tick)."""
+    room = Room()
+    reads: list[float] = []
+
+    def world() -> RoomWorld:
+        reads.append(0.0)
+        return room()
+
+    srv = FakeRooms()
+    f = RoomFeed(srv, world, Places(), "room2", wall=lambda: 1000.0)
+    srv.on = {1}
+    for k in range(20):  # 2 s at 10 Hz
+        f.tick(k * 0.1, POSE, None, {})
+    assert len(reads) <= 5 and len(srv.maps) == 1 and srv.rooms_sent()
+    room.snap = a_snap(block=False)  # the map changed: out within the next look, after its 1 s
+    for k in range(20, 30):
+        f.tick(k * 0.1, POSE, None, {})
+    assert len(srv.maps) == 2

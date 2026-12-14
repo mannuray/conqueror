@@ -12,7 +12,6 @@ from collections.abc import Callable, Sequence
 import numpy as np
 from numpy.typing import NDArray
 
-from conqueror_ai.app.objects import DepthFn, depth_due, see
 from conqueror_ai.app.run_book import Area, RunBook
 from conqueror_ai.domain.camera import Calibration, CameraModel, FloatArray, from_servo
 from conqueror_ai.domain.depth import MapConfig, Seeing, Seen
@@ -24,9 +23,10 @@ from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.objects import Glimpse, Located, ObjectPipeline
 from conqueror_ai.domain.person import PersonWatch
 from conqueror_ai.domain.room_map import MapSnapshot, RoomMap
+from conqueror_ai.domain.see import DepthFn, depth_due, see
 from conqueror_ai.domain.sonar_model import SonarModel
 from conqueror_ai.domain.telemetry import parse_td
-from conqueror_ai.domain.types import Detection, Frame, TelemSample
+from conqueror_ai.domain.types import Detection, Frame, ObjectEstimate, Pose, TelemSample
 
 SIGHTINGS_KEEP_US = 500_000  # SEE? / HOWFAR count a single sighting this long (AI engine LLD §25.9)
 
@@ -175,6 +175,7 @@ class World:
         # a word's skill writes the book from its own (logged) inputs - one writer, so a replay sees it all;
         # between words the World writes it (LLD §29.6)
         self.word_running = False
+        self._looking: tuple[bool, str | None] = (False, None)  # start_word's LOOKFOR change, for end_word
         self._goal = None if kind is None else Goal(kind)  # cq-drive's thing, before any LOOKFOR
         self._goal_word: str | None = None  # the look_for the goal was made for
         self.cfg, self.lim, self.sizes = cfg, lim, sizes
@@ -193,10 +194,41 @@ class World:
         self._sightings: deque[tuple[int, list[Located]]] = deque()
         self._costs: CostMaps | None = None  # the last input's cost maps: kept while the map is the same
 
-    def start_word(self) -> None:
-        """A word's skill starts: it writes the run's memory now (one writer), from no glimpses (review)."""
+    def start_word(self, thing: str | None = None) -> None:
+        """A word's skill starts: it writes the run's memory now (one writer), from no glimpses (review).
+        thing: the word's own thing - LOOKFOR for its run, put back by end_word (LLD §29.3)."""
+        self._looking = (thing is not None, self.book.look_for)
+        if thing is not None:
+            self.book.look_for = thing
         self.word_running = True
         self._glimpses = []
+
+    def end_word(self) -> None:
+        """The word ended: the World writes the run's memory again, the run's LOOKFOR is back."""
+        self.word_running = False
+        changed, before = self._looking
+        if changed:
+            self.book.look_for = before
+        self._looking = (False, None)
+
+    def load_home(self, room: RoomMap | None, memory: ThingMemory | None) -> None:
+        """A home's starting map and memory (LLD §20.2); None keeps what is there."""
+        if room is not None:
+            self.map_run.room = room
+        if memory is not None:
+            self.memory = memory
+
+    def pose(self) -> Pose | None:
+        """The pose filter's pose now (None before the first)."""
+        return self.map_run.p.pose()
+
+    def objects(self) -> list[ObjectEstimate]:
+        """The tracker's things now."""
+        return self.map_run.p.objects()
+
+    def maybes(self) -> list[Located]:
+        """The newest picture's sightings, sure or not."""
+        return self.map_run.p.maybes()
 
     @property
     def goal(self) -> Goal | None:

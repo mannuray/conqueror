@@ -122,13 +122,15 @@ class SearchBook:
 
     def to_json(self, remembered: list[Remembered]) -> dict[str, Any]:
         """For a word's decisions log (its first line): a replay starts from the same memory. A candidate
-        from the memory of things names it by its index in `remembered` (the log's own list)."""
+        from the memory of things names it by its index in `remembered` (the log's own list); one the memory
+        no longer holds (pruned after a home save, review E-E9) is a plain spot - marking it gone changed
+        nothing the memory still has."""
 
         def cand(c: Candidate) -> dict[str, Any]:
             r = (
                 None
                 if c.remembered is None
-                else next(i for i, x in enumerate(remembered) if x is c.remembered)
+                else next((i for i, x in enumerate(remembered) if x is c.remembered), None)
             )
             return {"x": c.x_m, "y": c.y_m, "state": c.state, "tries": c.tries, "reopens": c.reopens, "r": r}
 

@@ -67,20 +67,19 @@ class WorldSnapshot:
 
 def snapshot_of(world: World, now_s: float | None, skill_now_s: float) -> WorldSnapshot:
     """The World now, for a question. now_s: the bridge clock (None: nothing counts as seen now)."""
-    p = world.map_run.p
-    pose = p.pose()
+    pose = world.pose()
     snap = world.map_run.snapshot(0 if pose is None else pose.t_us, False)
     seen: list[tuple[str, XY]] = []
     if now_s is not None:
         seen += [
             (o.cls, (o.x_m, o.y_m))
-            for o in p.objects()
+            for o in world.objects()
             if o.state == "seen" and now_s - o.last_seen_us / 1e6 <= SEEN_S
         ]
         seen += [(s.cls, (s.x, s.y)) for s in world.recent_sightings(round(now_s * 1e6))]
     remembered = [replace(r) for r in world.memory.things() if not r.gone]
     return WorldSnapshot(
-        pose, snap, world.cfg.cost, world.lim, seen, list(p.maybes()), remembered, skill_now_s
+        pose, snap, world.cfg.cost, world.lim, seen, list(world.maybes()), remembered, skill_now_s
     )
 
 

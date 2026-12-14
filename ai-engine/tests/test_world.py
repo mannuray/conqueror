@@ -235,3 +235,58 @@ def test_glimpses_gathered_between_words(monkeypatch: pytest.MonkeyPatch) -> Non
     assert w.book.glimpses_of("toy").glimpses == [shown[0]]
     assert [c.spot for c in w.book.maybes_of("toy").pending()] == [(1.0, 0.5)]
     assert "chair" not in w.book.glimpses and "chair" not in w.book.maybes
+
+
+def test_the_world_and_the_skill_server_import_no_tool() -> None:
+    """Review 2026-12-14 S-E5: the pure World does not pull in the cq-objects tool or any adapter, and
+    cq-drive serve does not import cq-drive (the hidden drive <-> serve cycle)."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; import conqueror_ai.app.world; "
+        "bad = [m for m in sys.modules if m == 'conqueror_ai.app.objects' or '.adapters.' in m]; "
+        "import conqueror_ai.app.serve; "
+        "bad += ['conqueror_ai.app.drive'] if 'conqueror_ai.app.drive' in sys.modules else []; print(bad)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
+def test_a_word_sets_its_thing_and_end_word_puts_the_runs_lookfor_back() -> None:
+    """Review 2026-12-14 S-E7: the World starts and ends a word (was done from the serve)."""
+    from conqueror_ai.domain.memory import ThingMemory
+    from conqueror_ai.domain.room_map import RoomMap
+
+    w = world()
+    w.book.look_for = "ball"
+    w.start_word("toy")
+    assert w.word_running and w.book.look_for == "toy"
+    w.end_word()
+    assert not w.word_running and w.book.look_for == "ball"
+    w.start_word(None)  # a word with no thing of its own keeps the run's
+    assert w.book.look_for == "ball"
+    w.book.look_for = "cup"  # LOOKFOR changed during it: kept
+    w.end_word()
+    assert w.book.look_for == "cup"
+    room, mem = RoomMap(), ThingMemory()
+    w.load_home(room, mem)
+    assert w.map_run.room is room and w.memory is mem
+    w.load_home(None, None)
+    assert w.map_run.room is room and w.memory is mem
+
+
+def test_the_skill_link_does_not_import_the_feed_server_and_seen_s_is_one() -> None:
+    """Review 2026-12-14 S-E9: the page protocol is its own constant; SEE?'s window is one number."""
+    import subprocess
+    import sys
+
+    from conqueror_ai.app import game_serve, questions
+
+    assert game_serve.SEEN_S is questions.SEEN_S
+    code = (
+        "import sys; import conqueror_ai.adapters.skill_link; "
+        "print('conqueror_ai.adapters.feed_server' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"

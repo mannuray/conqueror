@@ -258,8 +258,13 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     if (drafts.unsaved(cur.name || NEW) !== was) showProgs();
   }
   window.addEventListener("pagehide", flushDraft);
-  var pending = false;  // one colouring per screen frame, however fast the keys come (an 8 KB text ≈ 11 ms)
-  function soon() { if (!pending) { pending = true; requestAnimationFrame(function () { pending = false; render(); }); } }
+  // One colouring per screen frame, however fast the keys come (an 8 KB text ≈ 11 ms); soon(1): the path the same way
+  // (review E-B4: logo_pose comes at 10 Hz, a draw only once per frame).
+  var pending = false, due = 0;
+  function soon(path) {
+    due |= path ? 2 : 1;
+    if (!pending) { pending = true; requestAnimationFrame(function () { var d = due; pending = false; due = 0; if (d & 1) render(); if (d & 2) draw(); }); }
+  }
   src.addEventListener("input", edited);
   src.addEventListener("scroll", scrollSync);
   src.addEventListener("keydown", function (e) {
@@ -398,7 +403,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
         break;
       case "logo_pose":
         onBar({ e: "pose" });
-        if (mine) { pose = { x: m.x_cm, y: m.y_cm, h: m.heading }; driven.push({ x: m.x_cm, y: m.y_cm }); $("sHead").textContent = m.heading + "°"; draw(); }
+        if (mine) { pose = { x: m.x_cm, y: m.y_cm, h: m.heading }; drove(m.x_cm, m.y_cm); $("sHead").textContent = m.heading + "°"; soon(1); }
         break;
       case "logo_say": if (mine) log("SAY " + m.text, "say"); break;
       case "logo_note": if (mine) log("line " + m.line + ": " + m.msg, ""); break;
@@ -412,9 +417,23 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   }
 
   // ---------- path (§21.7) ----------
+  // Review E-B4: a point only when the tank moved 1 cm, every other one dropped past 3000 (a long run stays cheap).
+  function drove(x, y) {
+    var d = driven[driven.length - 1];
+    if (!d || Math.abs(d.x - x) + Math.abs(d.y - y) >= 1) driven.push({ x: x, y: y });
+    if (driven.length > 3000) driven = driven.filter(function (p, i, a) { return i % 2 === 0 || i === a.length - 1; });
+  }
+  // The colours read from the CSS once per look (bridge LLD R28), not on every draw.
+  var col = null;
+  function cols() {
+    var c = cqTheme.colour;
+    return col || (col = { ui: c("--ui-rgb"), wr: c("--warn-rgb"), w: c("--warn"), u: c("--ui"), d: c("--dim") });
+  }
+  // The canvas reallocated only when its size changed.
   function canvasFit(c) {
     var r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1;
-    c.width = Math.max(1, Math.round(r.width * k)); c.height = Math.max(1, Math.round(r.height * k));
+    var w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     var g = c.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0);
     return { g: g, w: r.width, h: r.height };
   }
@@ -424,7 +443,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     planned.forEach(function (run) { all = all.concat(run.pts); });
     areas.forEach(function (a) { all = all.concat(L.areaExtent(a)); });
     var v = L.fitView(all.concat(driven), f.w, f.h, small ? 6 : 24);
-    var ui = cqTheme.colour("--ui-rgb"), warnRgb = cqTheme.colour("--warn-rgb");  // colours from the CSS (bridge LLD R28)
+    var C = cols(), ui = C.ui, warnRgb = C.wr;
     g.clearRect(0, 0, f.w, f.h);
     if (!small) {
       g.strokeStyle = "rgba(" + ui + ",.10)"; g.lineWidth = 1; g.beginPath();
@@ -441,14 +460,14 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     g.strokeStyle = "rgba(" + warnRgb + ",.45)"; g.setLineDash([2, 5]);  // AREA: a dotted circle round the place it was set
     areas.forEach(function (a) { var o = L.toScreen(v, a.x, a.y); g.beginPath(); g.arc(o.x, o.y, a.r * v.scale, 0, 7); g.stroke(); });
     g.setLineDash([]);
-    if (driven.length > 1) { g.strokeStyle = cqTheme.colour("--warn"); g.lineWidth = small ? 2 : 3; line(g, v, driven); }
+    if (driven.length > 1) { g.strokeStyle = C.w; g.lineWidth = small ? 2 : 3; line(g, v, driven); }
     var s = L.toScreen(v, 0, 0);
-    g.strokeStyle = cqTheme.colour("--ui"); g.lineWidth = 1.5; g.beginPath(); g.arc(s.x, s.y, small ? 3 : 6, 0, 7); g.stroke();
+    g.strokeStyle = C.u; g.lineWidth = 1.5; g.beginPath(); g.arc(s.x, s.y, small ? 3 : 6, 0, 7); g.stroke();
     var at = pose || lastPlanned();
     if (at) arrow(g, v, at, small ? 5 : 10);
     if (!small) {
       var cm = [100, 50, 25, 10, 5].filter(function (c) { return c * v.scale <= f.w / 4; })[0] || 5, len = cm * v.scale;
-      g.fillStyle = cqTheme.colour("--dim"); g.fillRect(f.w - 14 - len, f.h - 14, len, 2);  // bottom right: a scale of about 1/4 width
+      g.fillStyle = C.d; g.fillRect(f.w - 14 - len, f.h - 14, len, 2);  // bottom right: a scale of about 1/4 width
       g.font = "11px monospace"; g.fillText(cm + " cm", f.w - 14 - len, f.h - 20);
       g.fillText("(0,0) START", s.x + 9, s.y + 16);
     }
@@ -465,7 +484,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   }
   function arrow(g, v, p, size) {
     var s = L.toScreen(v, p.x, p.y), a = (p.h || 0) * Math.PI / 180, dx = Math.sin(a), dy = -Math.cos(a);
-    g.fillStyle = cqTheme.colour("--warn"); g.beginPath();
+    g.fillStyle = cols().w; g.beginPath();
     g.moveTo(s.x + dx * size * 1.4, s.y + dy * size * 1.4);
     g.lineTo(s.x - dy * size * .8 - dx * size, s.y + dx * size * .8 - dy * size);
     g.lineTo(s.x + dy * size * .8 - dx * size, s.y - dx * size * .8 - dy * size);
@@ -476,7 +495,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     $("pnote").textContent = cutShort ? "path cut short (a limit was reached)" : "";
   }
   window.addEventListener("resize", draw);
-  window.addEventListener("cqtheme", draw);  // the look flipped: the path takes the new colours (bridge LLD R28)
+  window.addEventListener("cqtheme", function () { col = null; draw(); });  // the look flipped: the new colours (R28)
   if (window.ResizeObserver) new ResizeObserver(function () { draw(); }).observe($("path").parentNode);  // HIDE / SHOW camera
   $("mini").addEventListener("click", function () { tab("path"); });
   function tab(t) {

@@ -152,7 +152,8 @@ class EnterKey:
         return True
 
 
-def _check(host: str, text: str, name: str = "") -> Message:
+def check(host: str, text: str, name: str = "") -> Message:
+    """POST the program to the tank's /logo/check; the reply (ok, diags, words, path)."""
     query = f"?name={urllib.parse.quote(name)}" if name else ""
     status, body = http_call(host, "POST", f"/logo/check{query}", text)
     if status != 200:
@@ -175,7 +176,7 @@ def _source(args: argparse.Namespace) -> tuple[str, str]:
 
 def _run(args: argparse.Namespace) -> int:
     text, name = _source(args)
-    reply = _check(args.host, text, name)
+    reply = check(args.host, text, name)
     for line in check_lines(reply):
         print(line)
     if args.cmd == "check" or not reply.get("ok"):

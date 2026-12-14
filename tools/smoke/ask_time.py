@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge_echo import WsClient
-from logo import _check, run_program  # pyright: ignore[reportPrivateUsage]
+from logo import check, run_program
 
 QUESTIONS = (
     "POS",
@@ -65,7 +65,7 @@ def drive_gaps(log: Path) -> list[float]:
 
 def _run(host: str, text: str) -> tuple[list[float], str]:
     """Runs a program; the laptop's times of its SAYs and how it ended."""
-    reply = _check(host, text)
+    reply = check(host, text)
     if not reply.get("ok"):
         raise SystemExit(f"check failed: {reply.get('diags')}")
     says: list[float] = []

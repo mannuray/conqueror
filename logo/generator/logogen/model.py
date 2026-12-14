@@ -213,7 +213,7 @@ def _load_cases(path: Path) -> list[Case]:
     from logogen.emit import normalize_reads  # local import: emit imports model
 
     out: list[Case] = []
-    for c in yaml.safe_load(path.read_text()):
+    for c in yaml.safe_load(path.read_text(encoding="utf-8")):
         if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
             continue
         exp = c["expect"]
@@ -322,7 +322,7 @@ def _skill_ends(raw: list[Any], end_words: list[str]) -> str:
 
 def _load_run_cases(path: Path, end_words: list[str]) -> list[RunCase]:
     out: list[RunCase] = []
-    for c in yaml.safe_load(path.read_text()):
+    for c in yaml.safe_load(path.read_text(encoding="utf-8")):
         if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
             continue
         world: dict[str, Any] = c.get("world", {})
@@ -358,7 +358,7 @@ def _check_preset_data(spec: Spec) -> None:
 
 def load(root: Path) -> Spec:
     spec_dir = root / "logo" / "spec"
-    raw = yaml.safe_load((spec_dir / "words.yaml").read_text())
+    raw = yaml.safe_load((spec_dir / "words.yaml").read_text(encoding="utf-8"))
     raw_presets: dict[str, Any] = raw["presets"]
     presets = {
         k: [str(x) for x in cast(list[Any], v)]

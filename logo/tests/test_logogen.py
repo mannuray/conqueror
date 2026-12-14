@@ -348,3 +348,18 @@ def test_setxy_to_takes_two_numbers() -> None:
     nums = [model.Input(name="x", type="number"), model.Input(name="y", type="number")]
     w = model._load_wire("SETXY", {"skill": "setxy", "send": ["to"]}, nums)  # pyright: ignore[reportPrivateUsage]
     assert w is not None and w.send == ["to"]
+
+
+# Review U10: one write / check loop for logogen and protogen (tools/gencheck)
+def test_write_then_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from gencheck import write_or_check
+
+    out = {"a/b.h": "x — y\n"}
+    assert write_or_check(tmp_path, out, write=True, wrote="w {n}", stale="s {path}") == 0
+    assert (tmp_path / "a" / "b.h").read_bytes() == "x — y\n".encode()
+    assert write_or_check(tmp_path, out, write=False, wrote="w {n}", stale="s {path}") == 0
+    (tmp_path / "a" / "b.h").write_text("old", encoding="utf-8")
+    assert (
+        write_or_check(tmp_path, {**out, "c.h": ""}, write=False, wrote="", stale="s {path}") == 1
+    )
+    assert capsys.readouterr().out == "w 1\ns a/b.h\ns c.h\n"

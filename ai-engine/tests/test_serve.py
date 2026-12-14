@@ -8,6 +8,7 @@ import contextlib
 import itertools
 import json
 import math
+import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
@@ -63,7 +64,7 @@ class FakePerception:
         self.t0 = 0.0
         self.bridge_now: float | None = BRIDGE_NOW_S
         self.pulls = 0
-        self.overlaps = 0  # two pullers of next_picture at once (there must be one)
+        self.overlaps = 0  # two readers of next_picture at once (there must be one)
         self.started = self.closed = False
         self._pulling = False
         self.listeners: list[Callable[[], None]] = []
@@ -99,6 +100,9 @@ class FakePerception:
 
     def listen(self, fn: Callable[[], None]) -> None:
         self.listeners.append(fn)
+
+    def guard(self, lock: threading.Lock) -> None:
+        self.guarded = lock
 
 
 class Scripted:
@@ -311,7 +315,8 @@ async def test_find_drives_then_done(bridge: FakeBridge, monkeypatch: pytest.Mon
         await asyncio.sleep(0.35)
         assert len(msgs(bridge, "skill_drive")) == n  # nothing after the word
         assert s.app.state == "idle" and w.goal is None
-        assert s.p.overlaps == 0 and s.p.pulls > 0  # one puller of pictures, between words too
+        assert s.p.overlaps == 0 and s.p.pulls > 0  # one reader of pictures: the word's runner
+        assert s.p.guarded is s.app.words.tick_lock  # pictures go into the World between ticks (S-E6)
     finally:
         await s.close()
 
@@ -1468,3 +1473,66 @@ def test_the_words_table_has_every_word_and_a_call_round_trips_by_keyword(tmp_pa
     }  # fmt: skip
     assert words.call_of(old) == SkillCall("setxy", None, None, (1.0, 2.0), 1.0, (0.0, 0.0))
     assert words.call_of({"mission": {"action": "wander"}}) is None  # an older cq-drive log
+
+
+async def test_drive_frames_keep_coming_with_real_pictures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review S-E6: Perception's own picture loop (models 45 ms a picture, 12 pictures/s), a skill whose tick
+    costs 15 ms and a slow question every 0.3 s: the drive frames keep the bridge's 300 ms deadman with room
+    to spare (the floor, N11: median 88 ms, longest 174 ms)."""
+    from conqueror_ai.adapters.bridge_ws import BridgeLink
+    from conqueror_ai.adapters.mjpeg_source import MjpegSource
+    from conqueror_ai.app import word_questions as wq
+    from conqueror_ai.app.perception import Perception
+    from tests.test_objects_app import GREY_JPEG
+    from tests.test_perception import world as cal_world
+
+    class Models:
+        def detect(self, rgb: object, cam: object) -> list[object]:
+            time.sleep(0.045)
+            return []
+
+    class Planning(Scripted):
+        def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+            time.sleep(0.015)
+            return SkillOut(Command(20.0, 0.0))
+
+    def slow(*_: Any) -> list[object]:
+        time.sleep(0.25)
+        return []
+
+    monkeypatch.setattr(wq, "answer", slow)
+    b = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0), fps=12.0)
+    await b.start()
+    w = cal_world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    p = Perception(
+        BridgeLink("127.0.0.1", b.ws_port),
+        MjpegSource("127.0.0.1", b.stream_port),
+        w,
+        Models(),  # type: ignore[arg-type]
+        None,
+        None,
+    )
+    link = SkillLink(f"ws://127.0.0.1:{b.ws_port}/ws", NAMES.wire())
+    app = ServeApp(link, p, w, NAMES, None, None, skills=Maker(lambda: Planning(None)))
+    stop = asyncio.Event()
+    task = asyncio.create_task(app.run(stop))
+    try:
+        await until(lambda: app.state == "idle")
+        await b.to_skill_server({"t": "skill_run", "run": 1})
+        await until(lambda: app.book.ready(1))
+        await b.to_skill_server({"t": "skill_start", "id": 8, "skill": "goto", "to": [0, 100], "run": 1})
+        await until(lambda: len(msgs(b, "skill_drive")) >= 3)
+        t0 = time.monotonic()
+        for i in range(10):
+            await b.to_skill_server({"t": "skill_ask", "id": 20 + i, "run": 1, "q": "edges"})
+            await asyncio.sleep(0.3)
+        at = [t for m, t in zip(b.received, b.received_at, strict=True) if m.get("t") == "skill_drive"]
+        gaps = sorted(y - x for x, y in itertools.pairwise(t for t in at if t >= t0))
+        assert len(gaps) > 20
+        assert gaps[len(gaps) // 2] < 0.15 and gaps[-1] < 0.3
+    finally:
+        stop.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait_for(task, 5)
+        await b.stop()

@@ -1,12 +1,16 @@
-"""One camera and telemetry loop for every tool (AI engine LLD §19.5, review F2): the bridge link, the camera
-stream, telemetry into the World, each picture decoded, detected and depth-run in worker threads (the newest
-picture wins), the gate and the map on the event loop, seeing off it. cq-map, cq-objects and cq-drive use it;
-the staleness rule (spec 7 §4) lives here."""
+"""One camera and telemetry loop for every tool (AI engine LLD §19.5, §30; reviews F2, S-E6): the bridge link,
+the camera stream, telemetry into the World, and its own picture loop - each picture decoded, detected and
+depth-run in worker threads (the newest picture wins), the gate and the map on the event loop under the
+World's lock (`guard`: the skill's tick lock in cq-drive serve), seeing off it. A reader (a word's runner,
+cq-map, cq-objects) waits for the loop's next picture with `next_picture`; nobody reading, the pictures still
+go into the World (serve between words). cq-map, cq-objects, cq-drive and cq-drive serve use it; the staleness
+rule (spec 7 §4) lives here."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import threading
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -24,7 +28,7 @@ from conqueror_ai.domain.see import DepthFn, camera_of
 from conqueror_ai.domain.types import Detection, TelemSample
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine
+    from collections.abc import AsyncGenerator, Coroutine
     from typing import Any
 
     from conqueror_ai.adapters.bridge_ws import BridgeLink
@@ -58,6 +62,8 @@ def task_failure(tasks: list[asyncio.Task[None]]) -> str | None:
 STALE_PICTURE_S = 0.5  # spec 7 §4: no driving on a stale map
 STALE_TELEM_S = 0.2
 FIRST_PICTURE_S = 5.0  # the camera stream may take this long to start
+PICTURE_WAIT_S = 0.2  # the picture loop waits this long for a picture before it looks at `stop` again
+GUARD_POLL_S = 0.002  # a picture waiting for a ticking skill looks again this often
 
 
 def map_state(now: float, t0: float, last_picture: float, last_telem: float) -> str | None:
@@ -97,6 +103,38 @@ class Perception:
         self.last_dets: list[Detection] = []
         self.last_seen: Seen | None = None
         self._listeners: list[Callable[[], None]] = []
+        self.picture_errors = 0  # pictures that failed in the loop
+        self._lock: threading.Lock | None = None
+        self._done = 0  # pictures the loop finished (decoded: used or skipped) ...
+        self._read = 0  # ... of them the reader has had
+        self._newest: CameraModel | str | Exception | None = None  # the newest one's camera, why it was
+        # skipped, or why it failed
+        self._new = asyncio.Event()  # a picture finished
+
+    def guard(self, lock: threading.Lock) -> None:
+        """Each picture goes into the World (the gate, the map, the run's memory) under `lock` - the skill's
+        tick lock in cq-drive serve, so the World never changes while a skill ticks in its thread (review
+        S-E6). Held on the event loop for the few ms of the World's own work, never while detecting or
+        seeing; while a tick holds it the picture waits without blocking the event loop (the drive frames,
+        telemetry)."""
+        self._lock = lock
+
+    @contextlib.asynccontextmanager
+    async def _guarded(self) -> AsyncGenerator[None]:
+        """The guard for a piece of code that does not await. While a skill ticks, the loop waits by polling
+        on the event loop - never in a thread: a thread holding it until the loop resumes would hang the
+        loop the moment a question takes it there (`with tick_lock`). The lock is only ever held by a thread
+        that lets go by itself, or by code on the event loop that does not await."""
+        lock = self._lock
+        if lock is None:
+            yield
+            return
+        while not lock.acquire(blocking=False):
+            await asyncio.sleep(GUARD_POLL_S)
+        try:
+            yield
+        finally:
+            lock.release()
 
     def listen(self, fn: Callable[[], None]) -> None:
         """fn() right after each picture went into the World, before seeing (the game's person stream sends a
@@ -108,7 +146,7 @@ class Perception:
         if self.rec is not None:
             self.link.tap = self.rec.telemetry
         self.t0 = time.monotonic()
-        jobs = (self.link.run(stop), self.cam.run(stop), self._telemetry(stop), *more)
+        jobs = (self.link.run(stop), self.cam.run(stop), self._telemetry(stop), self._pictures(stop), *more)
         self.tasks = [asyncio.create_task(j) for j in jobs]
 
     async def _telemetry(self, stop: asyncio.Event) -> None:
@@ -121,10 +159,43 @@ class Perception:
             self.world.on_telem(s)  # the pose, and the sensor onto the map
             self.last_telem_s = time.monotonic()
 
+    async def _pictures(self, stop: asyncio.Event) -> None:
+        """The picture loop: one picture after another into the World until `stop`. A picture that fails is
+        said, and the reader gets its error (as when it pulled the picture itself); the loop goes on."""
+        while not stop.is_set():
+            try:
+                used: CameraModel | str | Exception | None = await self._picture(PICTURE_WAIT_S)
+            except Exception as e:
+                self.picture_errors += 1
+                print(f"picture failed: {type(e).__name__}: {e}")
+                used = e
+            if used is not None:
+                self._done, self._newest = self._done + 1, used
+                self._new.set()
+            if isinstance(used, Exception):
+                await asyncio.sleep(PICTURE_WAIT_S)  # the next one may not fail
+
     async def next_picture(self, timeout_s: float) -> CameraModel | str | None:
+        """The loop's next picture, in the World already (one reader: a picture finished since its last call
+        counts): its camera when the map used it, the reason when skipped, None when none came within
+        `timeout_s` (a picture that didn't decode is none - not the last one again: Z7 final review minor
+        4); a picture that failed raises its error. The detections and seeing of it are `last_dets` /
+        `last_seen` until the loop's next picture."""
+        if self._done == self._read:
+            self._new.clear()
+            try:
+                await asyncio.wait_for(self._new.wait(), timeout_s)
+            except TimeoutError:
+                return None
+        self._read, newest = self._done, self._newest
+        if isinstance(newest, Exception):
+            raise newest
+        return newest
+
+    async def _picture(self, timeout_s: float) -> CameraModel | str | None:
         """One new picture through the detector, the depth model (when due), the gate and seeing: its camera
-        when the map used it, the reason when skipped, None when no picture came within `timeout_s` (or it
-        didn't decode - no picture, not the last one again: Z7 final review minor 4)."""
+        when the map used it, the reason when skipped, None when no picture came within `timeout_s` or it
+        didn't decode."""
         try:
             f = await asyncio.wait_for(self.cam.next_frame(), timeout_s)
         except TimeoutError:
@@ -149,7 +220,8 @@ class Perception:
             dets = [] if detect is None else await asyncio.to_thread(detect, rgb, camera_of(cam_f))
             inv = None
         dets = clear(dets)  # never a box over a person, before the tracker (LLD §21.4)
-        used = self.world.on_picture(f, rgb, dets, cam_f)  # the map and the pose stay on the event loop
+        async with self._guarded():  # the map and the pose stay on the event loop; never while a skill ticks
+            used = self.world.on_picture(f, rgb, dets, cam_f)
         for fn in self._listeners:
             fn()
         self.last_dets, self.last_seen = dets, None
@@ -159,7 +231,8 @@ class Perception:
         try:
             if not isinstance(used, str) and inv is not None:  # seeing off the loop, the map on it
                 seen = await asyncio.to_thread(self.world.see, used, inv, f.cap_us)
-                self.world.apply(seen, f.cap_us)
+                async with self._guarded():
+                    self.world.apply(seen, f.cap_us)
                 self.last_seen = seen
                 classes = None if seen.marks is None else seen.marks.classes
         finally:  # after seeing: the page gets what the map made of it (LLD §26.2), even when seeing failed

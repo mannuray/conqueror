@@ -650,3 +650,51 @@ built straight into the TX buffer, room checked before a sequence number is spen
 (-60 B RAM); the Override / bump / parking / calibrating annunciator branches left out of the Lite, whose inputs are
 always 0 there (-240 B); Timer0's compare registers written directly for D5 / D6 on the Uno only (the Mega keeps
 `analogWrite`; -146 B); one `playCatalogue()` helper (-114 B). Result: **30 434 B flash, 1 494 B static RAM**.
+
+## 25. One TX helper, frames as one table, the drive pipeline host-tested (review U6-U9, design-notes §289.4)
+
+- `FrameTx<Link>` (`domain/comms/frame_tx.h`, header-only, no virtual) is the TX side of both Uno firmwares: a message
+  is encoded straight into its buffer; `send()` checks `Link::txFree()` before `FrameWriter::build()` spends a sequence
+  number; a refused frame counts `tx_dropped` and stays queued, retried with the same seq.
+- `cq_protocol.h` carries each frame's `ack:` (`XMsg::kAck`, `frameAcked(type)`); the Lite's frames are one PROGMEM
+  table `{type, family, ack}`; unavailable frames are always acked UNAVAILABLE.
+- `driveStepLite(in, settings, parts)` (`domain/lite/drive_pipeline_lite.h`) is the drive path up to the
+  `SafetySupervisor`, host-tested (`test_lite_drive`). It reads its inputs through accessors (a copied struct cost
+  +350 B). The order is the safety rule: the integral freeze reads the latch before the runaway guard can trip it; the
+  straight check and the ramp reset after - a trip gives 0 the same tick and the ramps restart from standstill.
+- Size after: **30 512 B flash, 1 500 B static RAM** (gate 30 720 / 1 536).
+
+```mermaid
+classDiagram
+  class FrameTx~Link~ { -m_buf; +payload() uint8*; +send(writer, type, n, dropped&) bool; +sendMsg~Msg~() bool }
+  class FrameWriter { +build(type, payload, len, out) uint8 }
+  class DriveOutLite { pm_l, pm_r, pwm_l, pwm_r, capped, soft_stop, heading_fault }
+  class DrivePartsLite { heading&, runaway&, latch&, sync&, ramp_l&, ramp_r& }
+  FrameTx --> FrameWriter : build in place
+  LiteComms --> FrameTx
+  MegaComms --> FrameTx
+  controlTask --> driveStepLite
+  driveStepLite --> DrivePartsLite
+  driveStepLite --> DriveOutLite
+  controlTask --> SafetySupervisor : pwm_l / pwm_r
+```
+
+```mermaid
+sequenceDiagram
+  participant C as controlTask
+  participant D as driveStepLite
+  participant L as MotionLatchLite
+  participant R as RunawayGuardLite
+  participant Q as RampLite x2
+  C->>D: inputs, settings, parts
+  D->>L: latched()? (before the guard)
+  D->>R: step(...); runaway -> latch.trip(heading)
+  D->>D: mix, sync, caps (no gyro 30 % / range fault 50 % / envelope), obstacle slow zone
+  D->>L: latched()? (after)
+  alt latched
+    D->>Q: reset(); targets 0
+  end
+  D->>Q: step(target, accel)
+  D-->>C: DriveOutLite
+  C->>C: SafetySupervisor.apply(pwm_l, pwm_r)
+```

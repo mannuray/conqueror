@@ -4365,3 +4365,53 @@ classDiagram
   with that reason's code (`RunController::onAskFailed`, 7052 for a reason with none); a bad list answer gets
   `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
   checked on the rounded cm.
+
+## R36. Review fixes in the bridge (2026-12-14, design-notes §288-§289)
+
+- **Memory:** the event log, replies, SkillHub and the command router live in PSRAM (`net/psram.h inPsram<T>()`, internal
+  RAM if PSRAM is missing); static internal RAM 122 236 → 78 620 B. A `mem:` status line every 10 s (internal free,
+  largest block, min-ever, PSRAM free, task stack high-water) and `"mem"` in `/info`.
+- **Outgoing messages:** one 24 KB NOSPLIT byte ring in PSRAM, items `[fd][text]`; the link task writes, httpd sends up
+  to 16 items / 8 KB per pass straight from the ring and re-queues itself. One order for all messages; per client as
+  before. The fast STOP path is not in the ring; `wsMaybeStop` reads only the top-level `"t"` (unreadable = maybe).
+- **ETag:** `pack_web.py` gives each asset an ETag (16 hex of its sha1); `serveAsset` answers 304 on `If-None-Match`,
+  keeping `Cache-Control: no-cache`.
+- **Controllers:** `GameController` owns the in-game blocked → done rewrite, stall → caught, caught and ask-back;
+  `ClientLifecycle` the close fan-out (engine, logo, drive, pages); `SkillServerController` hello / things / answers /
+  learning / person / the page announce; SkillHub = `ThingsStore` + `DriveLease` + `AskSlot`; `MotionController` owns
+  its calibration (`setCpm`, `resetCpm`, `resetRoll`, `setGyroScale`, each saving itself). `logo/wire_types.h` (AskQ,
+  SkillKind, SkillEnd, MoveEnd) breaks the core ↔ logo include loop.
+- **Not done:** one generated descriptor per engine word (S-B4); `test_engine_word_golden` pins every word's wire JSON
+  and Logo text for whoever does it (it needs a schema in `words.yaml`).
+
+```mermaid
+classDiagram
+  class GameController { +onStall(now) bool; +filterEnd(PrimitiveEnd); +sendState(fd) }
+  class ClientLifecycle { +onClose(fn); +closed(fd, now) }
+  class SkillServerController { +onHello; +onPageHello; +onThings; +onAnswer; +onLearning; +onPerson; +tick() }
+  class SkillHub
+  class ThingsStore
+  class DriveLease
+  class AskSlot
+  class CommandRouter
+  CommandRouter *-- SkillServerController
+  SkillServerController --> SkillHub
+  SkillHub *-- ThingsStore
+  SkillHub *-- DriveLease
+  SkillHub *-- AskSlot
+```
+
+```mermaid
+sequenceDiagram
+  participant L as link task
+  participant R as ring 24 KB PSRAM
+  participant H as httpd task
+  L->>R: acquire / copy fd + text / complete
+  L->>H: queue sendWork if none pending
+  loop up to 16 items or 8 KB
+    H->>R: receive item
+    H->>H: httpd_ws_send_frame_async(fd, text)
+    H->>R: return item
+  end
+  H->>H: re-queue if items remain
+```

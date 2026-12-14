@@ -4568,3 +4568,129 @@ sequenceDiagram
 
 - `Footprint.world_all(poses)` gives the outline at every pose at once; `highest_cost`, `mean_cost` and the seen-floor
   part of `turn_ok` read the cost map once per move. `CostMap.cells` (was `_cells`) is public for it.
+
+## 30. Review fixes in the engine (2026-12-14, design-notes §288-§289)
+
+### 30.1 RouteFollower (review S-E1)
+The drive to one map point, used by SETXY (`RoamSkill` "point" delegates), GOTO, FOLLOW and ESCAPE's run. Each tick:
+play area, the stale rule (stop at once, give up after 2 s), the finish, patience (no nearer by 0.3 m in 40 s → no_way),
+the sonar, the stand, the planner (slow when the angle is untrusted unless `slow_untrusted` is False; slow over the last
+0.5 m unless `slow_at_point` is False), then recover or drive. The finish: no `coast_m` - the centre within `done_m`
+(SETXY); with `coast_m` (GOTO) - within 0.15 m and the point at most `coast_m` ahead and within `done_m` beside, or
+passed. `retarget(point, cmd)`: route, timers, camera and clock start again; speed, progress watch and recovery carry on
+(FOLLOW's replan). WANDER / EXPLORE / FIND still drive with RoamSkill's own copy (a waypoint mode is the next step).
+
+```mermaid
+classDiagram
+  class RouteFollower {
+    +planner: Planner
+    +slow: Planner
+    +point: XY
+    +phase: Phase
+    +cmd: Command
+    +progress: ProgressWatch
+    +recovery: Recovery
+    +clock: SkillClock
+    +tick(now_s, inp) SkillOut
+    +retarget(point, cmd)
+    +at_point(at) bool
+  }
+  class SkillClock {
+    +dt: float
+    +gap_s: float
+    +tick(now_s) float
+    +seeing(now_s, ok) Seeing
+    +ramp(cmd, want) Command
+  }
+  class Phase { <<StrEnum>> START DRIVE RECOVER DONE FAILED }
+  class CostMaps { +of(prev, snap, settings, area)$ CostMaps }
+  class CostMap { +memo(key, make) }
+  class RoutePlanner { +grid(cost) RouteGrid; +reachable(cost, start) }
+  RouteFollower --> SkillClock
+  RouteFollower --> Phase
+  RouteFollower --> RoutePlanner
+  GotoMove --> RouteFollower
+  FollowSkill --> RouteFollower : retarget()
+  EscapeSkill --> RouteFollower
+  RoamSkill --> RouteFollower : point (SETXY)
+  CostMaps --> CostMap
+  CostMap ..> RouteGrid : memo
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> START
+  START --> DRIVE: stand over
+  DRIVE --> RECOVER: no progress for stuck_s
+  RECOVER --> DRIVE: a way out finished
+  RECOVER --> FAILED: ways out blocked
+  DRIVE --> DONE: at the point
+  DRIVE --> FAILED: no route 5 s / no nearer 40 s / sonar / stale 2 s
+  DRIVE --> START: retarget() (cmd, progress, recovery kept)
+  DONE --> [*]
+  FAILED --> [*]
+```
+
+### 30.2 SkillClock, planners, cost maps per map (S-E2, E-E5, E-E6, E-E8)
+- `SkillClock`: dt clamped at 0.3 s for the ramps, `gap_s` unclamped (the games' unseen time), `seeing()` OK / STOP /
+  GIVE_UP; each skill ends in its own way. `Planner.with_lim()` / `slowed()` copy every setting.
+- `CostMaps.of(prev, snap, …)` keeps the last snapshot's cost maps when blocked, high, seen and driven are equal by
+  content (~0.016 ms) and area / settings match; `CostMap.memo()` keeps the route grid and frontier with their map;
+  `RoutePlanner` holds no state. Wander's reach: the connected part of the open cells. Sonar arcs: one numpy pass.
+- Lens tables per `Calibration` (bounded, locked); `map_view.py` draws the map; `Phase` / `RoamState` enums;
+  `config_types.py` holds the settings types.
+
+### 30.3 The skill server's parts (S-E3, S-E4, S-E5, S-E7)
+`ServeApp` is the connection loop and dispatch; each bridge message goes to one part. The parts share the World, the
+link and one `threading.Lock` held while a skill ticks.
+
+```mermaid
+classDiagram
+  class ServeApp { run(stop); _session(); _events(); _pump() }
+  class WordSession { start(Start); end(End); drop(why); busy }
+  class Asker { on_setting(); on_ask(Ask) }
+  class Notes { note(msg) }
+  class HomeKeeper { load(); after_word(move); save_soon(); finish() }
+  class PageHub { tasks(); on_learning(); apply_words() }
+  class PersonStream { poke(); run() }
+  class FeedPublisher { set_room(); set_area(); set_games(); set_things() }
+  class WordSpec { build; thing; spot; place; run_ready; needs_depth; move; game; cm_to }
+  ServeApp *-- WordSession
+  ServeApp *-- Asker
+  ServeApp *-- HomeKeeper
+  ServeApp *-- PageHub
+  ServeApp *-- PersonStream
+  Asker --> Notes
+  WordSession --> HomeKeeper : after_word
+  WordSession ..> WordSpec : WORDS[skill].build
+  PageHub --> FeedPublisher
+```
+
+```mermaid
+sequenceDiagram
+  participant B as Bridge
+  participant S as ServeApp
+  participant W as WordSession
+  participant R as SkillRunner
+  participant H as HomeKeeper
+  B->>S: skill_start
+  S->>W: start(ev)
+  W->>W: checks (learning, busy, game mode, depth) else skill_failed
+  W->>R: run(WORDS[skill].build(...)) (World.start_word)
+  R-->>W: result, last (ended, value, found)
+  W->>W: remember found; World.end_word
+  W->>B: skill_done / skill_failed
+  W->>H: after_word(move) (writer thread, §29.12)
+```
+
+- Every AI word is one `WordSpec` row in `app/words.py`'s `WORDS`; `SkillCall` goes to the log with `asdict` and back
+  by keyword; cq-drive and serve share one factory and one log head. `domain/see.py`, `adapters/jpeg.py`,
+  `app/paths.py`, `app/home.py`: World imports no CLI, `serve` does not import `drive`.
+- `SkillOut.found` replaces the `isinstance(CheckMove)` case.
+
+### 30.4 The decisions log, the feed, the person stream (E-E4, E-E7, E-E9)
+- Each layer in a line is `{"bits":…}` (the first line and every 100th), `{"same":true}` or `{"flip":[i,…]}`; the
+  reader resolves them; old logs read. ~17.5 → ~1 KB a tick.
+- A picture's JPEG is made by a maker the feed server calls only when a page's slot takes it, once for all pages.
+- The person stream waits on an event (game on, a new picture) with a timeout to `PERSON_EVERY_S`.
+- Not done: Perception owning its loop (S-E6, design-notes §289.2).

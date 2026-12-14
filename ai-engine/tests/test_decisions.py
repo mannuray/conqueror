@@ -305,3 +305,34 @@ def test_a_longer_sim_run_replays_identically_across_keyframes(tmp_path: Path) -
 
     logged_run(tmp_path / "decisions.jsonl", ticks=KEYFRAME_TICKS * 2 + 20)
     assert replay(tmp_path / "decisions.jsonl", make).first_diff is None
+
+
+def test_a_log_from_before_found_replays_a_check_that_found(tmp_path: Path) -> None:
+    """Review S-E7: SkillOut.found is logged now; an older log has none, so a replayed CHECK's found is not
+    counted as a difference."""
+    import json
+
+    from conqueror_ai.domain.drive.skill import Result
+
+    class Finds:
+        state = "check"
+
+        def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+            return SkillOut(Command(0.0, 0.0), None, Result.DONE, "", "done", True, (1.0, 2.0))
+
+        def cancel(self) -> SkillOut:
+            return SkillOut(Command(0.0, 0.0))
+
+        def debug(self) -> dict[str, object]:
+            return {}
+
+    inp = make_input(at=(0.0, 0.0, 0.0), snap=None, map_ok=True)
+    log = DecisionLog(tmp_path / "decisions.jsonl", MISSION, 1)
+    log.tick(0.0, inp, Finds().tick(0.0, inp), "check", {})
+    log.close()
+    assert replay(tmp_path / "decisions.jsonl", lambda h, s: Finds()).first_diff is None
+    lines = (tmp_path / "decisions.jsonl").read_text().splitlines()
+    tick = json.loads(lines[1])
+    del tick["out"]["found"]
+    (tmp_path / "decisions.jsonl").write_text(lines[0] + "\n" + json.dumps(tick) + "\n")
+    assert replay(tmp_path / "decisions.jsonl", lambda h, s: Finds()).first_diff is None

@@ -74,7 +74,6 @@ from conqueror_ai.app.words import (
     word_log,
 )
 from conqueror_ai.app.world import World
-from conqueror_ai.domain.drive.moves import CheckMove
 from conqueror_ai.domain.drive.skill import Result
 from conqueror_ai.domain.home import KEEP_PER_WORD, Home
 from conqueror_ai.domain.names import Names
@@ -402,7 +401,7 @@ class ServeApp:
     def _on_setting(self, ev: Run | Look | Area) -> None:
         """`skill_run` / `skill_look` / `skill_area` (LLD §29.2-§29.3): no answer. A setting of another run
         than the book's is left (an engine that missed the run's start: its frame words end no_frame)."""
-        pose = self.world.map_run.p.pose()
+        pose = self.world.pose()
         if isinstance(ev, Run):
             self._note({"t": "skill_run", "run": ev.run})
         elif isinstance(ev, Look):
@@ -598,12 +597,10 @@ class ServeApp:
         """The word's result, and a move's end word and value (LLD §29.5)."""
         seed = random.randrange(1 << 31)
         log = self._log(w.id, call, seed)
-        looking = self.book.look_for  # an old find seeks its own thing, then the run's again (LLD §29.3)
-        thing = sought(call)
         try:
-            if thing is not None:
-                self.book.look_for = thing
-            self.world.start_word()  # the skill writes the run's memory now (one writer)
+            # the skill writes the run's memory now (one writer); an old find seeks its own thing, then the
+            # run's again (LLD §29.3)
+            self.world.start_word(sought(call))
             skill = self.skills(call, self.world, seed)
             await w.driver.cam(self._first_pan(call), self.world.lim.drive_tilt_deg)
             views = [v for v in (self.view, self.publisher) if v is not None]
@@ -618,14 +615,13 @@ class ServeApp:
             result, detail = await runner.run(skill)
             if detail:
                 print(f"word {w.id} {call.skill}: {result} - {detail}")
+            found = None if runner.last is None else runner.last.found
+            if found is not None and call.word is not None:  # a CHECK's thing: remembered (LLD §29.5)
+                remember_found(self.world.memory, call.word, found, time.time(), self.world.run_id)
             last = runner.last if result == Result.DONE else None
-            if isinstance(skill, CheckMove) and skill.found is not None and call.word is not None:
-                remember_found(self.world.memory, call.word, skill.found, time.time(), self.world.run_id)
             return result, None if last is None else last.ended, None if last is None else last.value
         finally:
-            self.world.word_running = False
-            if thing is not None:
-                self.book.look_for = looking
+            self.world.end_word()
             w.keep.set()
             with contextlib.suppress(asyncio.CancelledError):
                 await w.keep_task
@@ -680,10 +676,7 @@ class ServeApp:
             return
         room, memory, self._earlier, message = start_home(self._home_store(), self.home, self.world.cfg.map)
         print(message)
-        if room is not None:
-            self.world.map_run.room = room
-        if memory is not None:
-            self.world.memory = memory
+        self.world.load_home(room, memory)
         if self._earlier is not None:
             self.places = Places(self._earlier.places)
 

@@ -59,6 +59,9 @@ class SkillOut:
     detail: str = ""  # what failed, for the CLI and (Plan Z2) skill_failed
     ended: str | None = None  # a move's end word (Tank Logo LLD §29.3), with result DONE
     value: bool | None = None  # LOOKSTILL / CHECK's answer
+    found: tuple[float, float] | None = (
+        None  # the word's thing confirmed here: the serve remembers it (CHECK)
+    )
 
 
 @runtime_checkable

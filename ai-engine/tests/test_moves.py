@@ -494,6 +494,7 @@ def test_check_found_on_two_close_pictures_remembered() -> None:
     o = end(outs)
     assert (o.result, o.ended, o.value) == (Result.DONE, "done", True)
     assert m.found == (0.46, 0.1)  # the serve remembers it (remember_found)
+    assert end(outs).found == (0.46, 0.1)  # on its last out: the serve needs no isinstance (review S-E7)
     assert (len(outs) - 1) * TICK <= 2.0 + 1e-6
 
 

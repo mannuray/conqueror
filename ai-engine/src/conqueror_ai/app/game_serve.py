@@ -78,7 +78,7 @@ def close_note(e: PersonEst | None) -> str | None:
 
 def back_ok(world: World, cm: int | None, now_us: int) -> bool:
     """May a game's backward move of `cm` run: every cell behind trusted (LLD §28.4)."""
-    pose = world.map_run.p.pose()
+    pose = world.pose()
     if pose is None or cm is None or cm <= 0:
         return False
     at = (pose.x_m, pose.y_m, pose.th_rad)

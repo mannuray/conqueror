@@ -251,3 +251,26 @@ def test_the_world_and_the_skill_server_import_no_tool() -> None:
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+def test_a_word_sets_its_thing_and_end_word_puts_the_runs_lookfor_back() -> None:
+    """Review 2026-12-14 S-E7: the World starts and ends a word (was done from the serve)."""
+    from conqueror_ai.domain.memory import ThingMemory
+    from conqueror_ai.domain.room_map import RoomMap
+
+    w = world()
+    w.book.look_for = "ball"
+    w.start_word("toy")
+    assert w.word_running and w.book.look_for == "toy"
+    w.end_word()
+    assert not w.word_running and w.book.look_for == "ball"
+    w.start_word(None)  # a word with no thing of its own keeps the run's
+    assert w.book.look_for == "ball"
+    w.book.look_for = "cup"  # LOOKFOR changed during it: kept
+    w.end_word()
+    assert w.book.look_for == "cup"
+    room, mem = RoomMap(), ThingMemory()
+    w.load_home(room, mem)
+    assert w.map_run.room is room and w.memory is mem
+    w.load_home(None, None)
+    assert w.map_run.room is room and w.memory is mem

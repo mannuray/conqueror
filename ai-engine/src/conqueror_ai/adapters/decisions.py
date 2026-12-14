@@ -13,7 +13,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import IO, Any, Protocol, cast
 
@@ -177,6 +177,7 @@ def _out_out(o: SkillOut) -> dict[str, Any]:
         "detail": o.detail,
         "ended": o.ended,
         "value": o.value,
+        "found": None if o.found is None else list(o.found),
     }
 
 
@@ -184,7 +185,8 @@ def _out_in(d: dict[str, Any]) -> SkillOut:
     cam = None if d["cam"] is None else cast("tuple[float, float]", tuple(d["cam"]))
     result = None if d["result"] is None else Result(d["result"])
     cmd = Command(float(d["cmd"][0]), float(d["cmd"][1]))
-    return SkillOut(cmd, cam, result, d["detail"], d.get("ended"), d.get("value"))  # older logs: none
+    found = None if d.get("found") is None else cast("tuple[float, float]", tuple(d["found"]))
+    return SkillOut(cmd, cam, result, d["detail"], d.get("ended"), d.get("value"), found)  # older: none
 
 
 class DecisionLog:
@@ -231,6 +233,7 @@ class LoggedTick:
     inp: SkillInput
     out: SkillOut
     state: str
+    has_found: bool = True  # a log from before SkillOut.found (review S-E7) did not keep it
 
 
 def read_decisions(path: Path) -> tuple[dict[str, Any], list[LoggedTick]]:
@@ -243,9 +246,8 @@ def read_decisions(path: Path) -> tuple[dict[str, Any], list[LoggedTick]]:
                 d = json.loads(raw)
             except json.JSONDecodeError:  # half a line: the run was cut off mid-write (Z7 minor 7)
                 break
-            ticks.append(
-                LoggedTick(float(d["now_s"]), _input_in(d["inp"], layers), _out_in(d["out"]), str(d["state"]))
-            )
+            inp, out = _input_in(d["inp"], layers), _out_in(d["out"])
+            ticks.append(LoggedTick(float(d["now_s"]), inp, out, str(d["state"]), "found" in d["out"]))
     return head, ticks
 
 
@@ -275,6 +277,8 @@ def replay(
         if not states or states[-1][1] != t.state:
             states.append((t.now_s, t.state))
         out = skill.tick(t.now_s, t.inp)
+        if not t.has_found:
+            out = replace(out, found=None)
         if view is not None:  # --replay --view: drawn as it goes
             view.tick(t.now_s, t.inp, out, skill.state, skill.debug())
         if out != t.out:

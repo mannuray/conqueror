@@ -460,7 +460,7 @@ class CheckMove(_Move):
 
     def _found(self, at: XY) -> SkillOut:
         self.found = at
-        return self._end("done", None, True)
+        return replace(self._end("done", None, True), found=at)  # remembered by the serve (review S-E7)
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:

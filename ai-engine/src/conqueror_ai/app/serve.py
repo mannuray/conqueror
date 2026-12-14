@@ -72,7 +72,7 @@ from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.skill import Result, Skill
-from conqueror_ai.domain.home import Home
+from conqueror_ai.domain.home import KEEP_PER_WORD, Home
 from conqueror_ai.domain.memory import ThingMemory
 from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.objects import Detector
@@ -356,6 +356,8 @@ class ServePerception(Protocol):
 
     def reload_detector(self, det: Detector) -> None: ...
 
+    def listen(self, fn: Callable[[], None]) -> None: ...
+
 
 class _OnePuller:
     """The runner's pictures through the session's lock: one puller of next_picture at a time."""
@@ -427,6 +429,7 @@ class ServeApp:
         self.places = Places()  # the names on the map (LLD §23.3); a home's come back in _load_home
         self.seeing = seeing
         self.stream = PersonStream(world, self._send_person, perception.bridge_now_s)
+        perception.listen(self.stream.poke)  # a new picture: a new person estimate goes out at once
         self.last_result: Result | None = None  # the last word's ending (CAUGHT when the bridge caught it)
         self._home_saved_s = -math.inf  # when a move last saved the home (HOME_SAVE_S)
         self._home_next: Home | None = None  # the newest home waiting for the writer (review E-E3)
@@ -938,7 +941,11 @@ class ServeApp:
     def _save_home_soon(self) -> None:
         """Save in a worker thread (review 2026-12-14 E-E3: compress + fsync took 7-35 ms on the event loop,
         in the `skill_run` handler just before the first word's lease frames). One write at a time; a newer
-        home waiting replaces an older one, so the file ends as the newest."""
+        home waiting replaces an older one, so the file ends as the newest. The live memory is pruned as the
+        saved copy is, between the skill's ticks (review E-E9), with or without a home."""
+        memory = self.world.memory
+        with self._tick_lock:
+            memory.keep_only(memory.kept(None, KEEP_PER_WORD))
         home = self._home_now()
         if home is None:
             return

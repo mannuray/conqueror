@@ -95,6 +95,12 @@ class Perception:
         self.last_telem_s = 0.0
         self.last_dets: list[Detection] = []
         self.last_seen: Seen | None = None
+        self._listeners: list[Callable[[], None]] = []
+
+    def listen(self, fn: Callable[[], None]) -> None:
+        """fn() right after each picture went into the World, before seeing (the game's person stream sends a
+        new estimate at once, review 2026-12-14 E-E9). Called on the event loop; it must not block."""
+        self._listeners.append(fn)
 
     def start(self, stop: asyncio.Event, *more: Coroutine[Any, Any, None]) -> None:
         """The link, the stream and the telemetry tasks (and any more, e.g. the drive link) until `stop`."""
@@ -143,6 +149,8 @@ class Perception:
             inv = None
         dets = clear(dets)  # never a box over a person, before the tracker (LLD §21.4)
         used = self.world.on_picture(f, rgb, dets, cam_f)  # the map and the pose stay on the event loop
+        for fn in self._listeners:
+            fn()
         self.last_dets, self.last_seen = dets, None
         if picture_counts(used):
             self.last_picture_s = time.monotonic()

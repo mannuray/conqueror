@@ -64,6 +64,7 @@ class FakePerception:
         self.overlaps = 0  # two pullers of next_picture at once (there must be one)
         self.started = self.closed = False
         self._pulling = False
+        self.listeners: list[Callable[[], None]] = []
 
     def start(self, stop: asyncio.Event) -> None:
         self.t0 = time.monotonic()
@@ -93,6 +94,9 @@ class FakePerception:
 
     def reload_detector(self, det: object) -> None:
         self.reloaded = det
+
+    def listen(self, fn: Callable[[], None]) -> None:
+        self.listeners.append(fn)
 
 
 class Scripted:
@@ -1405,5 +1409,30 @@ async def test_the_messages_log_stays_open(
             await bridge.to_skill_server({"t": "skill_run", "run": r})
         await until(lambda: lines() == 3)
         assert opens.count("messages.jsonl") <= 1
+    finally:
+        await s.close()
+
+
+async def test_the_live_memory_is_pruned_as_a_home_after_a_word(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 2026-12-14 E-E9: a long session's memory never grows past a home's (gone ones dropped, the
+    newest five of a word); a run's memory that still names a pruned spot logs it as a plain spot."""
+    from conqueror_ai.domain.drive.candidates import Candidate
+    from conqueror_ai.domain.memory import Remembered, ThingMemory
+
+    w = world()
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    toys = [Remembered("toy", float(i), 0.0, 100.0 + i, "r") for i in range(7)]
+    w.memory = ThingMemory([*toys, Remembered("ball", 0.0, 2.0, 90.0, "r", gone=True)])
+    s = await serving(bridge, Maker(), w)
+    try:
+        await bridge.to_skill_server({"t": "skill_start", "id": 4, "skill": "wander", "seconds": 1})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 1)
+        await until(lambda: len(w.memory.things()) == 5)
+        assert [t.x_m for t in w.memory.things()] == [2.0, 3.0, 4.0, 5.0, 6.0]
+        book = w.book.search_book("toy")
+        book.candidates.restore(Candidate(0.0, 0.0, remembered=toys[0]))  # pruned meanwhile
+        assert book.to_json(w.memory.things())["candidates"][0]["r"] is None
     finally:
         await s.close()

@@ -413,3 +413,30 @@ async def test_a_question_taking_the_guard_on_the_loop_never_hangs() -> None:
         stop.set()
         await p.close()
         await bridge.stop()
+
+
+class _FailOnceCam:
+    """A camera whose first picture fails, then goes quiet."""
+
+    def __init__(self) -> None:
+        self.n = 0
+
+    async def next_frame(self) -> Frame:
+        self.n += 1
+        if self.n == 1:
+            raise RuntimeError("one bad picture")
+        await asyncio.sleep(3600)
+        raise AssertionError
+
+
+async def test_a_picture_error_from_before_a_word_does_not_fail_it() -> None:
+    """Review 2026-12-15: an error between words was kept and failed the next word's first picture (main said
+    it and went on). `begin()` (a word starts) drops an error already waiting; a later one still raises."""
+    p = Perception(None, _FailOnceCam(), world(), None, None, None)  # type: ignore[arg-type]
+    stop = asyncio.Event()
+    task = asyncio.create_task(p._pictures(stop))  # pyright: ignore[reportPrivateUsage]
+    await asyncio.sleep(0.5)  # between words: nobody reads
+    p.begin()
+    assert await p.next_picture(0.2) is None  # no picture, not the old error
+    stop.set()
+    task.cancel()

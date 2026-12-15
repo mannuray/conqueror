@@ -113,9 +113,10 @@ class Perception:
 
     def guard(self, lock: threading.Lock) -> None:
         """Each picture goes into the World (the gate, the map, the run's memory) under `lock` - the skill's
-        tick lock in cq-drive serve, so the World never changes while a skill ticks in its thread (review
-        S-E6). Held on the event loop for the few ms of the World's own work, never while detecting or
-        seeing; while a tick holds it the picture waits without blocking the event loop (the drive frames,
+        tick lock in cq-drive serve, so no picture changes the World while a skill ticks in its thread
+        (review S-E6; telemetry still updates the pose and sonar unguarded, as before - skills read copies).
+        Held on the event loop for the few ms of the World's own work, never while detecting or seeing;
+        while a tick holds it the picture waits without blocking the event loop (the drive frames,
         telemetry)."""
         self._lock = lock
 
@@ -174,6 +175,12 @@ class Perception:
                 self._new.set()
             if isinstance(used, Exception):
                 await asyncio.sleep(PICTURE_WAIT_S)  # the next one may not fail
+
+    def begin(self) -> None:
+        """A reader (a word) starts: an error from a picture before it is not its error (it was said; main's
+        pump said it and went on - review 2026-12-15). A picture since still counts for its first call."""
+        if isinstance(self._newest, Exception):
+            self._read = self._done
 
     async def next_picture(self, timeout_s: float) -> CameraModel | str | None:
         """The loop's next picture, in the World already (one reader: a picture finished since its last call

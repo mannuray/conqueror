@@ -15,4 +15,4 @@ def _gate(target, source, env):  # noqa: ARG001 - SCons action signature
     return subprocess.call([sys.executable, str(GATE), env["PIOENV"]])  # non-zero fails the build
 
 
-env.AddPostAction("$BUILD_DIR/${PROGNAME}.elf", _gate)  # noqa: F821
+env.AddPostAction("$BUILD_DIR/${PROGNAME}.elf", env.VerboseAction(_gate, "size gate $PIOENV"))  # noqa: F821

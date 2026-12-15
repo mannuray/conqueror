@@ -83,3 +83,25 @@ def test_the_chase_targets_kept_per_map_are_bounded() -> None:
     for i in range(30):
         cm.ignoring(0.1 * i, 0.0, 0.12)
     assert len(cm._made.ignoring) <= IGNORING_KEEP  # pyright: ignore[reportPrivateUsage]
+
+
+def _one_mark(t: int) -> MapSnapshot:
+    n = 160
+    b = np.zeros((n, n), np.bool_)
+    b[102, 80] = True  # cell centre x = 1.125, y = 0.025
+    return MapSnapshot(
+        t, None, 0.05, b.copy(), np.zeros_like(b), np.ones_like(b), False, True, True, np.zeros_like(b)
+    )
+
+
+def test_a_kept_ignoring_map_is_the_one_a_replay_builds() -> None:
+    """Review 2026-12-15: a map set aside around one tick's exact centre was handed to a later tick with
+    the same rounded key; the replay built it from that tick's own centre and differed. Both now build it
+    from the rounded centre."""
+    s = CostSettings()
+    live = CostMaps.of(None, _one_mark(1), s, None)
+    live.ignoring(1.004, 0.025, 0.1205)  # tick 1
+    s2 = _one_mark(2)
+    reused = CostMaps.of(live, s2, s, None).ignoring(1.0049, 0.025, 0.1205)  # tick 2, the same map
+    fresh = CostMaps(s2, s, None).ignoring(1.0049, 0.025, 0.1205)  # as the replay builds it
+    assert np.array_equal(reused.lethal, fresh.lethal)

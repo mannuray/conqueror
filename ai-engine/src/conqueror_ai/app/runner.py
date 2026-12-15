@@ -25,6 +25,8 @@ class Pictures(Protocol):
     @property
     def t0(self) -> float: ...
 
+    def begin(self) -> None: ...
+
     async def next_picture(self, timeout_s: float) -> object: ...
 
     def state(self, now: float) -> str | None: ...
@@ -68,6 +70,7 @@ class SkillRunner:
         """Until the skill ends, the tank refuses, or a link fails: the result and its detail (the refusal,
         the failure, why the map went stale)."""
         t0 = self.perception.t0
+        self.perception.begin()
         try:
             while True:
                 if self.driver.refused is not None:

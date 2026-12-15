@@ -33,7 +33,7 @@ class EventLog {
 
  private:
   LogEntry m_e[kCap];
-  uint32_t m_added = 0;  // entries added = the last seq (all zero at start: .bss, review E-B1)
+  uint32_t m_added = 0;  // entries added = the last seq (all zero at start: made in PSRAM by inPsram, review E-B1)
 };
 
 }  // namespace core

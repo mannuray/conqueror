@@ -73,6 +73,9 @@ class FakePerception:
         self.t0 = time.monotonic()
         self.started = True
 
+    def begin(self) -> None:
+        pass
+
     async def next_picture(self, timeout_s: float) -> None:
         if self._pulling:
             self.overlaps += 1
@@ -1536,3 +1539,25 @@ async def test_drive_frames_keep_coming_with_real_pictures(monkeypatch: pytest.M
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.wait_for(task, 5)
         await b.stop()
+
+
+async def test_a_second_cancel_still_saves_the_home(monkeypatch: Any) -> None:
+    """Review 2026-12-15: a second Ctrl-C while the last save waited for a write in flight skipped the final
+    save (main's was synchronous). The final save still happens; the cancel goes on after it."""
+    import threading
+    from types import SimpleNamespace
+
+    import conqueror_ai.app.home as home_mod
+
+    saved: list[str] = []
+    monkeypatch.setattr(home_mod, "end_home", lambda *a, **k: saved.append("end") or "saved")  # pyright: ignore[reportUnknownLambdaType]
+    world = SimpleNamespace(map_run=SimpleNamespace(room=None), memory=None, run_id="r1")
+    keeper = home_mod.HomeKeeper("h", object(), world, threading.Lock(), lambda: True)  # type: ignore[arg-type]
+    keeper._task = asyncio.get_running_loop().create_task(asyncio.sleep(10))  # pyright: ignore[reportPrivateUsage]
+    finishing = asyncio.create_task(keeper.finish())
+    await asyncio.sleep(0.05)
+    finishing.cancel()  # the second Ctrl-C
+    with contextlib.suppress(asyncio.CancelledError):
+        await finishing
+    assert saved == ["end"]
+    keeper._task.cancel()  # pyright: ignore[reportPrivateUsage]

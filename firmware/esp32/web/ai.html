@@ -479,7 +479,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       cam = createImageBitmap(new Blob([f.cam], { type: "image/jpeg" }));
       dep = f.depth ? createImageBitmap(new Blob([f.depth], { type: "image/jpeg" })) : Promise.resolve(null);
       mk = f.marks ? A.unpackMarks(f.marks) : Promise.resolve(null);
-    } catch (x) { return; }
+    } catch (x) { [cam, dep].forEach(function (p) { if (p) p.then(function (b) { if (b) b.close(); }, function () {}); }); return; }
     decoding = true;
     Promise.all([cam, dep, mk]).then(function (b) {
       if (b[2]) { lastMarks = { w: f.marks.w, h: f.marks.h, bytes: b[2] }; marksAt = Date.now(); sawMarks = true; }  // with its picture (M1)

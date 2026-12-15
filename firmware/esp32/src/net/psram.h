@@ -5,6 +5,8 @@
 
 #include <esp_heap_caps.h>
 
+#include <cstdlib>
+
 #include <new>
 #include <utility>
 
@@ -19,7 +21,8 @@ inline void* psramAlloc(size_t bytes) {
 template <class T, class... A>
 T* inPsram(A&&... args) {
   void* mem = psramAlloc(sizeof(T));
-  return mem != nullptr ? new (mem) T(std::forward<A>(args)...) : nullptr;
+  if (mem == nullptr) abort();  // no memory at boot: stop plainly, not later on a null object (review 2026-12-15)
+  return new (mem) T(std::forward<A>(args)...);
 }
 
 }  // namespace net

@@ -44,6 +44,9 @@ class FakePerception:
         self.n = 0
         self._fail_after = fail_after
 
+    def begin(self) -> None:
+        pass
+
     async def next_picture(self, timeout_s: float) -> None:
         self.n += 1
         await asyncio.sleep(0)

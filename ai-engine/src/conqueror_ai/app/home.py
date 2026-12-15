@@ -5,7 +5,6 @@ S-E5: serve reached into the cq-drive tool for these)."""
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import math
 import threading
 import time
@@ -151,11 +150,24 @@ class HomeKeeper:
             print(await asyncio.to_thread(save_home, self.store(), self.home, home))
 
     async def finish(self) -> None:
-        """The session's last save, after a write in flight (the helper is stopping)."""
+        """The session's last save, after a write in flight (the helper is stopping). A second cancel while
+        waiting for that write still saves, then goes on (review 2026-12-15; main's save was synchronous)."""
+        cancelled = False
         if self._task is not None and not self._task.done():
             self._next = None
-            with contextlib.suppress(Exception):
+            try:
                 await asyncio.shield(self._task)
+            except asyncio.CancelledError:
+                cancelled = True
+            except Exception:
+                pass
+        try:
+            self._final()
+        finally:
+            if cancelled:
+                raise asyncio.CancelledError
+
+    def _final(self) -> None:
         if self.home is None or not self.connected():
             return
         w = self.world

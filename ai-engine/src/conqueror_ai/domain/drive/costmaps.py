@@ -74,11 +74,13 @@ class CostMaps:
         return m.base
 
     def ignoring(self, x: float, y: float, r: float) -> CostMap:
-        """Marks within r of (x, y) set aside: a thing's own marks (the chase's target, a candidate)."""
+        """Marks within r of (x, y) set aside: a thing's own marks (the chase's target, a candidate). Built
+        around the centre rounded to 1 cm, its key, so a map kept across ticks is the one a replay builds
+        (review 2026-12-15)."""
         key = (round(x, 2), round(y, 2), r)
         made = self._made.ignoring
         if key not in made:
             if len(made) >= IGNORING_KEEP:  # kept across ticks while the map is the same: bounded
                 del made[next(iter(made))]
-            made[key] = CostMap(self.snap, self.settings, ignore=(x, y, r), area=self._area)
+            made[key] = CostMap(self.snap, self.settings, ignore=(key[0], key[1], r), area=self._area)
         return made[key]

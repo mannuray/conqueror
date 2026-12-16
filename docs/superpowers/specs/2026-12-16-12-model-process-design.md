@@ -116,8 +116,9 @@ a model.
 ## 5. Tests
 
 - `ModelClient` against a fake model in a real child process: results equal the in-process call; a request id
-  mismatch is dropped; the child killed mid-request gives a failed picture, then a working child again; `reload`
-  takes effect on the next picture.
+  mismatch is dropped; the child killed mid-request gives a failed picture, then a working child again; `prepare` +
+  `switch` takes effect on the next picture, `discard` keeps the old detector, a bad model's `prepare` fails and
+  changes nothing; a picture skipped while the models are down never reaches the World.
 - The GIL probe of §295 as a test (marked slow, needs the models): while 20 pictures go through the client, the
   event loop's lateness stays under 15 ms at p95 (today: ~100 ms).
 - Perception's tests run with an in-process fake client (no child), so the suite stays fast.

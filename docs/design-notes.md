@@ -4705,3 +4705,27 @@ A slip on my side: my test programs were typed into the `/logo` editor while it 
 **The cause, measured:** `PYTHONASYNCIODEBUG` showed 133 slow loop steps in the session, the worst 0.20-0.38 s, nearly all a socket's `_read_ready` or a future's `_set_state` - trivial work, so the loop thread was waiting for Python's GIL, not working. A probe on the laptop (a 5 ms asyncio sleep timing its own lateness while the models run in `asyncio.to_thread`): YOLO-World's `detect` (26 ms) keeps the loop waiting 33 ms; **Depth Anything (41 ms) keeps it waiting ~100 ms**; both together (as Perception runs them) 76-85 ms at p95. CoreML's `predict` holds the GIL for its whole run, so "off the event loop" in a thread is not off it. With seeing, the tick thread and the pictures' decoding on top, the loop stalls 200-380 ms now and then - the drive frames wait with it, and past 300 ms the bridge's deadman ends the move (7052). Main runs the models the same way (A/B §292.3), so this is old, not from the review; it explains the long tails of the drive gaps on every build.
 
 **Proposed fix (to design, owner to decide):** the models (detector, depth) in their own process - the picture in, the boxes and the depth out - so they never hold the event loop's GIL. Never by raising the 300 ms deadman.
+
+## 296. Spec 12 measured: the models in a worker process (2026-12-16)
+
+After the Spec 12 review (it asked for proof that the models cause the long stalls), a throwaway spike on branch
+`spike-model-process` ran YOLO-World and depth in one worker process (`ProcessPoolExecutor`, spawn), switched by
+`CQ_MODEL_PROCESS=1`, with a probe timing the event loop's lateness on a 5 ms sleep (30 s windows). Same tank,
+same room, `AREA 2-3 / WANDER 60 / FIND "ball` on `/logo`; the laptop busy (load ~9-12, Teams / Chrome / a VM).
+
+| | A: models in threads (today) | B: models in a worker process |
+|---|---|---|
+| loop lateness p50 | 0.4-0.6 ms | 0.3-0.4 ms |
+| loop lateness p99 (each 30 s) | 34-40 ms | 1.9-6 ms |
+| stalls over 150 ms | 3 in ~5 min (239, 483 ms) | 6 in ~12 min (max 226 ms; 4 in one window) |
+| stalls over 250 ms | 1 | 0 |
+| 7052 / drive-frame gaps over 250 ms | none | none |
+
+Offline, 20 pictures through the worker: loop lateness p95 0.8 ms, max 2.6 ms (threads: ~80-100 ms). The worker
+gives the same boxes and depth. FIND reached the ball in B (9 s and ~80 s); in A it ended 7054 (ball outside a
+1.5-2 m area).
+
+What it shows: the models cause the steady 35-100 ms holds, and the worker removes them (p99 ten times lower). It
+does **not** remove every long stall: a few 100-226 ms stalls remain with the models out of the process - other GIL
+users (seeing, the tick, the feed) or the busy laptop, as the review suspected. So Spec 12 is worth building but is
+not the whole fix; the remaining stalls need their own look (py-spy during a run) before 7052 can be called solved.

@@ -25,7 +25,10 @@ FACE_DONE_DEG = 10.0  # turned this near the person's direction: facing them
 FACE_LOOKS = 3  # FACE turns at most this many times on side-edge sightings, then ends done (LLD §28.12)
 FACE_LOOK_FROM_DEG = 30.0  # nobody in view, last seen beyond this: the camera looks that way first (§28.13)
 FACE_LOOK_PAN_DEG = 60.0  # ... this far at most (the camera then covers ~100 deg to that side)
-SWEEP_DWELL_S = 0.6  # nobody in view: the camera looks three ways, each this long (in the bridge's 3 s, §248)
+SWEEP_STILL_S = (
+    0.4  # nobody in view: the camera looks three ways, each this long once it is there (§248, §293)
+)
+CAM_PAN_DPS = 120.0  # the camera servo turns about this fast (floor 2026-12-16): a look can't start sooner
 BLIND_TURN_M = 0.30  # ... not found: the tank turns to look only when last seen this far (bridge R34.14) - or
 # seen in fewer than CONFIRM_PICS pictures (a lone close sighting, design-notes §273, bridge R34.19)
 FACE_STEP_LOOK_S = 1.0  # ... in TURN_STEP_DEG steps, looking this long after each, a full circle at most
@@ -213,6 +216,8 @@ class FaceSkill(_Base):
         self._look_s = 0.0  # when the camera's current look (or the last step's look) began
         self._sweep: list[float] | None = None  # the camera's pans, the side last seen first
         self._sweep_i = 0
+        self._there_s = 0.0  # the sweep's camera can be at its look from this time (its travel, §293)
+        self._still_s: float | None = None  # ... and has been still there since
         self._side = 1.0  # the steps' direction (+ left)
         self._step_th: float | None = None
         self._steps = 0
@@ -246,20 +251,21 @@ class FaceSkill(_Base):
 
     def _unseen(self, now_s: float, inp: SkillInput) -> SkillOut:
         """Nobody in view yet (§248): the camera sweeps - the side last seen first (§237), else ahead first
-        (§242) - SWEEP_DWELL_S each; not found, last seen at BLIND_TURN_M or more: turns in TURN_STEP_DEG
-        steps toward that side, a look after each, a full circle at most; else lost (no tank turn)."""
+        (§242) - SWEEP_STILL_S each, counted from when the camera is there (§293); not found, last seen at
+        BLIND_TURN_M or more: turns in TURN_STEP_DEG steps toward that side, a look after each, a full
+        circle at most; else lost (no tank turn)."""
         at, p = inp.at, inp.person
         if at is None:
             return self._halt()
         if self._sweep is None:
-            self._sweep, self._look_s = self._sweep_pans(p), now_s
-            return self._look(self._sweep[0])
+            self._sweep = self._sweep_pans(p)
+            return self._sweep_look(now_s, self._sweep[0])
         if self._sweep_i < len(self._sweep):
-            if now_s - self._look_s < SWEEP_DWELL_S - 1e-9:
+            if not self._looked(now_s, inp.cam_still):
                 return self._halt()
-            self._sweep_i, self._look_s = self._sweep_i + 1, now_s
+            self._sweep_i += 1
             if self._sweep_i < len(self._sweep):
-                return self._look(self._sweep[self._sweep_i])
+                return self._sweep_look(now_s, self._sweep[self._sweep_i])
             if p is None or p.d_m is None or (p.d_m < BLIND_TURN_M - 1e-9 and p.pics >= CONFIRM_PICS):
                 return self._end(Result.LOST, "the person is not in view")  # a lone close sighting: §273
             self._side = -1.0 if p.bearing_deg < 0 else 1.0
@@ -289,6 +295,22 @@ class FaceSkill(_Base):
             side = max(-FACE_LOOK_PAN_DEG, min(FACE_LOOK_PAN_DEG, -p.bearing_deg))
             return [side, 0.0, -side]
         return [0.0, -FACE_LOOK_PAN_DEG, FACE_LOOK_PAN_DEG]
+
+    def _sweep_look(self, now_s: float, pan: float) -> SkillOut:
+        """A sweep's look: the camera there no sooner than its travel at CAM_PAN_DPS (§293)."""
+        travel = 0.0 if self._pan is None else abs(pan - self._pan) / CAM_PAN_DPS
+        self._there_s, self._still_s = now_s + travel, None
+        return self._look(pan)
+
+    def _looked(self, now_s: float, cam_still: bool) -> bool:
+        """The look is done: the camera there and still (cam_moving off) for SWEEP_STILL_S - floor 2026-12-16,
+        a look counted from its command ended before the camera got there (design-notes §293)."""
+        if now_s < self._there_s - 1e-9 or not cam_still:
+            self._still_s = None
+            return False
+        if self._still_s is None:
+            self._still_s = now_s
+        return now_s - self._still_s >= SWEEP_STILL_S - 1e-9
 
     def _look(self, pan: float) -> SkillOut:
         self._pan = pan

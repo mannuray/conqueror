@@ -6,7 +6,9 @@ used then). The map is fed with where the tank was (the trusted floor's 1.5 m), 
 
 from __future__ import annotations
 
+import itertools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -16,6 +18,7 @@ from conqueror_ai.domain.drive import game_skills
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.game_skills import (
     BACK_OFF_M,
+    CAM_PAN_DPS,
     ESCAPE_FROM_M,
     FACE_LOOK_PAN_DEG,
     FACE_MIN_S,
@@ -28,6 +31,7 @@ from conqueror_ai.domain.drive.game_skills import (
     RUN_TRIES,
     RUN_TURN_MAX_S,
     START_WAIT_S,
+    SWEEP_STILL_S,
     EscapeSkill,
     FaceSkill,
     FollowSkill,
@@ -251,6 +255,44 @@ def test_face_never_seen_sweeps_the_camera_then_is_lost_without_moving() -> None
     assert p.result == Result.LOST and not p.moved
     assert [c[0] for c in p.cams] == [0.0, -FACE_LOOK_PAN_DEG, FACE_LOOK_PAN_DEG]  # ahead, left, right
     assert len(p.cmds) * LIM.dt_s <= 3.0  # inside the bridge's 3 s not-found sweep (R34.14)
+
+
+def sweep_cams(cam_still: Callable[[float], bool], limit_s: float = 6.0) -> list[tuple[float, float]]:
+    """FACE with nobody in view, the tank still: (time, pan) of each camera command; cam_still(t) per tick."""
+    f = FaceSkill(LIM, pan_deg=0.0)
+    sent: list[tuple[float, float]] = []
+    t = 0.0
+    while t < limit_s:
+        o = f.tick(t, make_input(at=(0.0, 0.0, 0.0), snap=None, map_ok=True, cam_still=cam_still(t)))
+        if o.cam is not None:
+            sent.append((t, o.cam[0]))
+        if o.result is not None:
+            sent.append((t, math.nan))  # the end
+            break
+        t = round(t + LIM.dt_s, 6)
+    return sent
+
+
+def test_face_sweep_looks_count_from_when_the_camera_can_be_there() -> None:
+    """Floor 2026-12-16: "look right" came 0.37 s after the camera reached left, and "ahead" before it got
+    there - each look counts its time from when the camera can have arrived (design-notes §293)."""
+    sent = sweep_cams(lambda t: True)
+    for (t0, _), (t1, _) in itertools.pairwise(sent):
+        assert t1 - t0 >= SWEEP_STILL_S - 1e-9
+    pans = [p for _, p in sent if not math.isnan(p)]
+    assert pans == [0.0, -FACE_LOOK_PAN_DEG, FACE_LOOK_PAN_DEG]
+    t_left = sent[1][0]
+    t_right = sent[2][0]
+    assert t_right - t_left >= FACE_LOOK_PAN_DEG / CAM_PAN_DPS + SWEEP_STILL_S - 1e-9
+    assert sent[-1][0] - t_right >= 2 * FACE_LOOK_PAN_DEG / CAM_PAN_DPS + SWEEP_STILL_S - 1e-9
+
+
+def test_face_sweep_waits_while_the_camera_moves() -> None:
+    """The camera still moving (cam_moving) holds the look: it counts from when it stops."""
+    sent = sweep_cams(lambda t: not (1.0 <= t < 2.5))  # the left look's camera moves until 2.5 s
+    t_left = next(t for t, p in sent if p == -FACE_LOOK_PAN_DEG)
+    t_right = next(t for t, p in sent if p == FACE_LOOK_PAN_DEG)
+    assert t_left < 2.5 and t_right >= 2.5 + SWEEP_STILL_S - 1e-9
 
 
 def test_face_after_a_long_turn_does_not_end_lost_on_arrival() -> None:

@@ -4800,3 +4800,18 @@ classDiagram
     SpinMove --> Planner : turns over unseen floor (§283)
 ```
 
+### 30.8 FACE's sweep looks count from the camera's arrival (design-notes §293)
+
+`FaceSkill._unseen` sends each sweep look through `_sweep_look(now, pan)`, which sets `_there_s = now + |pan - pan_before| / CAM_PAN_DPS` (120°/s); `_looked(now, cam_still)` is true once `now >= _there_s` and the pictures have been still (`SkillInput.cam_still`) for `SWEEP_STILL_S` (0.4 s) - a moving camera resets it. The blind steps (`_step`, `FACE_STEP_LOOK_S`) are unchanged.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Travelling: _sweep_look(pan) sends the camera
+    Travelling --> Still: now >= there_s and cam_still
+    Still --> Travelling: a picture skipped as camera moving
+    Still --> NextLook: still for SWEEP_STILL_S
+    NextLook --> Travelling: ahead -> left -> right
+    NextLook --> Steps: last look done, last seen far
+    NextLook --> Lost: last look done, nothing far
+```
+

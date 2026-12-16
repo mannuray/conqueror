@@ -2007,7 +2007,7 @@ frame belongs to the engine (§29.5).
 | `WANDERSPOT` | reporter | - | question | a free spot in the area, away from recent floor, else `[]` | no |
 | `ENDED` | reporter | - | none (the runner) | how the last move ended (§29.3) | no |
 | `LOOKFOR` | command (setting) | thing or `"` | `skill_look` | sets / clears the thing moves watch for | yes (main only, like `AREA`) |
-| `GOTO` | command | spot or place name | lease | goes by a safe route, ending with its centre within ~5 cm of the spot (design-notes §283); the camera ends at `LOOK AHEAD` | yes |
+| `GOTO` | command | spot or place name | lease | goes by a safe route, ending with its centre within ~5 cm of the spot (design-notes §283); a spot well off to one side or behind is turned to on the spot, over unseen floor too (§292); the camera ends at `LOOK AHEAD` | yes |
 | `GOTO.NEAR` | command | spot, cm 20-150 | lease | as GOTO, until the lens is cm from the spot; the camera ends on the spot | yes |
 | `GOTO.FOR` | command | spot, seconds 1-600 | lease | as GOTO, ending `"time` after the seconds | yes |
 | `APPROACH` | command | thing, cm 28-100 | lease | the chase up to cm from a thing it sees; ends `"done` / `"lost` | yes |

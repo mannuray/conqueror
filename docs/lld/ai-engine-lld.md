@@ -4778,3 +4778,25 @@ sequenceDiagram
   S-->>R: SkillOut
   R->>D: drive(cmd), cam (a frame at least every 100 ms; deadman 300 ms)
 ```
+
+### 30.7 GOTO turns round over unseen floor (design-notes §292)
+
+`GotoMove` drives with `planner.blind()` - the same `Planner` (limits, weights, `spin_from_deg`, `unknown_slows`) with `blind_spin` on, so `can_spin` checks the turn's sweep against the map's things only, not against unseen floor. A spot more than 35° off (after a `SPIN`, behind) is turned to on the spot instead of reached by a wide forward loop. SETXY, WANDER, EXPLORE and FIND keep the seen-floor rule; FOLLOW's run and ESCAPE already had it (§28).
+
+```mermaid
+classDiagram
+    class Planner {
+        +blind_spin: bool
+        +blind() Planner
+        +slowed() Planner
+        +can_spin(at, cost, left, deg, seen) bool
+    }
+    class GotoMove {
+        +planner: Planner
+        +follower: RouteFollower
+    }
+    class SpinMove
+    GotoMove --> Planner : blind()
+    SpinMove --> Planner : turns over unseen floor (§283)
+```
+

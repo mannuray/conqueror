@@ -159,6 +159,9 @@ class GotoMove(_Move):
     ) -> None:
         """rng: unused (a route to a point draws no random numbers); kept for the callers."""
         super().__init__(planner.lim, book, look_for, area)
+        # a spot behind after a SPIN: turn round on the spot over unseen floor, not a wide loop away from it
+        # (owner 2026-12-16, design-notes §292); things on the map still stop the turn
+        planner = planner.blind()
         self.planner = planner
         self.to, self.near_m, self.for_s = to, near_m, for_s
         self._settings = cost or CostSettings()

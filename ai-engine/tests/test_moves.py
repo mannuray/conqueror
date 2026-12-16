@@ -149,6 +149,24 @@ def test_setxy_finish_unchanged() -> None:
     ).result
 
 
+def test_goto_turns_round_over_unseen_floor_to_a_spot_behind() -> None:
+    """After a SPIN nothing round the tank is seen: a spot behind is turned to on the spot, not driven away
+    from in a wide loop (floor run 2026-12-16, design-notes §292)."""
+    outs, tank = drive(goto((0.3, 0.0)), open_snap(seen=False), 20.0, tank=SimTank(th=math.pi))
+    first = next(o.cmd for o in outs if o.cmd != STOP)
+    assert first.v_cms == 0.0 and first.w_dps != 0.0  # a turn on the spot first
+    assert end(outs).ended == "done"
+    assert math.dist(tank.at[:2], (0.3, 0.0)) <= 0.08
+
+
+def test_goto_turns_round_only_where_the_map_has_room() -> None:
+    """Things on the map still stop the turn on the spot (only unseen floor counts as free)."""
+    snap = room_with_marks(area(-0.3, 0.17, 0.3, 0.3) + area(-0.3, -0.3, 0.3, -0.17))
+    m = goto((0.3, 0.0))
+    o = m.tick(0.0, make_input(at=(0.0, 0.0, math.pi), snap=snap, map_ok=True))
+    assert not (o.cmd.v_cms == 0.0 and o.cmd.w_dps != 0.0)
+
+
 def test_goto_ends_seen_mid_route() -> None:
     """A sighting of the LOOKFOR thing on the way ends the move `seen` (the program decides what next)."""
     fix = TargetFix(1, 0.8, 0.9, 0.0)

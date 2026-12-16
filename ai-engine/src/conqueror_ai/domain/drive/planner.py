@@ -65,6 +65,11 @@ class Planner:
         unknown_slows) kept (review S-E2)."""
         return Planner(lim, self.w, self.spin_from_deg, self.blind_spin, self.unknown_slows)
 
+    def blind(self) -> Planner:
+        """This planner turning on the spot over unseen floor too (things on the map still count): GOTO's,
+        like SPIN's (design-notes §283, §292)."""
+        return Planner(self.lim, self.w, self.spin_from_deg, True, self.unknown_slows)
+
     def slowed(self) -> Planner:
         """The slow planner (camera angle not trusted, no depth, the last stretch to a point): capped at
         slow_cms, turning and spinning as this one does."""

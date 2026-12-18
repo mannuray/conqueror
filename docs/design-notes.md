@@ -4741,3 +4741,12 @@ not the whole fix; the remaining stalls need their own look (py-spy during a run
 - Floor check on `/logo` (a new unsaved program): `FD 50 / RT 90 / LT 90 / BK 50 / SAY HEADING` - done, every line in
   turn (2 s / 2 s / 1 s / 3 s), heading -2.56° at the end. The Uno's refactors (route table, drive pipeline, one TX
   helper, setFast / setSlow, fewer divisions) drive as before.
+
+## 298. The camera's AI layer on `/logo` (owner 2026-12-18)
+
+Owner: the `/logo` camera should switch between a **clean camera** and **the feed with the AI layer and boxes**;
+the boxes show **the number** - how sure the AI is ("ball 82 %"). Design in Tank Logo LLD §30 (draft for
+approval): with the helper running both views use the engine feed's picture (boxes always on their own picture;
+the switch only hides the drawing); without it the tank's `:81` stream and AI greyed out; the running word's
+thing drawn thick; marks / depth / map stay on `/ai`; one shared `web/cam_feed.js` for `/logo` and `/ai`. `/logo`
+has 310 B of its 32 KB budget left - the design asks the owner for 34 KB.

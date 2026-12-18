@@ -2269,3 +2269,114 @@ classDiagram
 **Tests:** `test_engine_word_golden` unchanged (every word's wire JSON and text, byte for byte); `logo/tests`: the
 generated table for a few words and the refusals; `ai-engine/tests/test_words_wire.py`: the engine's `WORDS` agree with
 `words.yaml` on the skills, which carry a thing, a spot (`to` / `at`), a place name and a person.
+
+## 30. Revision C1 — the camera's AI layer on `/logo` (owner 2026-12-18, design-notes §298 — draft for approval)
+
+### 30.1 What and why
+
+The `/logo` camera gets a switch, **[ CLEAN | AI ]** (owner 2026-12-18). CLEAN is the camera as today; AI is the
+same picture with what the AI helper recognises drawn on it: a box per thing, its name and **how sure it is**
+("ball 82 %"; owner: show the number - it teaches that the AI can be unsure, real robotics). While a program runs,
+the thing its word is after (`FIND "ball`, `FOLLOW "person`) is drawn thicker. Spec 0 §1.1: everything visible.
+
+### 30.2 Where the picture comes from
+
+- **AI helper running** (the bridge's `ai_at` gives the feed's URL and the feed says `hello`): the page shows the
+  **feed's** picture (AI engine LLD §22.2, the same frame `/ai` shows) in both views. The boxes then belong to that
+  very picture - never a box on a newer or older picture - and CLEAN only hides the drawing: no flicker, no
+  reconnect when switching. The tank's own `:81` stream is closed meanwhile (one stream less on the tank's WiFi).
+- **No helper** (no `ai_at`, the feed closed, or a feed version this page does not speak): the tank's `:81` stream,
+  as today. The AI choice is greyed out, its title "start the AI helper on the laptop".
+- The feed closing mid-run falls back to `:81` within its retry (2 s), and back to the feed when it opens again.
+
+### 30.3 What the AI view draws
+
+- The frame header's `boxes` (`[word, score, x, y, w, h]`, 0..1000 of the picture; sure boxes only, at most 8,
+  `page_boxes`), each as an outline and a label `word NN %` (score × 100, rounded).
+- A person in the person ink, things in the thing ink - the `/ai` colours (CSS variables, both looks, R28).
+- The feed's `status.word` (the thing the running word is after) drawn with a thick outline; no word: all thin.
+- Nothing else: the floor marks, depth and the map stay on `/ai`, so `/logo` stays simple.
+
+### 30.4 The switch
+
+Next to HIDE on the camera: `[ CLEAN | AI ]`. Default AI when the feed is open. The choice is kept per device
+(`localStorage`, like the look, R28). HIDE still hides the whole camera (it stops the stream, `cameraWanted`).
+
+### 30.5 One camera script for `/logo` and `/ai`
+
+`web/cam_feed.js` (new, inlined into both pages at packing like `link.js`): opening / retrying the feed, splitting
+a frame (`splitFrame`, `headText` moved from `ai.js`), decoding the JPEG once, and `drawBoxes(ctx, boxes, w, h,
+want)`. `/ai` keeps its own layers (MARKS, depth, ROOM) and calls the same `drawBoxes`, so a box looks the same on
+both pages. Pure parts (`boxRect`, `label`, `isWant`) are tested in the web unit tests.
+
+```mermaid
+classDiagram
+  class CamFeed {
+    +open(url, proto)
+    +close()
+    +onFrame(fn)
+    +onStatus(fn)
+    -retry()
+  }
+  class BoxLayer {
+    +draw(ctx, boxes, w, h, want)
+    +label(box) string
+    +isWant(box, want) bool
+  }
+  class LogoCamera {
+    -source "tank" | "feed"
+    -view "clean" | "ai"
+    +setFeedUrl(url, proto)
+    +setView(v)
+    -showTankStream()
+    -showFeed()
+  }
+  class AiPage
+  LogoCamera --> CamFeed
+  LogoCamera --> BoxLayer
+  AiPage --> CamFeed
+  AiPage --> BoxLayer
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Tank
+  Tank --> Feed: ai_at url + feed hello (version ok)
+  Feed --> Tank: feed closed / ai_at null
+  state Feed {
+    [*] --> AI
+    AI --> Clean: CLEAN pressed
+    Clean --> AI: AI pressed
+  }
+  note right of Tank: the :81 stream, AI greyed out
+```
+
+```mermaid
+sequenceDiagram
+  participant E as engine feed (8770)
+  participant C as CamFeed
+  participant L as LogoCamera
+  participant B as BoxLayer
+  E->>C: status {word: "ball"}
+  C->>L: want = "ball"
+  E->>C: frame (header boxes, JPEG)
+  C->>L: picture + boxes
+  L->>L: draw the picture
+  alt view AI
+    L->>B: draw(boxes, want)
+  end
+```
+
+### 30.6 Size
+
+`/logo` is 32 458 B gzipped against its 32 KB budget (310 B left, 2026-12-18); this needs about 1.5-2 KB. Only
+the owner raises a budget (`test_page_budgets.py`): proposed **34 KB** for `/logo`, written next to the budget
+with this revision. `/ai` should shrink slightly (its feed code moves into the shared script).
+
+### 30.7 Tests and the tank check
+
+- Web unit tests: `label` ("ball 82 %"), `isWant`, `boxRect` scaling, the source state machine (tank → feed →
+  tank on close), the view kept per device.
+- Tank check: helper off → the tank stream, AI greyed; helper on → AI boxes on the ball and a person with their
+  numbers; `FIND "ball` → the ball's box thick; CLEAN / AI switch with no flicker; kill the helper → back to the
+  tank stream within ~2 s.

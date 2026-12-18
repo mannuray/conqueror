@@ -635,7 +635,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   // ---------- tank link (bridge R11: no link while the page is hidden) ----------
   function onMessage(m) {
     switch (m.t) {
-      case "tf":
+      case "tf": CamFeed.watch(feed, Date.now());  // a feed silent 3 s is a dead link (§30, review M3)
         $("sDist").textContent = m.dist_cm === null || m.dist_cm === undefined ? "--" : m.dist_cm + " cm";
         $("camDistT").textContent = $("sDist").textContent;
         break;
@@ -718,7 +718,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   function camEv(ev) { camSrc = CamFeed.camSource(camSrc, ev); camUpdate(); }
   function feedOpen() {
     feed = CamFeed.open(feedUrl, {
-      hello: function () { camEv("feed_open"); },
+      hello: function () { lastPic = null; $("camCv").getContext("2d").clearRect(0, 0, 640, 480); camEv("feed_open"); }, bad: function (m) { feed = null; feedProto = m.proto | 0; camEv("ai_at_bad"); },
       status: function (m) { aiWord = m.word || null; },  // the running word's thing, drawn thick
       frame: takeFrame,
       close: function () { feed = null; feedRetry = setTimeout(function () { feedRetry = 0; camUpdate(); }, 2000); camEv("feed_closed"); }
@@ -726,7 +726,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   }
   function feedClose() {
     clearTimeout(feedRetry); feedRetry = 0;
-    CamFeed.shut(feed); feed = null; aiWord = null; camSrc = "tank";
+    CamFeed.shut(feed); feed = null; aiWord = null; lastPic = null; camSrc = "tank";
   }
   var takeFrame = CamFeed.decoder(function (pic, boxes) {
     if (lastPic && lastPic.close) lastPic.close();

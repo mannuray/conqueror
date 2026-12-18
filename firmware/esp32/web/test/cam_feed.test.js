@@ -119,12 +119,12 @@ test("open: hello in a known version, status, frames and the close reach the pag
   assert.deepEqual(got, ["hello", "status ball", "frame 8", "close"]);
 });
 
-test("open: a hello in another version closes the socket", () => {
+test("open: a hello in another version closes the socket, no hello and no close (M2: no reconnect)", () => {
   const got = [];
   const s = C.open("ws://x", { hello: () => got.push("hello"), close: () => got.push("close") }, FakeWS);
   s.onmessage({ data: JSON.stringify({ t: "hello", proto: C.PROTO + 1 }) });
   assert.equal(s.closed, true);
-  assert.deepEqual(got, ["close"]);
+  assert.deepEqual(got, []);
 });
 
 test("shut: closes without telling the page", () => {
@@ -158,4 +158,37 @@ test("decoder: one picture at a time, the newest waiting, maps and broken frames
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(shown, [["pic1", 1], ["pic3", 0]]);
   assert.equal(pending.length, 0);
+});
+
+// Plan C1 final review minors (design-notes §299).
+test("decoder: a picture whose drawing throws does not stop the next ones (M1)", async () => {
+  const shown = [];
+  let first = true;
+  const take = C.decoder((pic) => { if (first) { first = false; throw new Error("draw"); } shown.push(pic); },
+    (bytes) => Promise.resolve("pic" + bytes.length));
+  take(frame({}, [1], null));
+  await new Promise((r) => setTimeout(r, 0));
+  take(frame({}, [1, 2], null));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(shown, ["pic2"]);
+});
+
+test("open: a hello in another version tells the page once and never reconnects through close (M2)", () => {
+  const got = [];
+  const s = C.open("ws://x", { bad: (m) => got.push("bad " + m.proto), close: () => got.push("close") }, FakeWS);
+  s.onmessage({ data: JSON.stringify({ t: "hello", proto: C.PROTO + 1 }) });
+  assert.equal(s.closed, true);
+  assert.deepEqual(got, ["bad " + (C.PROTO + 1)]);
+});
+
+test("watch: a feed silent for over 3 s is shut and the page told it closed (M3)", () => {
+  const got = [];
+  const s = C.open("ws://x", { close: () => got.push("close") }, FakeWS, () => 1000);
+  assert.equal(C.watch(s, 3900), false);
+  s.onmessage({ data: JSON.stringify({ t: "status" }) });  // any message counts
+  assert.equal(C.watch(s, 3900), false);
+  assert.equal(C.watch(s, 4100), true);
+  assert.equal(s.closed, true);
+  assert.deepEqual(got, ["close"]);
+  assert.equal(C.watch(null, 9999), false);
 });

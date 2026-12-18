@@ -208,7 +208,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   var camOff = recall("logo.cam") === "off", camOn = false, camTimer = 0;
   // §30: the AI feed (where it is from the bridge's ai_at), the source shown and the view chosen on this device
   var feedUrl = null, feedProto = 0, feed = null, feedRetry = 0, camSrc = "tank", camView = CamFeed.viewFrom(recall("logo.camview"));
-  var want = null, lastPic = null, lastBoxes = [];
+  var aiWord = null, lastPic = null, lastBoxes = [];
   var NEW = "<new>", START_TEXT = "; my program\nFORWARD 50\nRIGHT 90\n";
 
   function storage() { try { return window.localStorage; } catch (e) { return null; } }
@@ -719,14 +719,14 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   function feedOpen() {
     feed = CamFeed.open(feedUrl, {
       hello: function () { camEv("feed_open"); },
-      status: function (m) { want = m.word || null; },  // the running word's thing, drawn thick
+      status: function (m) { aiWord = m.word || null; },  // the running word's thing, drawn thick
       frame: takeFrame,
       close: function () { feed = null; feedRetry = setTimeout(function () { feedRetry = 0; camUpdate(); }, 2000); camEv("feed_closed"); }
     });
   }
   function feedClose() {
     clearTimeout(feedRetry); feedRetry = 0;
-    CamFeed.shut(feed); feed = null; want = null; camSrc = "tank";
+    CamFeed.shut(feed); feed = null; aiWord = null; camSrc = "tank";
   }
   var takeFrame = CamFeed.decoder(function (pic, boxes) {
     if (lastPic && lastPic.close) lastPic.close();
@@ -736,7 +736,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     if (!lastPic || camSrc !== "feed") return;
     var c = $("camCv"), x = c.getContext("2d"), k = cols();
     x.drawImage(lastPic, 0, 0, c.width, c.height);
-    if (camView === "ai") CamFeed.drawBoxes(x, lastBoxes, c.width, c.height, want, { thing: k.u, person: k.w, tag: k.cl });
+    if (camView === "ai") CamFeed.drawBoxes(x, lastBoxes, c.width, c.height, aiWord, { thing: k.u, person: k.w, tag: k.cl });
   }
   function setView(v) { camView = v; remember("logo.camview", v); camUpdate(); camDraw(); }
   $("camClean").addEventListener("click", function () { setView("clean"); });

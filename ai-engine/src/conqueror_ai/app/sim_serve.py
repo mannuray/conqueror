@@ -18,6 +18,8 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
+from websockets.exceptions import InvalidURI
+from websockets.uri import parse_uri
 
 from conqueror_ai.adapters.skill_link import End, SimCam, SkillEvent, SkillLink, Start
 from conqueror_ai.app.asker import quietly
@@ -37,14 +39,16 @@ LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def sim_host_ok(host: str) -> bool:
-    """`--sim` runs only on this laptop: 127.0.0.1, localhost or ::1, with any port."""
-    if host.startswith("["):
-        name = host[1 : host.find("]")]
-    elif host.count(":") == 1:
-        name = host.split(":")[0]
-    else:
-        name = host  # a bare IPv6 address (or none)
-    return name in LOOPBACK
+    """`--sim` runs only on this laptop: 127.0.0.1, localhost or ::1, with any port. Judged on the URL the
+    link dials (`ws://HOST/ws`, parsed as websockets parses it), so `127.0.0.1:80@tank.lan` is refused (final
+    review I1); anything beyond a host and a port (user info, a path, a fragment) is refused too."""
+    if host.count(":") > 1 and not host.startswith("["):
+        host = f"[{host}]"  # a bare IPv6 address
+    try:
+        uri = parse_uri(f"ws://{host}/ws")
+    except InvalidURI:
+        return False
+    return uri.user_info is None and uri.resource_name == "/ws" and uri.host.strip("[]") in LOOPBACK
 
 
 def room_path(room: str) -> Path:

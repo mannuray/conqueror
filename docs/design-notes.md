@@ -4852,7 +4852,7 @@ on main; the Spec 12 stall spike's code thrown away, its results are §296).
 Plan S1 (Spec 11 Part 3 phase 1) is built on `plan-s1-sim`: `cq-drive serve --sim ROOM` (AI engine LLD §31.4.1),
 the tank's own Logo runner on the laptop `cq-logo-run` with `tools/sim/host_link.py` (bridge LLD R37.2.1), and
 `tools/sim/compare.py` with today's 42-case set (AI engine LLD §31.6.1). Nothing in it talks to a tank; the bridge
-image is byte-identical.
+image is main's code (only the build stamp differs).
 
 1. **Today's numbers** (commit `a09e772`, load 1.2-1.7, 44 min): 40 of 42 as expected, **0 touches**. FIND with
    the ball inside the area 6 / 6 found (median 10.9 s), near the edge 7 of 8; outside the area 7054 (or 7050 when
@@ -4873,3 +4873,9 @@ image is byte-identical.
    rendered); no driver factory (`SimLink` sees the frames); `--sim-start` / `--sim-thing` pick a room's start and
    thing; a motion word in a sim program ends it "not in the sim". The real-time FIND test is opt-in
    (`CQ_SIM_E2E=1`).
+6. **The final review (2026-12-18)** asked for four fixes, all made with a test that failed first: `--sim`'s
+   loopback check is judged on the parsed URL (`127.0.0.1:80@tank.lan` was let through); a room file with a start
+   or thing beyond the walls, the walls the wrong way round or a thing's field missing is refused naming the line; a
+   motion word in a sim program ends "not in the sim" (it ended 7044); the laptop runner wires the settings and
+   self-test hooks as the tank does (a page's `calib` crashed it). Today's numbers stand (no program in the set
+   uses them). Smaller findings are deferred (the comparison's records, the camera echo, the dice per picture).

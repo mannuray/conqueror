@@ -56,6 +56,15 @@ def test_room_file_loads() -> None:
         (BOX + "starts: [[1.0, 0.0, 0]]\nthings: [{cls: ball, x: -1, y: 0}]\n", "start 0"),
         (BOX + "starts: [[-1.0, 0.0, 0]]\nthings: [{cls: ball, x: 1, y: 0}]\n", "thing 0"),
         ("starts: [[0, 0, 0]]\nthings: [{cls: ball, x: 1, y: 0}]\narea_m: 0.1\n", "area_m"),
+        # final review I2: beyond the walls (a typo, 25 for 2.5), and a field missing, named by its line
+        ("starts: [[6, 6, 0]]\nthings: [{cls: ball, x: 1, y: 0}]\n", "start 0 is outside the walls"),
+        ("starts: [[0, 0, 0]]\nthings: [{cls: ball, x: 7, y: 7}]\n", "thing 0 is outside the walls"),
+        (
+            "starts: [[0, 0, 0]]\nthings: [{cls: ball, x: 1, y: 0}]\noutside: {cls: ball, x: 9, y: 0}\n",
+            "outside is outside",
+        ),
+        ("starts: [[0, 0, 0]]\nthings: [{cls: ball, x: 1, y: 0}]\nwalled_in: [0, 25, 0]\n", "walled_in"),
+        ("starts: [[0, 0, 0]]\nthings: [{x: 1, y: 0}]\n", "thing 0.*cls"),
     ],
 )
 def test_bad_rooms_are_refused(tmp_path: Path, body: str, match: str) -> None:
@@ -64,6 +73,13 @@ def test_bad_rooms_are_refused(tmp_path: Path, body: str, match: str) -> None:
     with pytest.raises(RoomError, match=match) as e:
         load_room(f)
     assert "bad.yaml" in str(e.value)
+
+
+def test_walls_the_wrong_way_round_are_refused(tmp_path: Path) -> None:
+    f = tmp_path / "bad.yaml"
+    f.write_text("name: bad\nwalls: [2, -2, -2, 2]\nstarts: [[0, 0, 0]]\nthings: [{cls: ball, x: 1, y: 0}]\n")
+    with pytest.raises(RoomError, match=r"bad\.yaml: walls"):
+        load_room(f)
 
 
 def _unsure_run(seed: int) -> list[list[tuple[float, float]]]:

@@ -1,5 +1,6 @@
 // cq-logo-run's pieces (bridge LLD R37.2, Plan S1): the JSON-lines link, and the bridge wired as on the tank with
 // the laptop's Uno - a program runs, the engine's lease and its deadman, the stop distance, LOOK reaching the sim.
+#include <functional>
 #include <stdlib.h>
 #include <string.h>
 #include <unity.h>
@@ -101,6 +102,32 @@ void test_stdio_link_round_trip() {
   TEST_ASSERT_FALSE(host::StdioLink::parse("not ours").has_value());
 }
 
+// Final review I3: the bridge runs FORWARD / RIGHT / GO itself over DRIVE_RATE (the Lite caps), so no TURN / MOVE
+// frame ever comes - a motion word must still end the run "not in the sim", never a false stuck track (7044).
+void test_a_motion_word_is_not_in_the_sim() {
+  for (const char* src : {"FORWARD 20", "RIGHT 90", "GO"}) {
+    setUp();
+    run(src);
+    step(3000);
+    TEST_ASSERT_TRUE_MESSAGE(host::bridgeBody().motionWord(), src);
+    TEST_ASSERT_TRUE_MESSAGE(ended().find("7044") == std::string::npos, ended().c_str());
+  }
+}
+
+// Final review I4: the settings and tank-app hooks are wired as on the tank (net/link_task.cpp wireSettingsAndTank),
+// so a page's calib / selftest frame gets an answer instead of throwing bad_function_call out of the runner.
+void test_calib_and_selftest_are_answered() {
+  try {
+    host::bridgeText(kPage, "{\"t\":\"calib\",\"id\":5}", g_t);
+    host::bridgeText(kPage, "{\"t\":\"calib\",\"id\":6,\"counts_per_m\":7300}", g_t);
+    host::bridgeText(kPage, "{\"t\":\"selftest\",\"id\":7}", g_t);
+    step(500);
+  } catch (const std::bad_function_call&) {
+    TEST_FAIL_MESSAGE("a hook is not wired");
+  }
+  TEST_ASSERT_TRUE(sent(kPage, "\"id\":6"));  // nack (not the driver) - but answered
+}
+
 void test_say_1_ends_the_run() {
   run("SAY 1");
   step(5000);  // SAY's pause while the words are read
@@ -189,6 +216,8 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_stdio_link_round_trip);
   RUN_TEST(test_say_1_ends_the_run);
+  RUN_TEST(test_calib_and_selftest_are_answered);
+  RUN_TEST(test_a_motion_word_is_not_in_the_sim);
   RUN_TEST(test_find_against_a_scripted_engine);
   RUN_TEST(test_a_silent_engine_ends_the_lease_7052);
   RUN_TEST(test_stop_distance_ends_the_drive_blocked);

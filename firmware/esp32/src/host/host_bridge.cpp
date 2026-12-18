@@ -128,15 +128,56 @@ void wireEvents() {
   P->events.setSinks(sinks);
 }
 
+// FORWARD / RIGHT / ARC / PIVOT / HOME / GO move the body itself, which the sim does not model: the runner ends the
+// run "not in the sim" (the bridge would run them over DRIVE_RATE and see a stuck track, final review I3).
+bool startMotion(int fd, const logo::Action& a, uint32_t now, core::BridgeReason& why) {
+  if (logo::waitsForMotion(a.kind) || a.kind == logo::ActKind::kGo) {
+    P->body.markMotionWord();
+    why = core::BridgeReason::kBodyOffline;
+    return false;
+  }
+  return P->motion.startLogo(fd, a, now, why);
+}
+
+// As net/link_task.cpp wireSettingsAndTank (final review I4): a page's calib / setting / selftest reaches real hooks.
+bool standingStill() {
+  const core::TankSnapshot& s = P->link.snapshot();
+  return !P->motion.active() && P->owner.state() != core::LinkState::kWebDriving &&
+         !(s.slow_valid && s.slow.driving != 0);
+}
+
+bool queueSelfTest(int fd, int32_t id) {
+  core::AckedOp op;
+  op.kind = core::AckedOp::kSelfTest;
+  op.fd = fd;
+  op.id = id;
+  return P->uno.request(op);
+}
+
+void wireSettingsAndTank() {
+  app::SettingsController::Hooks s{};
+  s.motion_active = [] { return P->motion.active(); };
+  s.ota = [] { return P->drive.otaActive(); };
+  s.driver_fd = [] { return P->owner.driverFd(); };
+  s.send_calib = [](int fd) { P->motion.sendCalib(fd); };
+  s.queue_op = [](const core::AckedOp& op) { return P->uno.request(op); };
+  s.free_slots = [] { return P->uno.freeSlots(); };
+  s.set_cpm = [](uint16_t v) { return P->motion.setCpm(v); };
+  s.reset_cpm = [] { P->motion.resetCpm(); };
+  s.reset_roll = [] { P->motion.resetRoll(); };
+  s.set_gyro_scale = [](uint16_t v) { return P->motion.setGyroScale(v); };
+  s.set_game_cap = [](uint8_t p) { P->game.setCap(p); };
+  P->settings.setHooks(s);
+  P->tank.setSelfTestHooks({[] { return !P->link.synced(); }, [] { return !standingStill(); }, queueSelfTest});
+}
+
 void wireLogo() {
   app::LogoController::Hooks h;
   h.claim = [](int fd, uint32_t now) { return P->drive.claim(fd, now); };
   h.keep = [](int fd, uint32_t now) { return P->owner.keepDriving(fd, now); };
   h.ota = [] { return P->drive.otaActive(); };
   h.take = take;
-  h.start_motion = [](int fd, const logo::Action& a, uint32_t now, core::BridgeReason& why) {
-    return P->motion.startLogo(fd, a, now, why);
-  };
+  h.start_motion = startMotion;
   h.stop_tank = [](bool owns, uint32_t now) {
     if (P->motion.active()) P->motion.end(core::MotionEvent::kCancel, now);
     if (owns) P->link.sendStop(now);
@@ -243,6 +284,7 @@ void bridgeBegin(uint16_t stop_mm, uint32_t now) {
   P->router.setSkillHub(&P->skills);
   P->router.setAiPages(&P->pages);
   P->router.setClockUs(nowUs);
+  wireSettingsAndTank();
   wireLogo();
   wireGame();
   wireViews();

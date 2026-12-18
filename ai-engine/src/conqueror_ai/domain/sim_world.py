@@ -99,6 +99,9 @@ def _thing(v: object, where: str) -> Thing:
     if not isinstance(v, dict):
         raise RoomError(f"{where}: needs cls, x, y")
     d = cast(dict[str, Any], v)
+    missing = [k for k in ("cls", "x", "y") if k not in d]
+    if missing:
+        raise RoomError(f"{where}: needs {', '.join(missing)}")
     return Thing(str(d["cls"]), float(d["x"]), float(d["y"]), bool(d.get("dim", False)))
 
 
@@ -139,6 +142,16 @@ def _check(spec: RoomSpec) -> None:
     room, lim = SimRoom(spec.boxes, spec.walls), Limits()
     if not spec.starts or not spec.things:
         raise RoomError("needs starts and things")
+    x0, y0, x1, y1 = spec.walls
+    if x0 >= x1 or y0 >= y1:
+        raise RoomError(f"walls {list(spec.walls)} need x0 < x1 and y0 < y1")
+    places = [(f"start {k}", s.x, s.y) for k, s in enumerate(spec.starts)]
+    places += [(f"thing {k}", t.x, t.y) for k, t in enumerate(spec.things)]
+    places += [] if spec.outside is None else [("outside", spec.outside.x, spec.outside.y)]
+    places += [] if spec.walled_in is None else [("walled_in", spec.walled_in.x, spec.walled_in.y)]
+    for name, x, y in places:  # the walls are slabs: a point beyond them is in no box (final review I2)
+        if not (x0 < x < x1 and y0 < y < y1):
+            raise RoomError(f"{name} is outside the walls")
     named = [(f"start {k}", s) for k, s in enumerate(spec.starts)]
     named += [] if spec.walled_in is None else [("walled_in", spec.walled_in)]
     for name, s in named:

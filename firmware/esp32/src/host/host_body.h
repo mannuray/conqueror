@@ -28,7 +28,8 @@ class HostBody {
   void tick(uint32_t now_ms);                // the bridge's frames answered; the fast telemetry when due
   bool camChanged(float& pan_deg, float& tilt_deg);  // a CAM_SET since the last call: its angles (+ right, + up)
   uint16_t distMm() const { return m_dist_mm; }
-  bool motionWord() const { return m_motion_word; }  // a TURN / MOVE frame came: a motion word (not in the sim)
+  bool motionWord() const { return m_motion_word; }  // a motion word came (not in the sim)
+  void markMotionWord() { m_motion_word = true; }  // the host's start_motion saw one (final review I3)
 
  private:
   void onFrame(const core::FrameView& f, uint32_t now_ms);

@@ -4574,7 +4574,9 @@ classDiagram
   with the same hooks as `net/link_task.cpp` (one `Parts` object per bridge; a test makes a fresh one). Only the
   ports are the host's: the recording `fakes/` for the sockets and the flash, a `CheckBox` checked in place for the
   Logo worker (the engine's things in `Caps`, as on the tank). The test wiring stayed where it was (no shared
-  `HostWiring`): two wirings to keep in step with `link_task.cpp`, the tank's and the laptop's.
+  `HostWiring`): two wirings to keep in step with `link_task.cpp`, the tank's and the laptop's. Checklist: every
+  `g_x.set…` / `g_x->set…` call in `link_task.cpp` has its `P->x.set…` in `host_bridge.cpp` (the final review found
+  `wireSettingsAndTank` missing - a page's `calib` crashed the runner; fixed, tested).
 - **`HostBody`, the laptop Uno (as the Uno Lite):** answers `HELLO_REQ` with the Lite's caps (encoders, audio / LED -
   so the bridge does TURN / MOVE / skill drives itself, as on the tank) and ACKs every acked frame; sends
   `TELEM_FAST` every 20 ms from the newest `sim_telem`: the heading, `yaw_rate` from successive headings (0.1 °/s,
@@ -4582,9 +4584,12 @@ classDiagram
   (`distance_mm` 0 = no echo → 65535) and the **blocked flag while the newest DRIVE / DRIVE_RATE goes forward with
   the sonar at or under the stop distance** - the Uno's brake, so a lease's drive ends `kBlocked` (7024) through the
   bridge's own path. `CAM_SET` (servo 0.1°, 900 centre, right / up the smaller) goes back to degrees for `sim_cam`.
-  A TURN / MOVE frame ends the run "not in the sim".
-- **`cq-logo-run`** (`src/host/runner_main.cpp`, `env:host_runner`; the `bridge` image excludes `src/host/` and is
-  byte-identical): fd 1 = the engine, fd 2 = its own page (hello, `logo_run`, a ping each second). It checks and
+  A motion word (FORWARD / BACK / RIGHT / LEFT / ARC / PIVOT / HOME / GO) is refused at the host's `start_motion`
+  hook and the run ends "not in the sim" (final review I3: the bridge would run it over DRIVE_RATE and the sim,
+  which does not move the body for it, would read a stuck track, 7044).
+- **`cq-logo-run`** (`src/host/runner_main.cpp`, `env:host_runner`; the `bridge` image excludes `src/host/` and
+  is main's code - only the build stamp, time and git hash, differs): fd 1 = the engine, fd 2 = its own page
+  (hello, `logo_run`, a ping each second). It checks and
   starts the program once the engine's hello and things are in (or `--wait-engine-s`, default 10) **and the laptop
   Uno is online** (a run before is refused BODY_OFFLINE); a refused `logo_run` ends it. Its last line:
   `{"fd":0,"end":{"code":N,"s":S,"line":L}}` (code 0 = finished). Loop: 2 ms, as the link task.

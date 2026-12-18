@@ -43,6 +43,14 @@ def test_sim_host_ok() -> None:
         assert sim_host_ok(h), h
     for h in ("192.168.31.167:80", "192.168.31.167", "tank.lan"):
         assert not sim_host_ok(h), h
+    # final review I1: the link's URL is ws://HOST/ws - judge the host websockets would dial, not the text
+    for h in (
+        "127.0.0.1:8080@example.com",
+        "localhost@tank.lan",
+        "127.0.0.1/x@tank.lan:80",
+        "127.0.0.1:80#@x",
+    ):
+        assert not sim_host_ok(h), h
 
 
 def test_sim_refuses_a_real_host(monkeypatch: pytest.MonkeyPatch) -> None:

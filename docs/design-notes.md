@@ -4729,3 +4729,15 @@ What it shows: the models cause the steady 35-100 ms holds, and the worker remov
 does **not** remove every long stall: a few 100-226 ms stalls remain with the models out of the process - other GIL
 users (seeing, the tick, the feed) or the busy laptop, as the review suspected. So Spec 12 is worth building but is
 not the whole fix; the remaining stalls need their own look (py-spy during a run) before 7052 can be called solved.
+
+## 297. The review's Uno firmware flashed and floor-checked (2026-12-18)
+
+- The Pi `yantra` had dropped off the network: weak power (red LED flickering; `vcgencmd get_throttled` 0x50005,
+  under-voltage now). Two avrdude writes from it broke off at 82 % / 38 % ("programmer is not responding"). The Pi
+  came back at 192.168.31.215 once powered better, but still reported under-voltage.
+- Flashed instead from the Ubuntu laptop at 192.168.31.8 (`metallonudo@`, CH340 on `/dev/ttyUSB0`, avrdude from
+  `~/.platformio`), S1 off: `cdc530b` (30 512 B, 94.6 % of flash) written and verified. With S1 on again the bridge
+  reports the Uno synced, commit `cdc530bb`, protocol 3, 250 000 baud.
+- Floor check on `/logo` (a new unsaved program): `FD 50 / RT 90 / LT 90 / BK 50 / SAY HEADING` - done, every line in
+  turn (2 s / 2 s / 1 s / 3 s), heading -2.56° at the end. The Uno's refactors (route table, drive pipeline, one TX
+  helper, setFast / setSlow, fewer divisions) drive as before.

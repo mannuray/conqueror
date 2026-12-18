@@ -7,8 +7,8 @@ using TaskFn = void (*)();
 
 struct Task {
   TaskFn fn;
-  uint32_t period_us;
-  uint32_t phase_us;     // first run at start + phase: keeps heavy tasks out of the same pass
+  uint16_t period_q;     // the period in 2.5 ms steps (review 2026-12-14 U3: every period is one)
+  uint16_t phase_q;      // first run at start + phase (2.5 ms steps): keeps heavy tasks out of one pass
   uint32_t next_due_us;  // set by start()
 };
 

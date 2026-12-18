@@ -11,28 +11,21 @@ from collections.abc import Callable
 from typing import Protocol
 
 from conqueror_ai.domain.drive.curves import Command
-from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut
+from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, TickSink
 from conqueror_ai.domain.ports import Driver
 
 TICK_S = 0.2  # tick at least this often, with or without a new picture
 
 
-class TickLog(Protocol):
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None: ...
-
-
-class TickView(Protocol):
-    """Draws a tick (the viewer, Plan Z8): called after the command is sent, never before it."""
-
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None: ...
+TickLog = TickSink  # the decisions log
+TickView = TickSink  # draws a tick (the viewer, Plan Z8): called after the command is sent, never before it
 
 
 class Pictures(Protocol):
-    t0: float
+    @property
+    def t0(self) -> float: ...
+
+    def begin(self) -> None: ...
 
     async def next_picture(self, timeout_s: float) -> object: ...
 
@@ -77,6 +70,7 @@ class SkillRunner:
         """Until the skill ends, the tank refuses, or a link fails: the result and its detail (the refusal,
         the failure, why the map went stale)."""
         t0 = self.perception.t0
+        self.perception.begin()
         try:
             while True:
                 if self.driver.refused is not None:

@@ -6,7 +6,7 @@ reads; the memory comes back pruned."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from numpy.typing import NDArray
@@ -51,12 +51,7 @@ class Home:
         high = np.where(room.high > b, room.high, 0.0).astype(np.float32)
         seen = room.seen | room.seen_before
         runs = ((*earlier.runs, run_id) if earlier is not None else (run_id,))[-KEEP_RUNS:]
-        kept = [t for t in memory.things() if not t.gone and t.run_id in runs]
-        kept.sort(key=lambda t: -t.seen_wall_s)
-        things: list[Remembered] = []
-        for t in kept:
-            if sum(1 for k in things if k.word == t.word) < KEEP_PER_WORD:
-                things.append(t)
+        things = [replace(t) for t in memory.kept(runs, KEEP_PER_WORD)]  # copies: saved while the run goes on
         kept_places = tuple(places) if places is not None else (earlier.places if earlier is not None else ())
         return Home(
             low, high, seen.copy(), room.cell_m, room.settings.size_m, runs, tuple(things), kept_places

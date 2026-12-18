@@ -16,9 +16,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.domain.feed import encode_map
+from conqueror_ai.domain.map_view import note_points
 from conqueror_ai.domain.memory import NEVER, Remembered
 from conqueror_ai.domain.places import Place, Places, Refusal, where_words
-from conqueror_ai.domain.room_map import MapSnapshot, note_points
+from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.room_picture import Trail, crop, kinds, png
 from conqueror_ai.domain.types import Pose
 
@@ -86,7 +87,8 @@ class RoomFeed:
         area: tuple[float, float, float] | None,
         notes: dict[str, object],
     ) -> None:
-        """~10 Hz from FeedPublisher.run: the trail always; the map and room only for pages showing ROOM."""
+        """~10 Hz from FeedPublisher.run: the trail always; the map and room only for pages showing ROOM,
+        looked at twice a second (one snapshot for both: the map goes out at most once a second anyway)."""
         if pose is not None:
             self.trail.add(pose.x_m, pose.y_m)
         rooms = self.server.rooms()
@@ -94,6 +96,8 @@ class RoomFeed:
         self._had = rooms
         if not rooms:
             self._kinds, self._room = None, None
+            return
+        if not new and now_s - self._room_s < ROOM_EVERY_S:  # nothing may go yet: no snapshot (review E-E9)
             return
         w = self.world()
         if w.snap is not None:
@@ -112,8 +116,6 @@ class RoomFeed:
                     }
                     self.server.room_frame(encode_map({**head, "w": c.w, "h": c.h}, png(c)))
                 self._kinds, self._map_s = k, now_s
-        if not new and now_s - self._room_s < ROOM_EVERY_S:  # built only when it may go (GO THERE spots cost)
-            return
         room = self._room_msg(w, pose, area, notes)
         if new or room != self._room:
             self.server.send_rooms(room)

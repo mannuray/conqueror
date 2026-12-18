@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 
 import numpy as np
@@ -266,3 +267,176 @@ async def test_the_picture_goes_to_the_page_even_when_seeing_fails() -> None:
         stop.set()
         await p.close()
         await bridge.stop()
+
+
+# ---- Perception owns its picture loop (review S-E6)
+async def test_pictures_go_into_the_world_with_no_reader() -> None:
+    """Between serve's words nobody reads: the loop still puts each picture into the World."""
+    bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
+    await bridge.start()
+    stop = asyncio.Event()
+    w = world()
+    p = Perception(
+        BridgeLink("127.0.0.1", bridge.ws_port),
+        MjpegSource("127.0.0.1", bridge.stream_port),
+        w,
+        None,
+        None,
+        None,
+    )
+    try:
+        p.start(stop)
+        for _ in range(100):
+            if w.last_frame is not None and p.last_picture_s > 0:
+                break
+            await asyncio.sleep(0.02)
+        assert w.last_frame is not None and p.last_picture_s > 0
+        got = await p.next_picture(1.0)  # one finished since the reader last read: at once
+        assert got is not None
+    finally:
+        stop.set()
+        await p.close()
+        await bridge.stop()
+
+
+async def test_a_picture_never_goes_into_the_world_while_the_guard_is_held() -> None:
+    """The World changes only under the guard (serve: the skill's tick lock): a 'tick' holding it in its
+    thread keeps every picture out until it lets go (review S-E6 requirement 1)."""
+    bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
+    await bridge.start()
+    stop = asyncio.Event()
+    w = world()
+    lock = threading.Lock()
+    calls: list[tuple[float, bool]] = []  # when on_picture ran, and whether the guard was held then
+    real = w.on_picture
+
+    def spy(
+        f: Frame, rgb: NDArray[np.uint8], dets: list[Detection], cam: CameraModel | str | None = None
+    ) -> CameraModel | str:
+        calls.append((time.monotonic(), lock.locked()))
+        return real(f, rgb, dets, cam)
+
+    w.on_picture = spy  # type: ignore[method-assign]
+    p = Perception(
+        BridgeLink("127.0.0.1", bridge.ws_port),
+        MjpegSource("127.0.0.1", bridge.stream_port),
+        w,
+        None,
+        None,
+        None,
+    )
+    p.guard(lock)
+    held: list[float] = []
+
+    def tick() -> None:  # a skill's tick in its worker thread
+        with lock:
+            held.append(time.monotonic())
+            time.sleep(0.4)
+            held.append(time.monotonic())
+
+    try:
+        p.start(stop)
+        assert await p.next_picture(2.0) is not None
+        await asyncio.to_thread(tick)
+        await p.next_picture(1.0)
+        assert calls and all(locked for _, locked in calls)  # each under the guard (the loop held it)
+        assert not [t for t, _ in calls if held[0] < t < held[1]]  # none while the tick held it
+    finally:
+        stop.set()
+        await p.close()
+        await bridge.stop()
+
+
+async def test_closing_while_waiting_for_the_guard_leaves_it_free() -> None:
+    """The loop waits for a ticking skill off the event loop; closed meanwhile, the guard is not kept held."""
+    bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
+    await bridge.start()
+    stop = asyncio.Event()
+    lock = threading.Lock()
+    p = Perception(
+        BridgeLink("127.0.0.1", bridge.ws_port),
+        MjpegSource("127.0.0.1", bridge.stream_port),
+        world(),
+        None,
+        None,
+        None,
+    )
+    p.guard(lock)
+    lock.acquire()  # a long tick
+    try:
+        p.start(stop)
+        await asyncio.sleep(0.5)  # a picture is waiting for the guard
+        assert p.world.last_frame is None
+        stop.set()
+        await p.close()
+    finally:
+        lock.release()
+        await bridge.stop()
+    assert lock.acquire(timeout=1.0)  # the waiting thread took it and let it go
+    lock.release()
+
+
+async def test_a_question_taking_the_guard_on_the_loop_never_hangs() -> None:
+    """The guard is only ever held by a thread that lets go by itself or by code on the event loop that
+    doesn't await: a picture waiting for a tick must not take it in a thread that needs the loop to let go,
+    or a question's copy of the run's memory (`with tick_lock` on the loop) would hang the engine."""
+    bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
+    await bridge.start()
+    stop = asyncio.Event()
+    lock = threading.Lock()
+    p = Perception(
+        BridgeLink("127.0.0.1", bridge.ws_port),
+        MjpegSource("127.0.0.1", bridge.stream_port),
+        world(),
+        None,
+        None,
+        None,
+    )
+    p.guard(lock)
+
+    def tick() -> None:
+        with lock:
+            time.sleep(0.3)
+
+    try:
+        p.start(stop)
+        assert await p.next_picture(2.0) is not None
+        ticking = asyncio.create_task(asyncio.to_thread(tick))
+        await asyncio.sleep(0.1)  # a picture now waits for the tick
+        time.sleep(0.4)  # the loop busy (a question) while the tick lets go
+        got = lock.acquire(timeout=0.5)  # as `with tick_lock:` on the loop
+        if got:
+            lock.release()
+        assert got
+        await ticking
+    finally:
+        stop.set()
+        await p.close()
+        await bridge.stop()
+
+
+class _FailOnceCam:
+    """A camera whose first picture fails, then goes quiet."""
+
+    def __init__(self) -> None:
+        self.n = 0
+
+    async def next_frame(self) -> Frame:
+        self.n += 1
+        if self.n == 1:
+            raise RuntimeError("one bad picture")
+        await asyncio.sleep(3600)
+        raise AssertionError
+
+
+async def test_a_picture_error_from_before_a_word_does_not_fail_it() -> None:
+    """Review 2026-12-15: an error between words was kept and failed the next word's first picture (main said
+    it and went on). `begin()` (a word starts) drops an error already waiting; a later one still raises."""
+    p = Perception(None, _FailOnceCam(), world(), None, None, None)  # type: ignore[arg-type]
+    stop = asyncio.Event()
+    task = asyncio.create_task(p._pictures(stop))  # pyright: ignore[reportPrivateUsage]
+    await asyncio.sleep(0.5)  # between words: nobody reads
+    p.begin()
+    assert await p.next_picture(0.2) is None  # no picture, not the old error
+    stop.set()
+    task.cancel()

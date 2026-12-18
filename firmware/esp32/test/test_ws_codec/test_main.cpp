@@ -723,8 +723,33 @@ void test_codec_failed_no_frame_no_place() {
   TEST_ASSERT_EQUAL_STRING("attic", c.thing);
 }
 
+// Review E-B6: the httpd task's kind-only reader never says no to a text the full parse reads as a stop.
+void test_maybe_stop_never_misses_a_stop() {
+  const char* corpus[] = {
+      "{\"t\":\"stop\"}", "{\"t\":\"stop\",\"id\":7}", "{\"id\":7,\"t\":\"stop\"}", " { \"t\" : \"stop\" } ",
+      "{\"t\":\"stop\",\"id\":3,\"press\":true}", "{\"press\":true,\"id\":3,\"t\":\"stop\"}",
+      "{\"things\":[[\"a\",\"b\"],{\"x\":\"}\"}],\"t\":\"stop\"}", "{\"name\":\"q\\\"t\",\"t\":\"stop\"}",
+      "{\"t\":\"drive\",\"t\":\"stop\"}", "{\"t\":\"stop\",\"t\":\"drive\"}", "{\"t\":\"stop\",\"id\":2.5}",
+      "{\"v\":1e2,\"t\":\"stop\"}", "{\"t\":\"stop\",\"page\":{\"port\":8770}}", "{\"t\":\"stop\"}GARBAGE",
+      "{\"t\":\"drive\",\"v\":40,\"w\":-12}", "{\"t\":\"ping\",\"t0\":123.5}", "{\"t\":\"hello\",\"client\":\"stop\"}",
+      "{\"client\":\"ai-skills\",\"t\":\"hello\",\"things\":[]}", "{\"t\":\"skill_drive\",\"id\":4,\"v\":10}", "{}", "",
+      "{\"t\":5}", "{\"t\":\"sto\"}", "{\"t\":\"stopx\"}", "not json", "{\"t\":\"stop\"", "{\"x\":[1,2,{\"t\":\"stop\"}]}",
+  };
+  int stops = 0;
+  for (const char* s : corpus) {
+    const bool stop = P(s).kind == WsCmdKind::kStop;
+    stops += stop ? 1 : 0;
+    if (stop) TEST_ASSERT_TRUE_MESSAGE(cq::core::wsMaybeStop(s, strlen(s)), s);
+    TEST_ASSERT_EQUAL_MESSAGE(stop, cq::core::wsIsStop(s, strlen(s)), s);
+  }
+  TEST_ASSERT_TRUE(stops >= 10);
+  const char* drive = "{\"t\":\"drive\",\"v\":40,\"w\":-12}";
+  TEST_ASSERT_FALSE(cq::core::wsMaybeStop(drive, strlen(drive)));  // a drive is never parsed twice
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_maybe_stop_never_misses_a_stop);
   RUN_TEST(test_drive);
   RUN_TEST(test_drive_clamps_and_rounds);
   RUN_TEST(test_drive_needs_v_and_w);

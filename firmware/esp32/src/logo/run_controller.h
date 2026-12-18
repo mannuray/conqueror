@@ -13,6 +13,7 @@
 #include "logo/odometry.h"
 #include "logo/program.h"
 #include "logo/vm.h"
+#include "logo/wire_types.h"
 
 namespace cq {
 namespace logo {
@@ -36,16 +37,7 @@ struct RunConfig {
 
 // kAsking: a question (SEE? / HOWFAR) is out to the laptop; kSkill: a FIND / WANDER / EXPLORE / SETXY runs there.
 enum class RunState : uint8_t { kIdle, kRunning, kMotion, kWaiting, kAsking, kSkill, kPaused, kEnded };
-// How a skill ended on the laptop (Tank Logo LLD §24.2); tank-side endings come through onMotionEvent.
-enum class SkillEnd : uint8_t { kDone, kNotFound, kLost, kOutsideArea, kNoWay, kBlocked, kUnknownThing, kStale, kLearning, kRefused, kCaught, kNoFrame, kNoPlace };
 enum class RunEvent : uint8_t { kLogoStop, kStep, kBatteryLow, kTilt };
-// skill_done's extras (Tank Logo LLD §29.3): a new move's end word, LOOKSTILL / CHECK's value.
-struct MoveEnd {
-  gen::EndWord ended = gen::EndWord::kNone;  // kNone: none sent (a done move is "done")
-  bool has_value = false;
-  bool value = false;
-};
-
 // What the host does now: at most one action, a line event, or the ending.
 struct RunOut {
   bool act = false;  // carry out `action` (kSpeed / kUntilStart are for the trace only)

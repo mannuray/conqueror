@@ -102,7 +102,7 @@ void Simulator::ai(const Action& a, SimResult& r) {
   if (toSpot(a)) setxy(a);
   else m_guess = true;
   m_ms += skillMs(a);
-  if (a.skill == SkillKind::kLookStill || a.skill == SkillKind::kCheck) m_vm.resume(Value{VTag::kBool, 0});
+  if (givesValue(a.skill)) m_vm.resume(Value{VTag::kBool, 0});
 }
 
 void Simulator::area(const Action& a, SimResult& r) {
@@ -110,18 +110,14 @@ void Simulator::area(const Action& a, SimResult& r) {
   r.areas[r.n_areas++] = PlanArea{static_cast<int32_t>(lround(m_pose.x)), static_cast<int32_t>(lround(m_pose.y)), a.area_m};
 }
 
-// SETXY and GOTO / GOTO.NEAR / GOTO.FOR to a spot (not a place name): a known end, drawn as a line.
-bool Simulator::toSpot(const Action& a) {
-  if (a.skill == SkillKind::kGoto) return !a.by_place;
-  return a.skill == SkillKind::kSetxy || a.skill == SkillKind::kGotoNear || a.skill == SkillKind::kGotoFor;
-}
+// A word with a "to" key (SETXY, GOTO / GOTO.NEAR / GOTO.FOR) to a spot, not a place name: a known end, a line.
+bool Simulator::toSpot(const Action& a) { return hasKey(engineWord(a.skill), gen::WireKey::kTo) && !a.by_place; }
 
-// The time a skill may take beyond its driving: WANDER / FOLLOW / GOTO.FOR their seconds, LOOKSTILL its look.
+// The time a skill may take beyond its driving: its seconds (WANDER / FOLLOW / GOTO.FOR), its look (LOOKSTILL).
 uint32_t Simulator::skillMs(const Action& a) {
-  if (a.skill == SkillKind::kWander || a.skill == SkillKind::kFollow || a.skill == SkillKind::kGotoFor) {
-    return a.seconds * 1000u;
-  }
-  return a.skill == SkillKind::kLookStill ? a.ms : 0;
+  const gen::EngineWord& w = engineWord(a.skill);
+  if (hasKey(w, gen::WireKey::kS)) return a.seconds * 1000u;
+  return hasKey(w, gen::WireKey::kMs) ? a.ms : 0;
 }
 
 // The preview's answer to a question: FALSE for the yes / no ones, -1 for HOWFAR, [] for the rest (no spot known).

@@ -4629,3 +4629,149 @@ Engine suite on the result: 1234 passed; ruff and pyright clean.
 
 ## 285. Whole-code review: SOLID, structure, efficiency (owner 2026-12-14)
 Owner: "do a deep review of the code and check SOLID violations and efficiency and optimization." Four read-only reviewers (engine domain; engine app / adapters; bridge + web; Uno + generators + tools), main at `4f0449c`; the report is `docs/reviews/2026-12-14-solid-efficiency-review.md`. Headlines: three engine behaviour bugs (FOLLOW's speed drops on every replan; the game skills ramp on a fixed 0.1 s; ESCAPE / FOLLOW drive their route without the play area); the Uno Lite over its own size budget with no gate in the build (six measured fixes bring it 1 176 B under); drive ticks 2.7× faster by vectorising the footprint cost (same paths); the home save on the event loop; ~50 KB of the bridge's internal RAM movable to PSRAM; `RoamSkill`, `ServeApp`, `link_task.cpp` and `CommandRouter` grown past their designs. Nothing changed yet: the owner picks what to do.
+
+## 286. Review fixes: the game skills' bugs, the Uno back under budget, the PID range (owner 2026-12-14: "yes")
+From the whole-code review (§285, `docs/reviews/2026-12-14-solid-efficiency-review.md`), branch `fix-review-bugs`, each with a test that failed first where a test can reach it:
+1. **B1 FOLLOW keeps its speed on a replan:** the new route starts from the current command and keeps the progress watch and ways out (was: from STOP - the 30 → 18 cm/s sawtooth, the rest of §247's "jerky"; a wedged FOLLOW never began its ways out).
+2. **B2 the game skills ramp by the real time between ticks** (clamped at `MAX_TICK_S`), not a fixed 0.1 s: ESCAPE's back-off now accelerates at the owner's 25 cm/s² (§263) at any picture rate.
+3. **B3 ESCAPE and FOLLOW drive their routes inside the play area:** the run's area goes to the route they build (`area_of`), so its cost map is the run's (LLD §28.3).
+4. **B4 the Uno Lite back under budget:** 31 602 → **30 434 B flash**, 1 564 → **1 494 B static RAM** (limits 30 720 / 1 536; Uno Lite LLD §24); every build now runs the size gate and fails over it. The six savings change no defaults or safety rules; the Uno-only direct Timer0 PWM keeps `analogWrite`'s off-state (pin disconnected and low at 0). **Needs a stand check after the USB flash** (both tracks both ways, stop, STOP) - the motor output path changed.
+5. **B5 `pid_rate_kp` / `pid_heading_kp` max 60 000** in `settings.yaml` (was 100 000; the Lite keeps them in 16 bits and refused more): the bridge's settings page now offers what the Uno takes. Takes effect on the bridge at its next flash.
+Not changed: the Mega's PWM (`analogWrite`, its D5 / D6 are on other timers).
+
+## 287. Quicker drive ticks, the home saved off the event loop (owner 2026-12-14: "yes", review E-E1 / E-E2 / E-E3)
+1. **The fan's readings along a move, all poses at once** (`Footprint.world_all`; `highest_cost`, `mean_cost` and `turn_ok`'s seen-floor check on one (poses × outline points) array instead of a Python loop per pose / point). A test compares them with the old pose-by-pose code on 150 random moves over a marked, partly unseen map: the same numbers and the same yes / no to every turn. Sim (60 s, the same laptop, load ~5): **wander tick mean 14.2 → 5.1 ms, explore 11.5 → 5.4 ms; paths identical (13.2 m, 10.7 m)**.
+2. **The home is written in a worker thread during a session:** the home is made on the loop (a copy), then compressed and `fsync`ed by one writer task; a newer home waiting replaces an older one, so the file ends as the newest. Was: 7-35 ms on the event loop, in the `skill_run` handler just before the first word's lease frames (deadman 300 ms), stalling telemetry and the game's person stream. The session's last save, when the helper stops, waits for a write in flight and stays where it was.
+
+## 288. All the review's remaining items, then one tank test (owner 2026-12-14: "first finish all the fix then we will test in one go")
+The rest of `docs/reviews/2026-12-14-solid-efficiency-review.md` (after §286-§287) is built now, before any tank check; the owner's word stands for the plan of each structural item (normally design first). Four builders, one branch each off `fix-review-bugs`, merged back into it: **engine domain** (E-E5, E-E6, E-E8, S-E1, S-E2, S-E8), **engine app** (E-E4, E-E7, E-E9, S-E3..S-E7, S-E9), **bridge + web** (S-B1..S-B5, E-B1..E-B6, S-W1), **Uno + protocol + tools** (U7..U10, the `setFast` copy). Rules for all: behaviour unchanged unless the item is a bug; no wire-protocol change; no safety feature weakened; the Uno stays under its size gate; every suite green; nothing flashed. Then one tank test of the whole branch: the Uno by USB (stand), the bridge by OTA, the floor.
+
+## 289. The review's remaining items built (2026-12-14, the four branches merged into `fix-review-bugs`)
+Per `docs/reviews/2026-12-14-solid-efficiency-review.md`; everything below is on `fix-review-bugs`, none of it tank-checked yet (one tank test for all, §288).
+1. **Engine domain** (`review-engine-domain`): sonar arcs in one pass (3.9 m echo 4.2 → 0.7 ms, same cells); wander's reach check a connected component (6.6 → 0.08 ms, same cells); cost maps, route grids and the frontier shared while the map's layers are unchanged (compared by content, no version counter to forget; 1.1 → 0.09 ms a tick standing still); `RoutePlanner` without hidden state; one `SkillClock` (dt, stale rule, ramp) for roam / chase / moves / games; `Planner.slowed()` / `with_lim()` copying every setting (the chase's slow planner now keeps spin_from_deg / blind_spin / unknown_slows - no effect today, every planner is built with the defaults); two pan-step names; **`RouteFollower`** for SETXY, GOTO, FOLLOW and ESCAPE (with `retarget()`), no reach-ins left - **partly**: WANDER / EXPLORE / FIND still drive with their own copy (a waypoint mode is the next step, after the tank test); lens tables per calibration (no global caches), the map's drawing in `map_view.py`, `Phase` / `RoamState` enums, neutral settings types, shared constants, `goals.frontier` public. Checked by recording every skill tick of 255 tests before and after each change: identical. **Kept on purpose, for the owner to decide:** GOTO still puts every glimpse into the run's book (LOOKFOR or not), and a LOOKFOR thing seen outside the play area still adds an edge candidate.
+2. **Engine app** (`review-engine-app`): the decisions log writes a layer only when it changed (`same` / `flip` / a keyframe every 100 ticks): **~17.5 → ~1 KB a tick** on real recordings, replay identical, old logs read; the /ai feed's JPEG made only when a page takes it (1.33 → 0.02 ms in the picture step); RoomFeed snapshots only when due; the person stream wakes on events (0 wake-ups a second with no game, ≥ 10 Hz in a game, R34.2 kept); `domain/see.py`, `adapters/jpeg.py`, `app/paths.py`, `app/home.py`, `app/words.py` (one factory, one log head for cq-drive and serve; no `drive` ↔ `serve` cycle, World imports no CLI); the **`WORDS` table** of `WordSpec` rows (a new word is one row); `SkillOut.found`, `World.start_word / end_word / load_home`; **ServeApp split** into `WordSession`, `Asker` (+ `Notes`), `HomeKeeper`, `PageHub` (serve.py 841 → 456 lines); one `SEEN_S`, one `TickSink`. **Skipped: S-E6** (Perception owning its loop) - it changes when pictures reach the World against the runner's 200 ms tick and the lease's 300 ms deadman, and can't be checked without the tank. **Behaviour changes:** the live memory is pruned at each home save like the saved copy (newest 5 per word); the ROOM map can go out up to 0.5 s later; the person estimate goes out right after its picture (was within a 20 ms poll).
+3. **Bridge + web** (`review-bridge`): **internal static RAM 122 236 → 78 620 B** (the log, replies, SkillHub, the router in PSRAM; the out queues → one 24 KB PSRAM byte ring); memory and stack high-water in the status log and a new `mem` key in `/info`; a kind-only STOP pre-check (never misses a STOP: unreadable counts as maybe); one `tds` per frame; list chunks of ~1 KB; **ETag / 304** for the pages (`no-cache` kept); `GameController` owns the game's rules (blocked → done, stall → caught, caught / ask-back), `ClientLifecycle` the close fan-out (link_task.cpp 395 → 377 lines); `MotionController` owns its calibration (a gyro scale outside 9000-11000 is no longer saved; the page already refused it); `SkillServerController`; SkillHub as `ThingsStore` + `DriveLease` + `AskSlot`; `logo/wire_types.h` breaks the core ↔ logo include loop; /logo and /ai drawing (rAF, cached colours, one frame in flight, the ROOM cells offscreen, `driven` thinned); one battery curve / WiFi mapping (`vitals.js`); the page budget policy written in `pack_web.py`. **Behaviour change:** all outgoing messages in one order (a big reply no longer overtakes earlier small ones; per client as before). **Stopped: S-B4** (one generated descriptor per engine word) after its guard: a golden host test pins every word's wire JSON and Logo text; the table itself needs a schema in `words.yaml` (the wire is irregular: `run` on some words, `place` vs `to`, seconds vs `ms`, `to` vs `at`) - a language-spec design, later.
+4. **Uno + protocol + tools** (`review-uno`): protogen emits each frame's `kAck` / `frameAcked()`, used by both firmwares; one `FrameTx<Link>` send helper for the Lite and the Mega (room checked before a seq is spent); the Lite's frames as one PROGMEM route table; **the Lite's drive pipeline (`driveStepLite`) host-tested** in its safety order (latch → ramp reset → caps; 8 tests that fail if the order changes); fewer 32-bit divisions (each checked against the old maths); one `setFast`; tools: `bridge_echo`'s client on `websockets` (answers pings), a public `logo.check`, logogen in UTF-8. **Uno: 30 512 / 30 720 B flash, 1 500 / 1 536 B RAM.** Skipped: a shared write/check loop for the two generators (separate packages, ~15 lines).
+
+## 290. The last five review items now too (owner 2026-12-14: "why they need to wait for the test?")
+No reason to wait: built now, checked in the same one tank test. (1) S-E1's rest: a waypoint mode on `RouteFollower` so WANDER / EXPLORE / FIND drive through it; (2) S-E6: Perception owns its loop (its timing against the 300 ms deadman is checked on the tank); (3) S-B4: one generated descriptor per engine word from a schema in `logo/spec/words.yaml` (the lead's design, recorded with it; the golden wire test proves the bytes unchanged); (4) the HTML pages in the size check; (5) one write/check loop for protogen and logogen. Two builders: engine (1, 2) and bridge / generators (3, 4, 5).
+1. **Built (2026-12-15).** Each item merged as its own merge commit into `fix-review-bugs` (S-E6 alone in `1a14dd5`, revertable with `git revert -m1` if the floor run shows holds). The last state that passed every suite before §290 is `db2a767`.
+   - **S-E1 rest (`ee78195`):** WANDER / EXPLORE / FIND drive through a waypoint `RouteFollower` (no finish, no patience, no no-route timer; a new waypoint keeps the pan, clock and stand); RoamSkill's copy of the drive is gone, its cmd / state / route / dest are its follower's; SETXY takes a follower built by the caller (17 → 13 constructor parameters). Every skill tick of 261 tests (32 459 ticks) identical before and after.
+   - **S-E6 (`1a14dd5`):** Perception runs its own picture loop; `world.on_picture` / `apply` run under the skill's tick lock, taken by polling on the event loop (a thread waiting on the loop's behalf would hang it - pinned by a test). **Rule: the tick lock is only held by a worker thread that lets go by itself, or by event-loop code that doesn't await.** Drive-frame gaps on a fake bridge with real pictures: median 84 ms, max ≤ 112 ms (before: max up to 158 ms with questions); none over 300 ms. Behaviour: the next picture is worked on while the skill ticks; cq-map / cq-objects get the newest picture (a slow reader skips some). **Re-measure the drive-frame gaps on the floor during a GOTO.**
+   - **S-B4 (`254cba3`, with S-W1 and U10):** each engine word's wire details once, in `words.yaml`'s `wire:` blocks (Tank Logo LLD §29.10 - **the lead's schema, for the owner to veto**); logogen emits the table and the bridge's 4 hand-kept copies are gone; wire bytes unchanged (the golden test); bridge flash −1 KB. A test checks the engine's `WORDS` against `words.yaml` (it found `run_ready` named unlike the wire's `run`: harmless, rename later).
+   - **S-W1 rest:** web `*.html|js|css` under `size_check.py`'s line rule (400 lines; logo 780, ai 920, basic_drive 980, settings 1050 from today's sizes); the manifest gets a 384 B gzip budget.
+   - **U10 rest:** `tools/gencheck` holds the one write / check loop both generators use (output byte-identical).
+
+## 291. A second review of `fix-review-bugs` (owner 2026-12-15: "so do one more reviwe")
+Three fresh read-only reviewers over the whole branch against main (engine; bridge + web; Uno + protocol + tools). **Nothing serious:** no safety path weaker (STOP, deadman, lease, caught / keep-away, engine-lost, game keep-out, obstacle brake, envelope, latch all as on main), every engine word's wire JSON checked by hand (28 match), the Uno's PWM at 0 disconnects the output like `analogWrite(0)`, routing and acks match main frame by frame. Found and fixed (each with a test that failed first where it is behaviour):
+1. **A picture error between words failed the next word** (`stale`, 7064): Perception kept it for the next reader. `Perception.begin()` (a run starts) drops an error already waiting; one during the word still ends it.
+2. **A replay could differ from the live run:** a cost map with a thing's marks set aside was kept across ticks under its 1 cm key but built from the first tick's exact centre. Now built from the rounded centre, so live and replay agree (≤ 5 mm).
+3. **A second Ctrl-C skipped the home's final save** while it waited for a write in flight: the final save now always runs, then the cancel goes on.
+4. Small: `/ai` closes the camera picture of a frame that fails to read; `inPsram` stops plainly if boot memory runs out (was a null object); a wrong comment (event log); the Uno size gate prints one line; Perception's `guard` docstring (telemetry is still unguarded, as on main).
+**Left as they are (noted):** the one outgoing ring has no room reserved for big replies - a stalled client can make a Log-tab / tank reply drop (counted, the page asks again; STOP is not on this path); a dropped word's home save can wait milliseconds for the orphaned tick; the ROOM map can go out up to 0.5 s later; cq-objects' viewer can pair a picture with the next one's boxes; Uno static RAM 1 500 / 1 536 B (the next RAM addition hits the gate); `frameUse` / `needsAck` only used by tests; SkillHub mostly forwards; the game hooks stored twice; RoamSkill keeps its state words in its follower's `phase`. **Check at the tank test:** `tools/smoke` `bridge_echo.py ws` against the real bridge (the new client).
+
+## 292. The combined tank test, part 1 (2026-12-16), and GOTO turns round over unseen floor
+
+`yantra` was off the network, so the Uno's new firmware is not flashed yet (the new bridge works with the old Uno: nothing changed on the wire). The bridge (`df6ffe4`) went on over WiFi; the helper ran from `fix-review-bugs`, recording `review-floor-1..3`.
+
+1. **Bridge checks pass.** Every page 200 at its packed size and **304** on a reload (ETag); `mem` in `/info` (121 KB internal free, 77 KB largest block, 6.9 MB PSRAM free, every task's stack with room); `tools/smoke/bridge_echo.py ws` against the real bridge: welcome, pong, tf 10.2 Hz, STOP acked, a bad command refused, port 3333 closed.
+2. **Floor:** `SPIN 90` ended at `HEADING` 90.7 and 90.56 (the §283.5 coast stop); `GOTO [0 30]` ended `done` at `0 30`; `GOTO.FOR [0 100] 10` with `LAUNCH [REPEAT 20 [SAY EDGES]]` ended `done` at `-1 99`; drive ticks median 73-81 ms, longest 204 ms.
+3. **One 7052 (the first GOTO after a SPIN):** a 447 ms hole in what the laptop received. The bridge's own stamps run every 20 ms through it (it sent on time; the messages arrived together, late), and the engine still ticked inside it. Not reproduced: a second watcher for 2 min saw no gap over 250 ms, the ping none over 150 ms; `PYTHONASYNCIODEBUG=1` showed loop steps of at most 0.24 s (the bridge link reading a burst). **An A/B build without S-E6** (Perception's own loop, branch `ab-no-se6`, not merged) had a longer longest tick gap (338 ms) than the review branch (204-238 ms), so S-E6 stays. The engine's longest gaps sit near the 300 ms deadman on both builds (and on main: 180 ms on the N11 runs, three holes over 300 ms in 3 h) - a margin to watch, never to be fixed by raising the deadman.
+4. **Found: a GOTO to a spot behind drove away first.** After `SPIN 180` (the run's frame unchanged) `GOTO [0 30]` aimed behind the tank: it drove 48 cm the wrong way in a wide curve, turned and came back (10 s, not 2); after `SPIN 90` it drove off to the side (the 7052 run). The planner turns on the spot only over seen floor, and after a spin most of the floor round the tank is unseen. Old behaviour (the rule was not touched by the review); the N11 checks always started with the spot ahead.
+5. **Decision (owner 2026-12-16, "yes"): GOTO / GOTO.NEAR / GOTO.FOR turn on the spot over unseen floor too**, as SPIN does (§283.1) and ESCAPE's run: `Planner.blind()`, the same planner with `blind_spin` on; things on the map still stop the turn. SETXY and the roaming skills keep the old rule. Tests: `test_goto_turns_round_over_unseen_floor_to_a_spot_behind` (failed first with the floor's very command, `[18, 1.81]`), `test_goto_turns_round_only_where_the_map_has_room`.
+6. Still to do in the combined test: the GOTO behind again on the floor, FOLLOW / ESCAPE, WANDER, FIND; the Uno flash and stand check when `yantra` is back.
+7. **Floor retest (2026-12-16, `a3f6408`):** `AREA 2  SPIN 180  GOTO [0 30]` - the GOTO turned on the spot first (its first commands `[0, -65]`), never went the wrong way (x from 0 to 0.27 m), and ended `done` at `POS 0 30` in 4.9 s (was 10 s and a 48 cm loop). Ticks' longest gap 210 ms; slow loop steps 0.10-0.17 s.
+
+## 293. FACE's camera sweep counts each look from when the camera is there (owner 2026-12-16: "forget the track fix the camera scan")
+
+**Found on the floor (`follow_game`, recording `review-floor-4`, words 19-33):** the servo's own pan in the telemetry shows the camera never reached the right look. FACE's sweep (ahead, left 60°, right 60°, §248) counted each look's 0.6 s from the command: ahead → left took ~0.7 s of travel, so "look right" was sent 0.37 s after the camera got left, and "look ahead" 0.37 s later, before it was even back at the middle (pan 148 → ~110, never past 90). A look right needs ~1 s of travel (120°). The engine's log showed the command, not where the camera went - my first reading of it ("it looked right") was wrong.
+
+**Also seen, left for later (owner: "forget the track"):** at the left look the tank's own track shows at the picture's bottom edge and is taken for a person (one picture, box cut by the bottom, ~15 cm ahead), which ends FACE `done` and the next FOLLOW `lost`. A tank-body mask in the pictures was proposed; not built.
+
+**The fix:** each look of the sweep lasts `SWEEP_STILL_S` 0.4 s counted from when the camera is there: no sooner than its travel at `CAM_PAN_DPS` 120°/s (the servo's speed on the floor), and only while the pictures are still (the World's `cam_still`: a picture the gate skipped as "camera moving" resets it). Ahead 0.4 s, left 0.5 + 0.4 s, right 1.0 + 0.4 s: 2.7 s in all, inside the bridge's 3 s not-found sweep (R34.14). The blind steps after it are unchanged. Tests: `test_face_sweep_looks_count_from_when_the_camera_can_be_there`, `test_face_sweep_waits_while_the_camera_moves` (both failed first: the constants and the timing did not exist).
+
+**Floor recheck (2026-12-16, `review-floor-5`):** the sweep now holds each look until the camera is there (the left look held until still, then "look right" sent at 1.84 s), but each FACE still ended `done` on a false person before the camera reached the right. The serve's own detector (YOLO-World, `yoloworld-s-640`) on the exact pictures (matched by capture time): `person` 0.30 / 0.27 / 0.15 (maybe) / 0.25, every box a thin strip along the bottom edge (~140-170 × 32-40 px of 640 × 480) - the tank's own track, confirmed by the owner. Read as "cut by the bottom", so ~15 cm ahead from one picture. Fixes proposed: A, a tank-body mask; B, a person box only a thin strip at the bottom edge (under ~60 px tall) is ignored. **Owner: deal with it later.**
+
+## 294. The combined tank test, part 2: FOLLOW and ESCAPE (2026-12-16, `review-floor-5`)
+
+The owner ran `follow_game` and `escape_game` standing straight ahead (so FACE finds them on its first look, before the left look's false person, §293). **Owner: "follow is good", "escape is running fine too".** Recorded: 16 FOLLOWs (2 `done`, 6 `lost` - most from the earlier tries ended by the track's false person, 8 ended by the program or the bridge), 3 ESCAPEs (2 `done`, 1 `no_way`); drive ticks' longest gap 262 ms (FOLLOW) and 205 ms (ESCAPE), under the 300 ms deadman; the largest speed change between ticks ~34 cm/s² (FOLLOW) and 25 cm/s² (ESCAPE).
+
+A slip on my side: my test programs were typed into the `/logo` editor while it had `escape_game` open, so the owner's RUN first ran my `SPIN 180 / GOTO` six times ("round and round"); the saved program was never changed, and the editor was put back. From now on test programs go into a new program, never a saved one.
+
+## 295. The combined tank test, part 3: WANDER, FIND - and why the drive commands sometimes stop (2026-12-16)
+
+`AREA 1.5  WANDER 30  FIND "ball` from a new program (`review-floor-5`): WANDER ran its 30 s and ended `done` (`POS -36 -60`); **FIND ended 7052 after 46 s**, still driving (`[18, 1.8]`), its last tick inside a 474 ms hole in what the laptop received - the same as §292.3.
+
+**The cause, measured:** `PYTHONASYNCIODEBUG` showed 133 slow loop steps in the session, the worst 0.20-0.38 s, nearly all a socket's `_read_ready` or a future's `_set_state` - trivial work, so the loop thread was waiting for Python's GIL, not working. A probe on the laptop (a 5 ms asyncio sleep timing its own lateness while the models run in `asyncio.to_thread`): YOLO-World's `detect` (26 ms) keeps the loop waiting 33 ms; **Depth Anything (41 ms) keeps it waiting ~100 ms**; both together (as Perception runs them) 76-85 ms at p95. CoreML's `predict` holds the GIL for its whole run, so "off the event loop" in a thread is not off it. With seeing, the tick thread and the pictures' decoding on top, the loop stalls 200-380 ms now and then - the drive frames wait with it, and past 300 ms the bridge's deadman ends the move (7052). Main runs the models the same way (A/B §292.3), so this is old, not from the review; it explains the long tails of the drive gaps on every build.
+
+**Proposed fix (to design, owner to decide):** the models (detector, depth) in their own process - the picture in, the boxes and the depth out - so they never hold the event loop's GIL. Never by raising the 300 ms deadman.
+
+## 296. Spec 12 measured: the models in a worker process (2026-12-16)
+
+After the Spec 12 review (it asked for proof that the models cause the long stalls), a throwaway spike on branch
+`spike-model-process` ran YOLO-World and depth in one worker process (`ProcessPoolExecutor`, spawn), switched by
+`CQ_MODEL_PROCESS=1`, with a probe timing the event loop's lateness on a 5 ms sleep (30 s windows). Same tank,
+same room, `AREA 2-3 / WANDER 60 / FIND "ball` on `/logo`; the laptop busy (load ~9-12, Teams / Chrome / a VM).
+
+| | A: models in threads (today) | B: models in a worker process |
+|---|---|---|
+| loop lateness p50 | 0.4-0.6 ms | 0.3-0.4 ms |
+| loop lateness p99 (each 30 s) | 34-40 ms | 1.9-6 ms |
+| stalls over 150 ms | 3 in ~5 min (239, 483 ms) | 6 in ~12 min (max 226 ms; 4 in one window) |
+| stalls over 250 ms | 1 | 0 |
+| 7052 / drive-frame gaps over 250 ms | none | none |
+
+Offline, 20 pictures through the worker: loop lateness p95 0.8 ms, max 2.6 ms (threads: ~80-100 ms). The worker
+gives the same boxes and depth. FIND reached the ball in B (9 s and ~80 s); in A it ended 7054 (ball outside a
+1.5-2 m area).
+
+What it shows: the models cause the steady 35-100 ms holds, and the worker removes them (p99 ten times lower). It
+does **not** remove every long stall: a few 100-226 ms stalls remain with the models out of the process - other GIL
+users (seeing, the tick, the feed) or the busy laptop, as the review suspected. So Spec 12 is worth building but is
+not the whole fix; the remaining stalls need their own look (py-spy during a run) before 7052 can be called solved.
+
+## 297. The review's Uno firmware flashed and floor-checked (2026-12-18)
+
+- The Pi `yantra` had dropped off the network: weak power (red LED flickering; `vcgencmd get_throttled` 0x50005,
+  under-voltage now). Two avrdude writes from it broke off at 82 % / 38 % ("programmer is not responding"). The Pi
+  came back at 192.168.31.215 once powered better, but still reported under-voltage.
+- Flashed instead from the Ubuntu laptop at 192.168.31.8 (`metallonudo@`, CH340 on `/dev/ttyUSB0`, avrdude from
+  `~/.platformio`), S1 off: `cdc530b` (30 512 B, 94.6 % of flash) written and verified. With S1 on again the bridge
+  reports the Uno synced, commit `cdc530bb`, protocol 3, 250 000 baud.
+- Floor check on `/logo` (a new unsaved program): `FD 50 / RT 90 / LT 90 / BK 50 / SAY HEADING` - done, every line in
+  turn (2 s / 2 s / 1 s / 3 s), heading -2.56° at the end. The Uno's refactors (route table, drive pipeline, one TX
+  helper, setFast / setSlow, fewer divisions) drive as before.
+
+## 298. The camera's AI layer on `/logo` (owner 2026-12-18)
+
+Owner: the `/logo` camera should switch between a **clean camera** and **the feed with the AI layer and boxes**;
+the boxes show **the number** - how sure the AI is ("ball 82 %"). Design in Tank Logo LLD §30 (draft for
+approval): with the helper running both views use the engine feed's picture (boxes always on their own picture;
+the switch only hides the drawing); without it the tank's `:81` stream and AI greyed out; the running word's
+thing drawn thick; marks / depth / map stay on `/ai`; one shared `web/cam_feed.js` for `/logo` and `/ai`. `/logo`
+has 310 B of its 32 KB budget left - the design asks the owner for 34 KB.
+
+Owner 2026-12-18: design approved, and the `/logo` budget raised from 32 KB to 34 KB for it.
+Owner 2026-12-18 (Plan C1 Task 3): `/ai` came to 34 877 B gzipped with the shared camera script, 61 B over 34 KB; the owner raised `/ai` to 35 KB.
+Owner 2026-12-18 (Plan C1 Task 4): `/logo` came to 34 917 B with the AI layer; the owner raised `/logo` to 35 KB. Its 780-line budget kept by moving the feed socket and frame decoding into `cam_feed.js`.
+
+## 299. Plan C1 tank checks: the camera's AI layer on `/logo` (2026-12-18)
+
+Bridge `fece17c` OTA-flashed (Uno `cdc530bb` still synced); `/logo` 34 917 B, `/ai` 35 332 B gzipped. On `/logo`
+(laptop width, Playwright):
+- helper off: the tank's `:81` stream, AI greyed out, title "start the AI helper on the laptop" - pass;
+- `cq-drive serve` started: the page switched to the feed's picture by itself, AI on; boxes with their numbers
+  ("ball 55 %" on the ball by the mat, a box on the furniture at the left) - pass;
+- CLEAN: the same picture, no boxes; the choice kept over a reload (`logo.camview`) - pass;
+- HIDE: the feed socket closed (0 connections to 8770); SHOW: one again - pass;
+- `AREA 3 / FIND "ball` on the floor (a new unsaved program): done in 16 s; boxes drawn at width 4 (the ball) and 2
+  (the rest) while it ran - pass;
+- the helper stopped: back to the tank stream at once (~0.1 s), AI greyed - pass.
+
+Plan C1 final review (2026-12-18): one Critical, fixed - `/logo` already had a `want` (the program-open token);
+the feed's word reused the name, so with the helper running a saved program never opened (the feed's `status`
+every 0.1 s overwrote the token). Renamed `aiWord`; `scripts/test_page_vars.py` now fails any page that declares a
+top-level name twice. Bridge `dc6517b` flashed; `follow_game` opened (editable) with the AI picture up. Deferred
+minors: a drawing error can freeze the AI picture until reload; a feed whose hello version differs from `ai_at`
+retries every 2 s; a silent (not closed) feed keeps its last picture; the old picture flashes when the feed comes
+back; two stale comments (`command_router.cpp`, `ai_pages.h`).

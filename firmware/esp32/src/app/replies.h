@@ -20,6 +20,7 @@ class Replies {
   char* big() { return m_big; }
   size_t bigCap() const { return sizeof(m_big); }
   void to(int fd, size_t len);     // buf() -> fd; nothing when len == 0 or fd is not a client
+  void send(int fd, const char* text, size_t len);  // as to(), from another of these buffers (built once, many fds)
   void bigTo(int fd, size_t len);  // big() -> fd; logs when it could not be sent
   void all(size_t len);            // buf() -> every client
   void ack(int fd, int32_t id);    // only when id >= 0

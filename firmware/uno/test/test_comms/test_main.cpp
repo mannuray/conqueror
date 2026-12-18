@@ -3,6 +3,7 @@
 
 #include "domain/comms/event_queue.h"
 #include "domain/comms/frame_parser.h"
+#include "domain/comms/frame_tx.h"
 #include "domain/comms/frame_writer.h"
 #include "domain/comms/link_session.h"
 
@@ -304,6 +305,79 @@ void test_link_session_request_resent_until_acked() {
   TEST_ASSERT_FALSE(s.requestDue(2000, type));
 }
 
+// Review U7b: one TX helper for both firmwares. A fake link stands in for port::link.
+namespace {
+struct FakeLink {
+  static uint8_t free_bytes;
+  static uint8_t out[80];
+  static uint8_t out_len;
+  static uint8_t writes;
+  static uint8_t txFree() { return free_bytes; }
+  static bool write(const uint8_t* d, uint8_t n) {
+    memcpy(out, d, n);
+    out_len = n;
+    ++writes;
+    return true;
+  }
+};
+uint8_t FakeLink::free_bytes = 0;
+uint8_t FakeLink::out[80] = {};
+uint8_t FakeLink::out_len = 0;
+uint8_t FakeLink::writes = 0;
+}  // namespace
+
+void test_frame_tx_same_bytes_as_writer() {
+  FakeLink::free_bytes = 64;
+  FakeLink::writes = 0;
+  FrameWriter w;
+  w.setSeq(3);
+  FrameTx<FakeLink> tx;
+  uint16_t dropped = 0;
+  proto::AckMsg a{};
+  a.ack_seq = 7;
+  a.status = 0;
+  TEST_ASSERT_TRUE(tx.sendMsg(w, a, dropped));
+  TEST_ASSERT_EQUAL(sizeof kAck, FakeLink::out_len);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(kAck, FakeLink::out, sizeof kAck);  // golden frame, built in place
+  TEST_ASSERT_EQUAL_UINT8(3, w.lastSeq());
+  TEST_ASSERT_EQUAL_UINT16(0, dropped);
+}
+
+void test_frame_tx_refused_spends_no_seq() {
+  FakeLink::free_bytes = 6;  // an ACK needs 7
+  FakeLink::writes = 0;
+  FrameWriter w;
+  w.setSeq(3);
+  FrameTx<FakeLink> tx;
+  uint16_t dropped = 0;
+  proto::AckMsg a{};
+  a.ack_seq = 7;
+  TEST_ASSERT_FALSE(tx.sendMsg(w, a, dropped));
+  TEST_ASSERT_EQUAL_UINT16(1, dropped);
+  TEST_ASSERT_EQUAL_UINT8(0, FakeLink::writes);
+  FakeLink::free_bytes = 7;  // room now: the same frame, the same seq 3
+  TEST_ASSERT_TRUE(tx.sendMsg(w, a, dropped));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(kAck, FakeLink::out, sizeof kAck);
+  TEST_ASSERT_EQUAL_UINT16(1, dropped);
+}
+
+void test_frame_tx_raw_request_frame() {
+  FakeLink::free_bytes = 64;
+  FrameWriter w;
+  w.setSeq(9);
+  FrameTx<FakeLink> tx;
+  uint16_t dropped = 0;
+  const uint8_t type = static_cast<uint8_t>(proto::FrameType::kWifiResetReq);
+  TEST_ASSERT_TRUE(tx.send(w, type, 0, dropped));
+  uint8_t want[5];
+  FrameWriter ref;
+  ref.setSeq(9);
+  TEST_ASSERT_EQUAL_UINT8(5, ref.build(type, nullptr, 0, want));
+  TEST_ASSERT_EQUAL_UINT8(5, FakeLink::out_len);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(want, FakeLink::out, 5);
+  TEST_ASSERT_EQUAL_UINT8(9, w.lastSeq());  // what onRequestSent reads after a sent request
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parser_decodes_golden_turn_with_noise);
@@ -322,5 +396,8 @@ int main() {
   RUN_TEST(test_link_session_alive_and_hello);
   RUN_TEST(test_link_session_first_contact_is_not_a_restore);
   RUN_TEST(test_link_session_request_resent_until_acked);
+  RUN_TEST(test_frame_tx_same_bytes_as_writer);
+  RUN_TEST(test_frame_tx_refused_spends_no_seq);
+  RUN_TEST(test_frame_tx_raw_request_frame);
   return UNITY_END();
 }

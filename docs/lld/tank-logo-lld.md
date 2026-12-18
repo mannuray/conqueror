@@ -2007,7 +2007,7 @@ frame belongs to the engine (§29.5).
 | `WANDERSPOT` | reporter | - | question | a free spot in the area, away from recent floor, else `[]` | no |
 | `ENDED` | reporter | - | none (the runner) | how the last move ended (§29.3) | no |
 | `LOOKFOR` | command (setting) | thing or `"` | `skill_look` | sets / clears the thing moves watch for | yes (main only, like `AREA`) |
-| `GOTO` | command | spot or place name | lease | goes by a safe route, ending with its centre within ~5 cm of the spot (design-notes §283); the camera ends at `LOOK AHEAD` | yes |
+| `GOTO` | command | spot or place name | lease | goes by a safe route, ending with its centre within ~5 cm of the spot (design-notes §283); a spot well off to one side or behind is turned to on the spot, over unseen floor too (§292); the camera ends at `LOOK AHEAD` | yes |
 | `GOTO.NEAR` | command | spot, cm 20-150 | lease | as GOTO, until the lens is cm from the spot; the camera ends on the spot | yes |
 | `GOTO.FOR` | command | spot, seconds 1-600 | lease | as GOTO, ending `"time` after the seconds | yes |
 | `APPROACH` | command | thing, cm 28-100 | lease | the chase up to cm from a thing it sees; ends `"done` / `"lost` | yes |
@@ -2185,3 +2185,216 @@ A false sighting only makes the tank stop, so the person watch needs no seeing t
   any end but done-with-TRUE.
 - `EMPTY?` of a word is still 7012, so "no move yet" is `ENDED = "` (not `EMPTY? ENDED`).
 - `/logo` stays inside its 32 KB budget by inlining `words.json` minified.
+
+### 29.10 One generated descriptor per engine word (review 2026-12-14 S-B4 - lead's design, not yet reviewed by the owner)
+**Why:** each engine word (the AI words, the game words, the engine words of §29.2) was hand-written in about five
+places on the bridge, kept in step by enum order: the compiler's word list, `SkillKind` / `AskQ` and their Logo names,
+the `skill_start` / `skill_ask` JSON builder, the inputs → `Action` switches and the Logo text. The wire is
+irregular and stays so (the engine reads it as it is; `test_engine_word_golden` pins every byte); the descriptor
+writes the irregularities down once instead of hiding them in switches.
+
+**The schema** - one optional `wire:` block on a word in `logo/spec/words.yaml`:
+
+| Field | Meaning |
+|---|---|
+| `skill: <name>` or `ask: <name>` | sent as `skill_start` `"skill"` (a lease) or `skill_ask` `"q"` (a question), with this wire name |
+| `send: [key, …]` | the word's arguments on the wire, in input order (below); none = nothing |
+| `run: true` | the message carries `"run":n` (the run frame, §29.5) |
+| `look_for: true` | a move: carries `"look_for"` when a `LOOKFOR` is on (§29.5) |
+| `game: true` | a question that may name the person in a game run, sending `"game":true` then (SEE? / HOWFAR, §27.2) |
+| `cpp: <Name>` | the C++ enumerator when the word's own name does not give it (only `LOOKSTILL` → `kLookStill`) |
+
+The keys, each a fixed `Action` slot and unit (the generator knows this small table; a word may use at most 2):
+
+| Key | Takes (input types) | `Action` slot | On the wire | In the Logo text |
+|---|---|---|---|---|
+| `thing` | thing / person | `thing` | `"thing":"ball"` (escaped) | `ball` |
+| `to` | spot, place (GOTO), or two numbers (SETXY) | `x_cm`, `y_cm`; a place name: `thing` + `by_place` | `"to":[x,y]`, by name `"place":"door"` | `x y` / `door` |
+| `at` | spot | `x_cm`, `y_cm` | `"at":[x,y]` | `x y` |
+| `s` | number (seconds) | `seconds` | `"s":12` | `12` |
+| `cm` | number (cm) | `cm` | `"cm":45` | `45` |
+| `deg` | number (degrees) | `spin_deg` | `"deg":-90` | `-90` |
+| `pan` | number (degrees) | `pan_deg` | `"pan":35` | `35` |
+| `ms` | number (seconds) | `ms` = seconds × 1000 | `"ms":1500` | `1500` (as before) |
+
+A word's input types fix the rest: a `person` input makes a **game word** (FACE / ESCAPE / FOLLOW); a skill that is a
+reporter gives a value (LOOKSTILL / CHECK); a `look_for` command is a **new move** that ends in `ENDED` (§29.3).
+
+**What `logogen` emits** into `src/logo/generated/words.h` (never into `words.json`: the pages do not change):
+- `enum class SkillKind` - the skills in `words.yaml` order, the game words last (as before: `isGameWord`);
+  `enum class AskQ` - the questions in `words.yaml` order. Both were hand-written in `logo/wire_types.h`, which now
+  names the generated ones.
+- `enum class WireKey`, `kWireKeys[]` (the JSON names) and **`kSkills[]` / `kAsks[]`**: one `EngineWord` per
+  `SkillKind` / `AskQ`.
+- `logogen` refuses a `wire:` block whose keys do not match the word's inputs, an unknown key, or more than 2 keys.
+
+**Who reads it:** the compiler (a word's role: skill or question, by its `kWords` index), `effectWord` (the Logo name),
+the `Mapper` (one loop over the keys reads the inputs into the `Action`), `actionText` (one loop writes the Logo
+text), `jsonSkillStart` / `jsonSkillAsk` (one loop writes the arguments), `isGameWord` / `isNewMove` / `isMapAsk` and
+`RunController` (look_for, gives a value). Bridge LLD R36.1 has the bridge's side. A new engine word is now one
+`words.yaml` entry with its `wire:` block, plus its engine side (`ai-engine` `WORDS`, one test checks they agree).
+
+```mermaid
+classDiagram
+  class EngineWord {
+    <<generated, words.h>>
+    +uint8 word  // index into kWords
+    +const char* wire  // "goto_near", "inarea?"
+    +bool run
+    +bool look_for
+    +bool game
+    +bool person
+    +bool value
+    +uint8 n_keys
+    +WireKey keys[2]
+  }
+  class WireKey { <<enum>> kThing kTo kAt kS kCm kDeg kPan kMs }
+  class SkillKind { <<generated enum>> kFind … kCheck kFace kEscape kFollow }
+  class AskQ { <<generated enum>> kSee kHowfar kPos … kMissed }
+  class WordSpec { <<generated, words.h>> +name +kind +inputs }
+  class Mapper { -engineInputs(EngineWord) bool }
+  class actionText { <<function>> }
+  class ws_json_skill { +jsonSkillStart() +jsonSkillAsk() }
+  class Compiler { +role(word) WordRole }
+  EngineWord --> WordSpec : word
+  EngineWord *-- WireKey
+  SkillKind ..> EngineWord : kSkills[k]
+  AskQ ..> EngineWord : kAsks[q]
+  Mapper ..> EngineWord : inputs to Action
+  actionText ..> EngineWord : Logo text
+  ws_json_skill ..> EngineWord : wire JSON
+  Compiler ..> EngineWord : skill or question
+```
+
+**Tests:** `test_engine_word_golden` unchanged (every word's wire JSON and text, byte for byte); `logo/tests`: the
+generated table for a few words and the refusals; `ai-engine/tests/test_words_wire.py`: the engine's `WORDS` agree with
+`words.yaml` on the skills, which carry a thing, a spot (`to` / `at`), a place name and a person.
+
+## 30. Revision C1 — the camera's AI layer on `/logo` (owner 2026-12-18, design-notes §298 — approved 2026-12-18, with the `/logo` budget raised to 34 KB)
+
+### 30.1 What and why
+
+The `/logo` camera gets a switch, **[ CLEAN | AI ]** (owner 2026-12-18). CLEAN is the camera as today; AI is the
+same picture with what the AI helper recognises drawn on it: a box per thing, its name and **how sure it is**
+("ball 82 %"; owner: show the number - it teaches that the AI can be unsure, real robotics). While a program runs,
+the thing its word is after (`FIND "ball`, `FOLLOW "person`) is drawn thicker. Spec 0 §1.1: everything visible.
+
+### 30.2 Where the picture comes from
+
+- **AI helper running** (the bridge's `ai_at` gives the feed's URL and the feed says `hello`): the page shows the
+  **feed's** picture (AI engine LLD §22.2, the same frame `/ai` shows) in both views. The boxes then belong to that
+  very picture - never a box on a newer or older picture - and CLEAN only hides the drawing: no flicker, no
+  reconnect when switching. The tank's own `:81` stream is closed meanwhile (one stream less on the tank's WiFi).
+- **The bridge tells `/logo` where the feed is** (`ai_at`, today sent only to `ai-page` clients): `logo` clients get
+  it too (bridge LLD R27.1, Plan C1 Task 1).
+- **No helper** (no `ai_at`, the feed closed, or a feed version this page does not speak): the tank's `:81` stream,
+  as today. The AI choice is greyed out, its title "start the AI helper on the laptop".
+- The feed closing mid-run falls back to `:81` within its retry (2 s), and back to the feed when it opens again.
+
+### 30.3 What the AI view draws
+
+- The frame header's `boxes` (`[word, score, x, y, w, h]`, 0..1000 of the picture; sure boxes only, at most 8,
+  `page_boxes`), each as an outline and a label `word NN %` (score × 100, rounded).
+- A person in the person ink, things in the thing ink - the `/ai` colours (CSS variables, both looks, R28).
+- The feed's `status.word` (the thing the running word is after) drawn with a thick outline; no word: all thin.
+- Nothing else: the floor marks, depth and the map stay on `/ai`, so `/logo` stays simple.
+
+### 30.4 The switch
+
+Next to HIDE on the camera: `[ CLEAN | AI ]`. Default AI when the feed is open. The choice is kept per device
+(`localStorage`, like the look, R28). HIDE still hides the whole camera (it stops the stream, `cameraWanted`).
+
+### 30.5 One camera script for `/logo` and `/ai`
+
+`web/cam_feed.js` (new, inlined into both pages at packing like `link.js`): opening / retrying the feed, splitting
+a frame (`splitFrame`, `headText` moved from `ai.js`), decoding the JPEG once, and `drawBoxes(ctx, boxes, w, h,
+want)`. `/ai` keeps its own layers (MARKS, depth, ROOM) and calls the same `drawBoxes`, so a box looks the same on
+both pages. Pure parts (`boxRect`, `label`, `isWant`) are tested in the web unit tests.
+
+```mermaid
+classDiagram
+  class CamFeed {
+    +open(url, proto)
+    +close()
+    +onFrame(fn)
+    +onStatus(fn)
+    -retry()
+  }
+  class BoxLayer {
+    +draw(ctx, boxes, w, h, want)
+    +label(box) string
+    +isWant(box, want) bool
+  }
+  class LogoCamera {
+    -source "tank" | "feed"
+    -view "clean" | "ai"
+    +setFeedUrl(url, proto)
+    +setView(v)
+    -showTankStream()
+    -showFeed()
+  }
+  class AiPage
+  LogoCamera --> CamFeed
+  LogoCamera --> BoxLayer
+  AiPage --> CamFeed
+  AiPage --> BoxLayer
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Tank
+  Tank --> Feed: ai_at url + feed hello (version ok)
+  Feed --> Tank: feed closed / ai_at null
+  state Feed {
+    [*] --> AI
+    AI --> Clean: CLEAN pressed
+    Clean --> AI: AI pressed
+  }
+  note right of Tank: the :81 stream, AI greyed out
+```
+
+```mermaid
+sequenceDiagram
+  participant E as engine feed (8770)
+  participant C as CamFeed
+  participant L as LogoCamera
+  participant B as BoxLayer
+  E->>C: status {word: "ball"}
+  C->>L: want = "ball"
+  E->>C: frame (header boxes, JPEG)
+  C->>L: picture + boxes
+  L->>L: draw the picture
+  alt view AI
+    L->>B: draw(boxes, want)
+  end
+```
+
+### 30.6 Size
+
+`/logo` is 32 458 B gzipped against its 32 KB budget (310 B left, 2026-12-18); this needs about 1.5-2 KB. Only
+the owner raises a budget (`test_page_budgets.py`): proposed **34 KB** for `/logo`, written next to the budget
+with this revision. `/ai` did not shrink: the shared script adds the new label rules to it too, and it came to
+34 877 B, 61 B over its 34 KB - the owner raised `/ai` to **35 KB** (2026-12-18). `/logo` came to 34 917 B (the feature ~2.4 KB, not the
+1.5-2 KB guessed): the owner raised it to **35 KB** the same day. `logo.html` kept to its 780-line budget by moving the
+feed's socket and the frame decoding into `cam_feed.js` (`open`, `shut`, `decoder`).
+
+### 30.7 Tests and the tank check
+
+- Web unit tests: `label` ("ball 82 %"), `isWant`, `boxRect` scaling, the source state machine (tank → feed →
+  tank on close), the view kept per device.
+- Tank check: helper off → the tank stream, AI greyed; helper on → AI boxes on the ball and a person with their
+  numbers; `FIND "ball` → the ball's box thick; CLEAN / AI switch with no flicker; kill the helper → back to the
+  tank stream within ~2 s.
+
+### 30.8 As built (2026-12-18)
+
+- `web/cam_feed.js` (`CamFeed`): `splitFrame`, `headText`, `boxRect` (moved from `ai.js`; its callers use `CamFeed`
+  directly), `boxLabel`, `isWant`, `labelY`, `drawBoxes`, `PROTO` / `protoOk`, `camSource`, `feedWanted`, `viewFrom`,
+  and - to keep `logo.html` within its 780 lines - `open` (the feed socket), `shut` and `decoder` (one decoding at a
+  time, the newest waiting, map frames skipped). `/ai` uses `drawBoxes` and `PROTO`; it keeps its own socket code
+  (it also reads map frames).
+- `/logo`'s box colours are its own `--ui` (things), `--warn` (a person) and `--cam-label` (label background), so
+  both looks colour them without new variables. The `:81` stream keeps running until the feed says hello.
+- The bridge sends `ai_at` to `logo` clients (`AiPages::wantsAiAt`); game events stay `/ai`'s.
+- Sizes: `/logo` 34 917 B of 35 KB, `/ai` 35 332 B of 35 KB (both raised by the owner 2026-12-18). Tank checks:
+  design-notes §299.

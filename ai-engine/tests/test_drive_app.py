@@ -111,9 +111,9 @@ def test_cli_play_area() -> None:
             parse_mission(bad, words, area_m=area)
     lim = Limits()
     roam = make_skill(parse_mission(["find", "ball"], words, area_m=1.0), lim)
-    assert isinstance(roam, RoamSkill) and roam.area_m == 1.0 and roam.find
+    assert isinstance(roam, RoamSkill) and roam.area_m == 1.0 and roam.mode == "find"
     roam = make_skill(parse_mission(["find", "ball"], words), lim)  # a search that ends (§188)
-    assert isinstance(roam, RoamSkill) and roam.find and roam.mode == "find"
+    assert isinstance(roam, RoamSkill) and roam.mode == "find"
     roam = make_skill(parse_mission(["wander", "30"], words), lim)
     assert isinstance(roam, RoamSkill) and roam.area_m is None
 
@@ -296,12 +296,12 @@ def test_cq_map_with_a_damaged_home_says_so(tmp_path: Path, monkeypatch: pytest.
     """Plan Z8 final review I2: cq-map --live --home with a damaged home showed a traceback."""
     import sys
 
-    from conqueror_ai.app import drive as app_drive
     from conqueror_ai.app import map as app_map
+    from conqueror_ai.app import paths
 
     (tmp_path / "h").mkdir()
     (tmp_path / "h" / "home.npz").write_bytes(b"not a home")
-    monkeypatch.setattr(app_drive, "HOMES", tmp_path)
+    monkeypatch.setattr(paths, "HOMES", tmp_path)  # the homes folder lives in app.paths (review S-E5)
     monkeypatch.setattr(sys, "argv", ["cq-map", "--live", "--home", "h", "--no-depth", "--no-view"])
     with pytest.raises(SystemExit, match="damaged"):
         app_map.main()

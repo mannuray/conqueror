@@ -14,6 +14,11 @@
 #   does             - what the tank does (motion maps onto the bridge's motion service; nothing new on the Uno)
 #   needs            - encoders | ai (the word is refused with the matching error when the need is not met)
 #   help / example   - shown in the editor; plain words, no jargon
+#   wire             - an engine word only: how it travels to the AI engine (Tank Logo LLD §29.10) -
+#                      skill: <name> (skill_start) or ask: <name> (skill_ask); send: its keys in input order, from
+#                      thing / to / at / s / cm / deg / pan / ms (LLD §29.10's table: slot and unit per key);
+#                      run: true carries the run; look_for: true a move's LOOKFOR; game: true "game":true in a
+#                      game run (SEE? / HOWFAR); cpp: the C++ enumerator when the name does not give it
 
 version: 2
 
@@ -514,6 +519,7 @@ words:
     group: move
     inputs: [{name: thing, type: thing}]
     needs: [ai, encoders]
+    wire: {skill: find, send: [thing]}
     does: looks round, searches, checks each maybe and stops about 30 cm from the thing; ends "I couldn't find the thing" (7050)
     help: drive up to a thing the tank can see
     example: FIND "ball
@@ -523,6 +529,7 @@ words:
     group: move
     inputs: [{name: seconds, type: number, unit: s, range: [1, 600]}]
     needs: [ai, encoders]
+    wire: {skill: wander, send: [s]}
     does: drives about for that long, keeping clear of things
     help: drive about, keeping clear of things
     example: WANDER 30
@@ -531,6 +538,7 @@ words:
     kind: command
     group: move
     needs: [ai, encoders]
+    wire: {skill: explore}
     does: looks at all the floor it can reach, then stops
     help: look at all the floor it can reach
     example: EXPLORE
@@ -540,6 +548,7 @@ words:
     group: move
     inputs: [{name: x, type: number, unit: cm, range: [-1000, 1000]}, {name: y, type: number, unit: cm, range: [-1000, 1000]}]
     needs: [ai, encoders]
+    wire: {skill: setxy, run: true, send: [to]}
     does: drives to the point x cm right and y cm ahead of where the program started, round things
     help: drive to a place, x right and y ahead of the start
     example: SETXY 100 50
@@ -558,6 +567,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
+    wire: {ask: "see?", game: true, send: [thing]}
     gives: TRUE when the thing was seen in the last half second
     help: is the thing in sight
     example: IF SEE? "ball [ SOUND FANFARE ]
@@ -567,6 +577,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
+    wire: {ask: howfar, game: true, send: [thing]}
     gives: the thing's distance from the camera in cm; -1 when it is not seen
     help: how far away a thing is
     example: IF HOWFAR "ball < 50 [ BEEP ]
@@ -578,6 +589,7 @@ words:
     group: move
     inputs: [{name: person, type: person}]
     needs: [ai, encoders]
+    wire: {skill: face, send: [thing]}
     does: turns the camera to the person, or the tank on the spot when they are far to the side
     help: look at the baby
     example: FACE "baby
@@ -587,6 +599,7 @@ words:
     group: move
     inputs: [{name: person, type: person}, {name: cm, type: number, unit: cm, range: [20, 100]}]
     needs: [ai, encoders]
+    wire: {skill: escape, send: [thing, cm]}
     does: watches the person until they come within 80 cm, then backs off, turns and runs about that far (shorter if there is no room), then turns back to find them
     help: run away from the baby
     example: ESCAPE "baby 80
@@ -596,6 +609,7 @@ words:
     group: move
     inputs: [{name: person, type: person}, {name: seconds, type: number, unit: s, range: [1, 60]}]
     needs: [ai, encoders]
+    wire: {skill: follow, send: [thing, s]}
     does: comes after the person for that long, stopping 1 m away - never close
     help: follow the baby, never too close
     example: FOLLOW "baby 5
@@ -622,6 +636,7 @@ words:
     kind: reporter
     group: sense
     needs: [ai]
+    wire: {ask: pos, run: true}
     gives: the tank's spot [x y] in cm
     help: where am I
     example: SAY POS
@@ -631,6 +646,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
+    wire: {ask: where, run: true, send: [thing]}
     gives: the thing's spot if it is seen now, else []
     help: where is the thing
     example: SAY WHERE "ball
@@ -640,6 +656,7 @@ words:
     group: sense
     inputs: [{name: spot, type: spot}]
     needs: [ai]
+    wire: {ask: "inarea?", run: true, send: [at]}
     gives: TRUE when the spot is inside AREA (TRUE when there is no area)
     help: is that spot in the play area
     example: IF INAREA? [100 0] [ GOTO [100 0] ]
@@ -649,6 +666,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
+    wire: {ask: remember, run: true, send: [thing]}
     gives: where the thing was last seen (this run or the home's memory), else []
     help: where did I see it
     example: SAY REMEMBER "ball
@@ -658,6 +676,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
+    wire: {ask: maybes, run: true, send: [thing]}
     gives: up to 8 spots where the thing might be, nearest by route first
     help: where might the thing be
     example: SAY MAYBES "ball
@@ -667,6 +686,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
+    wire: {ask: glimpses, run: true, send: [thing]}
     gives: up to 6 glimpses not looked at again, each [[x y] lo hi] - the spot it was seen from and its bearings
     help: where did I half see it
     example: SAY GLIMPSES "ball
@@ -675,6 +695,7 @@ words:
     kind: reporter
     group: sense
     needs: [ai]
+    wire: {ask: unseen, run: true}
     gives: the nearest floor I can reach and have not looked at, else []
     help: the nearest floor not looked at
     example: GOTO UNSEEN
@@ -683,6 +704,7 @@ words:
     kind: reporter
     group: sense
     needs: [ai]
+    wire: {ask: edges, run: true}
     gives: up to 8 spots on the edges of the floor not seen yet, nearest first
     help: where the unseen floor starts
     example: SAY EDGES
@@ -692,6 +714,7 @@ words:
     group: sense
     inputs: [{name: spot, type: spot}]
     needs: [ai]
+    wire: {ask: "free?", run: true, send: [at]}
     gives: TRUE when the tank can stand at the spot
     help: is there room for me there
     example: IF FREE? [0 100] [ GOTO [0 100] ]
@@ -700,6 +723,7 @@ words:
     kind: reporter
     group: sense
     needs: [ai]
+    wire: {ask: wanderspot, run: true}
     gives: a free spot in the area, away from floor visited lately, else []
     help: somewhere new to go
     example: GOTO WANDERSPOT
@@ -725,6 +749,7 @@ words:
     group: move
     inputs: [{name: spot, type: place}]
     needs: [ai, encoders]
+    wire: {skill: goto, run: true, look_for: true, send: [to]}
     does: goes to the spot (or the named place) by a safe route; ENDED tells how it went
     help: go to a spot
     example: GOTO [0 100]
@@ -734,6 +759,7 @@ words:
     group: move
     inputs: [{name: spot, type: spot}, {name: cm, type: number, unit: cm, range: [20, 150]}]
     needs: [ai, encoders]
+    wire: {skill: goto_near, run: true, look_for: true, send: [to, cm]}
     does: as GOTO, stopping when the camera is that far from the spot, looking at it
     help: go near a spot and look at it
     example: GOTO.NEAR [100 50] 50
@@ -743,6 +769,7 @@ words:
     group: move
     inputs: [{name: spot, type: spot}, {name: seconds, type: number, unit: s, range: [1, 600]}]
     needs: [ai, encoders]
+    wire: {skill: goto_for, run: true, look_for: true, send: [to, s]}
     does: as GOTO, but for at most that many seconds (ENDED gives time)
     help: go towards a spot for a while
     example: GOTO.FOR WANDERSPOT 10
@@ -752,6 +779,7 @@ words:
     group: move
     inputs: [{name: thing, type: thing}, {name: cm, type: number, unit: cm, range: [28, 100]}]
     needs: [ai, encoders]
+    wire: {skill: approach, run: true, look_for: true, send: [thing, cm]}
     does: drives up to a thing it can see until the camera is that far from it; ENDED gives done or lost
     help: drive up to a thing I can see
     example: APPROACH "ball 30
@@ -761,6 +789,7 @@ words:
     group: turn
     inputs: [{name: angle, type: number, unit: deg, range: [-360, 360]}]
     needs: [ai, encoders]
+    wire: {skill: spin, run: true, look_for: true, send: [deg]}
     does: turns on the spot, right +, where the map shows room; ENDED gives done or no_room
     help: turn on the spot if there is room
     example: SPIN 90
@@ -770,6 +799,7 @@ words:
     group: move
     inputs: [{name: pan, type: number, unit: deg, range: [-90, 90]}, {name: seconds, type: number, unit: s, range: [0.2, 5]}]
     needs: [ai]
+    wire: {skill: lookstill, run: true, look_for: true, send: [pan, ms], cpp: LookStill}
     gives: TRUE when the LOOKFOR thing is seen in a still picture with the camera turned to pan
     help: look that way and keep still
     example: IF LOOKSTILL 45 1 [ BEEP ]
@@ -779,6 +809,7 @@ words:
     group: move
     inputs: [{name: thing, type: thing}, {name: spot, type: spot}]
     needs: [ai]
+    wire: {skill: check, run: true, look_for: true, send: [thing, at]}
     gives: TRUE when the thing is at the spot (looked at from here, close pictures); it is then remembered
     help: is the thing there
     example: IF CHECK "ball [100 50] [ BEEP ]
@@ -788,6 +819,7 @@ words:
     group: move
     inputs: [{name: spot, type: spot}]
     needs: [ai]
+    wire: {ask: ruleout, run: true, send: [at]}
     does: the spot was looked at from near and nothing is there - its maybes are crossed off
     help: nothing there
     example: RULEOUT [100 50]
@@ -797,6 +829,7 @@ words:
     group: move
     inputs: [{name: spot, type: spot}]
     needs: [ai]
+    wire: {ask: missed, run: true, send: [at]}
     does: could not get near the spot - counts a try at its maybes
     help: could not get there
     example: MISSED [100 50]

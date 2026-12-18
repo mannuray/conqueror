@@ -2982,6 +2982,7 @@ sequenceDiagram
   - the bridge never connects to the engine's port itself.
 - **Learning [Z2b-1]:** the engine sends `{"t":"skill_learning","on":true|false}` on its `/ws` around a teach. `SkillHub::learning()` becomes `Caps::ai_learning`: the checker gives **7056** for any AI word while it is on (Tank Logo LLD §24.4); a `skill_start` that races it is answered `skill_failed reason:"learning"` → 7056. The server's close clears it.
 - **The ☰ menu's AI item always opens `/ai`** (design-notes §200); the older Settings AI address (`ai_url`, `app_set`, R13.1) is removed (owner, 2026-11-04).
+- **`logo` clients get `ai_at` too** (Plan C1, Tank Logo LLD §30: the `/logo` camera's AI layer); the game events stay `ai-page` only.
 - **`ai_at` is sent on a change of `SkillHub::pageUrl()`, checked once per link loop**, so every way the server's socket ends (a close, a ghost, the 3 s silent rule) gives `url:null`.
 - **Nothing else on the tank changes:** no new port, no stream viewer taken (the camera comes from the engine), the `/ws` and lwIP budgets as today (the page is one `/ws` client of four).
 
@@ -4365,3 +4366,120 @@ classDiagram
   with that reason's code (`RunController::onAskFailed`, 7052 for a reason with none); a bad list answer gets
   `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
   checked on the rounded cm.
+
+## R36. Review fixes in the bridge (2026-12-14, design-notes §288-§289)
+
+- **Memory:** the event log, replies, SkillHub and the command router live in PSRAM (`net/psram.h inPsram<T>()`, internal
+  RAM if PSRAM is missing); static internal RAM 122 236 → 78 620 B. A `mem:` status line every 10 s (internal free,
+  largest block, min-ever, PSRAM free, task stack high-water) and `"mem"` in `/info`.
+- **Outgoing messages:** one 24 KB NOSPLIT byte ring in PSRAM, items `[fd][text]`; the link task writes, httpd sends up
+  to 16 items / 8 KB per pass straight from the ring and re-queues itself. One order for all messages; per client as
+  before. The fast STOP path is not in the ring; `wsMaybeStop` reads only the top-level `"t"` (unreadable = maybe).
+- **ETag:** `pack_web.py` gives each asset an ETag (16 hex of its sha1); `serveAsset` answers 304 on `If-None-Match`,
+  keeping `Cache-Control: no-cache`.
+- **Controllers:** `GameController` owns the in-game blocked → done rewrite, stall → caught, caught and ask-back;
+  `ClientLifecycle` the close fan-out (engine, logo, drive, pages); `SkillServerController` hello / things / answers /
+  learning / person / the page announce; SkillHub = `ThingsStore` + `DriveLease` + `AskSlot`; `MotionController` owns
+  its calibration (`setCpm`, `resetCpm`, `resetRoll`, `setGyroScale`, each saving itself). `logo/wire_types.h` (AskQ,
+  SkillKind, SkillEnd, MoveEnd) breaks the core ↔ logo include loop.
+- **Then done (2026-12-15):** one generated descriptor per engine word (S-B4) - R36.1.
+
+```mermaid
+classDiagram
+  class GameController { +onStall(now) bool; +filterEnd(PrimitiveEnd); +sendState(fd) }
+  class ClientLifecycle { +onClose(fn); +closed(fd, now) }
+  class SkillServerController { +onHello; +onPageHello; +onThings; +onAnswer; +onLearning; +onPerson; +tick() }
+  class SkillHub
+  class ThingsStore
+  class DriveLease
+  class AskSlot
+  class CommandRouter
+  CommandRouter *-- SkillServerController
+  SkillServerController --> SkillHub
+  SkillHub *-- ThingsStore
+  SkillHub *-- DriveLease
+  SkillHub *-- AskSlot
+```
+
+```mermaid
+sequenceDiagram
+  participant L as link task
+  participant R as ring 24 KB PSRAM
+  participant H as httpd task
+  L->>R: acquire / copy fd + text / complete
+  L->>H: queue sendWork if none pending
+  loop up to 16 items or 8 KB
+    H->>R: receive item
+    H->>H: httpd_ws_send_frame_async(fd, text)
+    H->>R: return item
+  end
+  H->>H: re-queue if items remain
+```
+
+### R36.1 The engine words from one generated table (review S-B4, 2026-12-15; Tank Logo LLD §29.10)
+- `logogen` emits, from the `wire:` blocks in `words.yaml`, `gen::SkillKind`, `gen::AskQ`, `gen::WireKey` /
+  `kWireKeys[]` and one `gen::EngineWord` per skill (`kSkills[]`) and per question (`kAsks[]`): its `kWords` index,
+  wire name, `run`, `look_for`, `game`, `person` (a game word), `value` (gives a value) and up to two keys.
+- `logo/wire_types.h` names the generated enums (`using SkillKind = gen::SkillKind`) and reads the rows:
+  `engineWord(k)`, `isMapAsk` (= `run`), `isGameWord` (= `person`), `carriesLookFor`, `givesValue`, `isNewMove`
+  (`look_for` and no value). The enum order is the old one (the game words last), so no stored value changes.
+- **Readers, each one loop over the row's keys instead of a switch per word:** `Compiler::role` (skill or question by
+  the word's index); `effectWord` (the Logo name); `Mapper::engineInputs` (inputs → `Action`: thing / person, spot,
+  GOTO's place, SETXY's two numbers, a number into its slot, LOOKSTILL's seconds as ms); `actionText`
+  (`engineText`); `jsonSkillStart` / `jsonSkillAsk` (`wireArgs`: `"key":value`, GOTO by name `"place"`, then
+  `"look_for"`; `"run"` when the row says so; `"game":true` only on a `game` row in a game run).
+  `RunController::carryAi` uses `givesValue` / `carriesLookFor`; the simulator `givesValue` and `hasKey` (a `to` key: a spot to draw; `s` / `ms`: its time). Gone: `kSkillNames`, `kAskNames`, `kAskArgs`,
+  `kSkillWords`, `kAskWords`, the compiler's 28 skill / question rows, `moveArg` / `gameArg` / `skillArg`,
+  `gameSkill` / `moveSkill` / `inputs`, and the text switches.
+- **Unchanged:** every byte on the wire and every Logo text (`test_engine_word_golden`, untouched, green); the web
+  pages (`words.json` has no `wire`). Bridge flash 1 445 491 → 1 444 443 B; static RAM 78 620 B (same).
+
+```mermaid
+classDiagram
+  class EngineWord {
+    <<generated words.h>>
+    +uint8 word
+    +const char* wire
+    +bool run
+    +bool look_for
+    +bool game
+    +bool person
+    +bool value
+    +uint8 n_keys
+    +WireKey keys[2]
+  }
+  class wire_types_h { <<logo>> +engineWord(SkillKind|AskQ) +isMapAsk() +isGameWord() +carriesLookFor() +givesValue() +isNewMove() }
+  class Compiler { +role(word, arg) WordRole }
+  class Mapper { +ask() +skill() -engineInputs(EngineWord) -setNumber(WireKey, milli) }
+  class effects_text { <<logo>> -engineText(EngineWord, Action) -keyText(WireKey) }
+  class ws_json_skill { <<core>> +jsonSkillStart() +jsonSkillAsk() -wireArgs() -wireKey() -runArg() }
+  class RunController { +carryAi() }
+  wire_types_h ..> EngineWord : kSkills / kAsks
+  Compiler ..> EngineWord
+  Mapper ..> wire_types_h
+  effects_text ..> wire_types_h
+  ws_json_skill ..> wire_types_h
+  RunController ..> wire_types_h
+```
+
+```mermaid
+sequenceDiagram
+  participant V as Vm (EFFECT kSkill, sub = SkillKind)
+  participant M as Mapper
+  participant G as gen::kSkills[sub]
+  participant R as RunController
+  participant J as jsonSkillStart
+  V->>M: Effect(kind, sub, args)
+  M->>G: keys, game
+  M->>M: one input per key into Action
+  M-->>R: Action
+  R->>G: carriesLookFor / givesValue / isNewMove
+  R->>J: Action (+ LOOKFOR thing), run
+  J->>G: wire name, run, keys, look_for
+  J-->>R: {"t":"skill_start","id":7,"run":3,"skill":"goto_near","to":[x,y],"cm":45}
+```
+
+- **Size rules (review S-W1, design-notes §290.1):** `scripts/size_check.py` also covers `firmware/esp32/web/*.html|js|css`
+  (not `generated/` or `test/`): 400 lines a file like C++, with per-file budgets from 2026-12-15's sizes for the four
+  long pages (logo.html 780, ai.html 920, basic_drive.html 980, settings.html 1050). `pack_web.py` gives
+  `/manifest.webmanifest` a 384 B gzip budget. No limit is raised without an owner decision.

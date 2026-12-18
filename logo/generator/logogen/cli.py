@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from gencheck import write_or_check
+
 from logogen import emit, model
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -15,25 +17,16 @@ OUTPUTS = {
     ESP / "test" / "test_logo_conformance" / "cases.h": emit.render_cases_h,
     ESP / "test" / "test_logo_running" / "cases.h": emit.render_running_h,
 }
+STALE = "logogen: stale {path} - run: cd logo && uv run logogen write"
 
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
     spec = model.load(ROOT)
-    stale: list[Path] = []
-    for path, render in OUTPUTS.items():
-        text = render(spec)
-        if cmd == "write":
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
-        elif not path.exists() or path.read_text() != text:
-            stale.append(path.relative_to(ROOT))
-    if cmd == "write":
-        print(f"logogen: wrote {len(OUTPUTS)} files")
-        return 0
-    for s in stale:
-        print(f"logogen: stale {s} - run: cd logo && uv run logogen write")
-    return 1 if stale else 0
+    texts = {str(path.relative_to(ROOT)): render(spec) for path, render in OUTPUTS.items()}
+    return write_or_check(
+        ROOT, texts, write=cmd == "write", wrote="logogen: wrote {n} files", stale=STALE
+    )
 
 
 if __name__ == "__main__":

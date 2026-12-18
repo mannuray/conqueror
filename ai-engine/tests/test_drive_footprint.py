@@ -8,7 +8,7 @@ import math
 import numpy as np
 
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
-from conqueror_ai.domain.drive.curves import STOP, Command, roll_out
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, roll_out
 from conqueror_ai.domain.drive.footprint import Footprint
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.room_map import RoomMap
@@ -171,3 +171,58 @@ def test_a_turn_beside_a_wall_still_keeps_the_body_rule() -> None:
     box = cost_with(area(-0.175, -0.275, -0.075, -0.225))  # test_a_turn_is_checked_its_own_way's box
     assert F.turn_ok(box, AT, left=True) and not F.turn_ok(box, AT, left=False)
     assert not F.turn_ok(box, AT, left=False, seen=False)  # the last resort never relaxes the body's rule
+
+
+# ---- review 2026-12-14 E-E1 / E-E2: the readings along a move, all poses at once - the same numbers
+def _ref_highest(
+    cost: CostMap, at: XYTh, poses: list[XYTh], ahead_m: float | None = None, unknown_counts: bool = True
+) -> float:
+    best = 0.0
+    for p in F.dense(at, poses):
+        if ahead_m is not None and math.dist(p[:2], at[:2]) > ahead_m + 1e-9:
+            break
+        best = max(best, float(cost.outline_cost(F.world(p), unknown_counts).max()))
+    return best
+
+
+def _ref_mean(cost: CostMap, at: XYTh, poses: list[XYTh]) -> float:
+    dense = F.dense(at, poses)
+    return sum(float(cost.outline_cost(F.world(p)).max()) for p in dense) / max(1, len(dense))
+
+
+def _ref_turn_seen(cost: CostMap, at: XYTh, left: bool, deg: float) -> bool:
+    poses = F.spin_poses(at, left, deg)
+    if not F.allowed(cost, at, poses):
+        return False
+    under = (F.world(at, o) for o in (F.outline, F.body))
+    now = {cost.cell_of(float(x), float(y)) for xy in under for x, y in xy}
+    for p in F.dense(at, poses):
+        for x, y in F.world(p):
+            c = cost.cell_of(float(x), float(y))
+            if c is None or (c not in now and not cost.seen[c]):
+                return False
+    return True
+
+
+def test_vectorised_readings_match_the_pose_by_pose_ones() -> None:
+    rng = np.random.default_rng(7)
+    marks = [(float(x), float(y)) for x, y in rng.uniform(-1.2, 1.2, (40, 2))]
+    unseen = area(-1.5, 0.3, -0.2, 1.5) + area(0.5, -1.5, 1.5, -0.6)
+    cost = cost_with(marks, unseen)
+    checked, outcomes = 0, set[bool]()
+    for _ in range(150):
+        x, y, th = (float(v) for v in rng.uniform([-1, -1, -math.pi], [1, 1, math.pi]))
+        at: XYTh = (x, y, th)
+        cmd = Command(float(rng.choice([0.0, 18.0, 25.0, -18.0])), float(rng.uniform(-60, 60)))
+        poses = roll_out(at, STOP, cmd, LIM)
+        for ahead in (None, 0.2):
+            for uc in (True, False):
+                got = F.highest_cost(cost, at, poses, ahead, uc)
+                assert math.isclose(got, _ref_highest(cost, at, poses, ahead, uc))
+        assert math.isclose(F.mean_cost(cost, at, poses), _ref_mean(cost, at, poses), abs_tol=1e-12)
+        for left in (True, False):
+            deg = float(rng.choice([30.0, 90.0, 180.0]))
+            ok = F.turn_ok(cost, at, left, deg)
+            assert ok == _ref_turn_seen(cost, at, left, deg)
+            checked, outcomes = checked + 1, outcomes | {ok}
+    assert checked == 300 and outcomes == {True, False}  # both answers were compared

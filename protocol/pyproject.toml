@@ -3,12 +3,13 @@ name = "protogen"
 version = "0.1.0"
 description = "Conqueror protocol generator"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.9", "pyyaml>=6.0", "conqueror-protocol"]
+dependencies = ["pydantic>=2.9", "pyyaml>=6.0", "conqueror-protocol", "gencheck"]
 
 [project.scripts]
 protogen = "protogen.cli:main"
 
 [tool.uv.sources]
+gencheck = { path = "../tools/gencheck", editable = true }
 conqueror-protocol = { workspace = true }
 
 [tool.uv.workspace]

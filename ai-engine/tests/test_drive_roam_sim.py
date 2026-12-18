@@ -22,6 +22,7 @@ from conqueror_ai.domain.drive.roam import (
     Mode,
     RoamSkill,
 )
+from conqueror_ai.domain.drive.route_follower import RouteFollower
 from conqueror_ai.domain.drive.sim import Box, SimRoom, SimTank
 from conqueror_ai.domain.drive.skill import make_input
 from conqueror_ai.domain.objects import GATE_DPS
@@ -80,14 +81,18 @@ def roam(
     out = Roam()
     sonar_model = SonarModel()
     tank = SimTank(*start)
+    m, planner = "find" if find else mode, Planner(Limits())
+    follower = None  # setxy: a RouteFollower to the point (review S-E1)
+    if m == "point" and point is not None:
+        follower = RouteFollower(planner, point, area_m=area_m, centre=centre)
     skill = RoamSkill(
-        Planner(Limits()),
-        "find" if find else mode,
+        planner,
+        m,
         seconds=seconds,
         rng=random.Random(seed),
         area_m=area_m,
-        point=point,
         centre=centre,
+        follower=follower,
     )
     turning, last_seen, pan = False, None, 0.0
     still = True

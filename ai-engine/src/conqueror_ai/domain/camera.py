@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -18,28 +19,63 @@ from conqueror_ai.domain.types import Pose
 FloatArray = NDArray[np.float64]
 NEAR_M, FAR_M = 0.25, 2.5  # the floor fit is trusted between these (LLD §5.3)
 
-# Per calibration (keyed by identity; the object is kept so its id is never reused while cached): the fold,
-# and the expected floor depth per (pan, tilt) - it does not depend on the tank's pose (LLD §5.3).
-_FOLDS: dict[int, tuple[Calibration, float, float]] = {}
-_DEPTHS: dict[tuple[int, float, float, float], tuple[Calibration, FloatArray]] = {}
-_MAX_DEPTHS = 16
-_CACHE_LOCK = threading.Lock()
-_GRIDS: dict[int, tuple[Calibration, FloatArray, FloatArray, NDArray[np.bool_]]] = {}
+MAX_DEPTHS = 16  # expected floor depths kept per calibration (a few camera angles in use at a time)
+Grid = tuple[FloatArray, FloatArray, NDArray[np.bool_]]
 
 
-def _fold(cal: Calibration) -> tuple[float, float]:
+class LensTables:
+    """What is worked out once per calibration (LLD §5.3; review S-E8 - were module-level caches keyed by
+    id()): the lens's fold, every pixel's undistorted coordinates and the expected floor depth per camera
+    angle (it does not depend on the tank's pose; the newest MAX_DEPTHS kept). One per Calibration, made with
+    it and gone with it; the seeing runs in a worker thread (LLD §18.3), so every write takes the lock."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._fold: tuple[float, float] | None = None
+        self._grid: Grid | None = None
+        self._depths: dict[tuple[float, float, float], FloatArray] = {}
+
+    def fold(self, cal: Calibration) -> tuple[float, float]:
+        if self._fold is None:
+            out = _fold_of(cal)
+            with self._lock:
+                self._fold = out
+            return out
+        return self._fold
+
+    def grid(self, cal: Calibration) -> Grid:
+        if self._grid is None:
+            out = _grid_of(cal)
+            with self._lock:
+                self._grid = out
+            return out
+        return self._grid
+
+    def depth(self, key: tuple[float, float, float], make: Callable[[], FloatArray]) -> FloatArray:
+        with self._lock:
+            hit = self._depths.get(key)
+        if hit is not None:
+            return hit
+        out = make()
+        with self._lock:
+            if key not in self._depths and len(self._depths) >= MAX_DEPTHS:
+                self._depths.pop(next(iter(self._depths)))
+            self._depths[key] = out
+        return out
+
+
+def _fold_of(cal: Calibration) -> tuple[float, float]:
     """(r, rd): the distortion r -> r (1 + k1 r^2 + k2 r^4 + k3 r^6) stops growing at r (its fold); beyond
     it a distorted radius has no answer (final review I1). inf, inf when it keeps growing within r 0..4."""
-    hit = _FOLDS.get(id(cal))
-    if hit is not None and hit[0] is cal:
-        return hit[1], hit[2]
     k1, k2, _, _, k3 = (float(v) for v in cal.dist[:5])
     r = np.linspace(0.0, 4.0, 8001)
     f = r * (1 + k1 * r**2 + k2 * r**4 + k3 * r**6)
     falls = np.nonzero(np.diff(f) <= 0)[0]
-    out = (float(r[falls[0]]), float(f[falls[0]])) if len(falls) else (math.inf, math.inf)
-    _FOLDS[id(cal)] = (cal, out[0], out[1])
-    return out
+    return (float(r[falls[0]]), float(f[falls[0]])) if len(falls) else (math.inf, math.inf)
+
+
+def _fold(cal: Calibration) -> tuple[float, float]:
+    return cal.lens.fold(cal)
 
 
 def from_servo(pan_servo_deg: float, tilt_servo_deg: float) -> tuple[float, float]:
@@ -47,12 +83,13 @@ def from_servo(pan_servo_deg: float, tilt_servo_deg: float) -> tuple[float, floa
     return 90.0 - pan_servo_deg, 90.0 - tilt_servo_deg
 
 
-def undistorted_grid(cal: Calibration) -> tuple[FloatArray, FloatArray, NDArray[np.bool_]]:
+def undistorted_grid(cal: Calibration) -> Grid:
     """Every pixel's normalised (undistorted) coordinates, and where they are good (inside the fold, and
-    distorting back to the pixel) - per calibration, cached (it doesn't depend on pan, tilt or pose)."""
-    hit = _GRIDS.get(id(cal))
-    if hit is not None and hit[0] is cal:
-        return hit[1], hit[2], hit[3]
+    distorting back to the pixel) - per calibration, kept on it (it doesn't depend on pan, tilt or pose)."""
+    return cal.lens.grid(cal)
+
+
+def _grid_of(cal: Calibration) -> Grid:
     w, h = cal.size
     k = cal.k
     uu, vv = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
@@ -91,10 +128,6 @@ def undistorted_grid(cal: Calibration) -> tuple[FloatArray, FloatArray, NDArray[
     back_x, back_y = dist2(xn, yn)  # distort back: does each answer return to its pixel?
     with np.errstate(invalid="ignore"):
         good = (rd < _fold(cal)[1]) & (np.hypot(back_x - xd, back_y - yd) <= 1e-7)
-    with _CACHE_LOCK:
-        if len(_GRIDS) >= _MAX_DEPTHS:
-            _GRIDS.pop(next(iter(_GRIDS)))
-        _GRIDS[id(cal)] = (cal, xn, yn, good)
     return xn, yn, good
 
 
@@ -116,6 +149,11 @@ class Calibration:
     tilt_map: tuple[float, float] = (1.0, 0.0)  # real tilt change = gain x commanded + offset
     readout_us: int = 0
     date: str = ""
+    # worked out from the above once (not a setting: not compared, not shown); a replace() makes new tables
+    lens: LensTables = field(init=False, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "lens", LensTables())
 
 
 @dataclass(frozen=True)
@@ -250,16 +288,7 @@ class CameraModel:
     def expected_floor_depth(self) -> FloatArray:
         """For every pixel, the distance along its ray to the floor (inf above the horizon or past the lens's
         fold) - all at once, cached per (calibration, pan, tilt, tilt fix)."""
-        key = (id(self.cal), self.pan_deg, self.tilt_deg, self.tilt_fix_deg)
-        hit = _DEPTHS.get(key)
-        if hit is not None and hit[0] is self.cal:
-            return hit[1]
-        out = self._floor_depths()
-        with _CACHE_LOCK:  # the seeing runs in a worker thread (AI engine LLD §18.3)
-            if len(_DEPTHS) >= _MAX_DEPTHS:
-                _DEPTHS.pop(next(iter(_DEPTHS)))
-            _DEPTHS[key] = (self.cal, out)
-        return out
+        return self.cal.lens.depth((self.pan_deg, self.tilt_deg, self.tilt_fix_deg), self._floor_depths)
 
     def _floor_depths(self) -> FloatArray:
         xn, yn, good = undistorted_grid(self.cal)

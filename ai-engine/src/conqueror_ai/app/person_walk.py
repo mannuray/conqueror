@@ -22,7 +22,6 @@ from pathlib import Path
 from conqueror_ai.adapters.bridge_ws import BridgeLink
 from conqueror_ai.adapters.mjpeg_source import MjpegSource
 from conqueror_ai.adapters.session import SessionRecorder, replay
-from conqueror_ai.app.objects import DepthFn
 from conqueror_ai.app.person_test import PERSON, DetectFn, Unlock, cam_tilt, kept_frames, picture_of
 from conqueror_ai.app.record import NoView, record
 from conqueror_ai.app.seeing_pass import write_pass
@@ -31,6 +30,7 @@ from conqueror_ai.domain.depth import Seeing
 from conqueror_ai.domain.drive.limits import DRIVE_TILT_DEG  # the game's tilt: the driving one
 from conqueror_ai.domain.person import nearest_person, person_range
 from conqueror_ai.domain.person_test import PersonRange, score_walk, walk_verdict
+from conqueror_ai.domain.see import DepthFn
 from conqueror_ai.domain.telemetry import parse_td
 
 # (seconds from the start, what to say): ~2 m out, in to a hand's width, a pause, back out

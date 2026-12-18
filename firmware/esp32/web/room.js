@@ -55,11 +55,12 @@ var cqRoomLib = (function () {
   };
 
   // A binary message from the feed: a map frame (header kind "map", then the PNG) or null for a camera frame.
-  function splitMap(buf) {
+  // text: its header already decoded (CamFeed.headText), so each message's header is decoded once
+  function splitMap(buf, text) {
     if (buf.byteLength < 4) return null;
-    var n = new DataView(buf).getUint32(0), text, head;
-    try { text = new TextDecoder().decode(new Uint8Array(buf, 4, n)); } catch (e) { return null; }
-    // a camera frame: parsed once, by AiCore.splitFrame
+    var n = new DataView(buf).getUint32(0), head;
+    if (text == null) try { text = new TextDecoder().decode(new Uint8Array(buf, 4, n)); } catch (e) { return null; }
+    // a camera frame: parsed once, by CamFeed.splitFrame
     if (text.indexOf('"kind":"map"') < 0) return null;
     try { head = JSON.parse(text); } catch (e) { return null; }
     if (!head || head.kind !== "map") return null;
@@ -175,8 +176,11 @@ var cqRoomLib = (function () {
       }
       return { cells: cells, mid: mid };
     },
-    draw: function (ctx, s, t, col) {
-      var i, p, c = s.crop, kinds = [null, col.before, col.floor, col.low, col.high];
+    // the whole map: its cells (drawCells - the page keeps them on a canvas of their own, redrawn only on a new map,
+    // review E-B5) under everything else (drawTop)
+    draw: function (ctx, s, t, col) { RoomView.drawCells(ctx, s, t, col); RoomView.drawTop(ctx, s, t, col); },
+    drawCells: function (ctx, s, t, col) {
+      var p, c = s.crop, kinds = [null, col.before, col.floor, col.low, col.high];
       ctx.fillStyle = col.bg; ctx.fillRect(0, 0, ctx.canvas ? ctx.canvas.width : 9999, ctx.canvas ? ctx.canvas.height : 9999);
       // each row of cells along y as runs of one kind
       if (c && s.cells) {
@@ -191,6 +195,9 @@ var cqRoomLib = (function () {
           e += run;
         }
       }
+    },
+    drawTop: function (ctx, s, t, col) {
+      var i, p, c = s.crop;
       function line(pts, colour, width, dash) {
         if (pts.length < 2) return;
         ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.setLineDash(dash || []); ctx.beginPath();
@@ -205,7 +212,12 @@ var cqRoomLib = (function () {
         return q;
       }
       function text(str, q, colour) { ctx.fillStyle = colour; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(str, q[0], q[1]); }
-      var pk = s.pick && RoomView.blockAt(s, s.pick.x, s.pick.y, TAP_M);
+      // the picked block found once per pick and map (a flood fill), not on every draw
+      var memo = s.pickMemo, pk = null;
+      if (s.pick) {
+        if (!memo || memo.pick !== s.pick || memo.cells !== s.cells) memo = s.pickMemo = { pick: s.pick, cells: s.cells, block: RoomView.blockAt(s, s.pick.x, s.pick.y, TAP_M) };
+        pk = memo.block;
+      }
       // the block a name is on, lit (R32.7)
       if (pk) {
         ctx.fillStyle = col.pick;

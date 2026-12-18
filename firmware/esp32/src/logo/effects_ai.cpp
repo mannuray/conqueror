@@ -78,75 +78,56 @@ bool Mapper::place(uint8_t i) {
   return word(i, "a place");
 }
 
-// The question's input (Tank Logo LLD §29.2): SEE? / HOWFAR a thing (a person in a game); WHERE / REMEMBER / MAYBES /
-// GLIMPSES a thing, never a person; INAREA? / FREE? / RULEOUT / MISSED a spot; POS / UNSEEN / EDGES / WANDERSPOT none.
 bool Mapper::ask() {
   m_out.kind = ActKind::kAsk;
   m_out.ask_q = static_cast<AskQ>(m_e.sub);
-  if (m_out.ask_q == AskQ::kSee || m_out.ask_q == AskQ::kHowfar) return thing(0, true);
-  return inputs(nullptr);
-}
-
-// The inputs as words.yaml types them: a thing, a spot, a place, numbers (into milli[i]). False when one is refused.
-bool Mapper::inputs(int32_t* milli) {
-  const gen::WordSpec& w = gen::kWords[m_word];
-  bool ok = true;
-  for (uint8_t i = 0; ok && i < w.n_inputs; ++i) {
-    switch (w.inputs[i].type) {  // VARIANT POINT: the engine words' input types
-      case gen::InType::kSpot: ok = spot(i); break;
-      case gen::InType::kPlace: ok = place(i); break;
-      case gen::InType::kNumber: ok = number(i, milli[i]); break;
-      default: ok = thing(i);  // kThing
-    }
-  }
-  return ok;
+  return engineInputs(engineWord(m_out.ask_q));
 }
 
 bool Mapper::skill() {
-  int32_t a = 0, b = 0;
   m_out.kind = ActKind::kSkill;
   m_out.skill = static_cast<SkillKind>(m_e.sub);
-  if (isGameWord(m_out.skill)) return gameSkill();
-  if (m_out.skill >= SkillKind::kGoto) return moveSkill();
-  switch (m_out.skill) {  // VARIANT POINT: skills
-    case SkillKind::kFind: return thing(0);
-    case SkillKind::kWander:
-      if (!number(0, a)) return false;
-      m_out.seconds = static_cast<uint16_t>(whole(a));
-      return true;
-    case SkillKind::kSetxy:
-      if (!number(0, a) || !number(1, b)) return false;
+  return engineInputs(engineWord(m_out.skill));
+}
+
+// An engine word's inputs into the Action, one wire key at a time (Tank Logo LLD §29.10): a thing (the person for
+// the game words; SEE? / HOWFAR may ask about the person in a game), a spot, GOTO's place, SETXY's two numbers, a
+// number into its slot (LOOKSTILL's seconds as ms). False when one is refused.
+bool Mapper::engineInputs(const gen::EngineWord& w) {
+  const gen::WordSpec& spec = gen::kWords[m_word];
+  uint8_t in = 0;
+  for (uint8_t i = 0; i < w.n_keys; ++i) {
+    const gen::WireKey k = w.keys[i];
+    const gen::InType type = spec.inputs[in].type;
+    int32_t a = 0, b = 0;
+    bool ok = true;
+    if (k == gen::WireKey::kThing) ok = type == gen::InType::kPerson ? person(in) : thing(in, w.game);
+    else if (type == gen::InType::kSpot) ok = spot(in);
+    else if (type == gen::InType::kPlace) ok = place(in);
+    else if (k == gen::WireKey::kTo) {  // SETXY: x then y
+      ok = number(in, a) && number(static_cast<uint8_t>(in + 1), b);
       m_out.x_cm = static_cast<int16_t>(whole(a));
       m_out.y_cm = static_cast<int16_t>(whole(b));
-      return true;
-    default: return true;  // EXPLORE
+      ++in;
+    } else {
+      ok = number(in, a);
+      setNumber(k, a);
+    }
+    if (!ok) return false;
+    ++in;
   }
-}
-
-// The person, then ESCAPE's cm or FOLLOW's seconds (Tank Logo LLD §27.1).
-bool Mapper::gameSkill() {
-  int32_t n = 0;
-  if (!person(0) || (m_out.skill != SkillKind::kFace && !number(1, n))) return false;
-  if (m_out.skill == SkillKind::kEscape) m_out.cm = static_cast<uint8_t>(whole(n));
-  if (m_out.skill == SkillKind::kFollow) m_out.seconds = static_cast<uint16_t>(whole(n));
   return true;
 }
 
-// The new moves' inputs (Tank Logo LLD §29.2); the LOOKFOR thing is the runner's to add.
-bool Mapper::moveSkill() {
-  int32_t n[2] = {0, 0};
-  if (!inputs(n)) return false;
-  switch (m_out.skill) {  // VARIANT POINT: the moves' numbers
-    case SkillKind::kGotoNear: case SkillKind::kApproach: m_out.cm = static_cast<uint8_t>(whole(n[1])); break;
-    case SkillKind::kGotoFor: m_out.seconds = static_cast<uint16_t>(whole(n[1])); break;
-    case SkillKind::kSpin: m_out.spin_deg = static_cast<int16_t>(whole(n[0])); break;
-    case SkillKind::kLookStill:
-      m_out.pan_deg = static_cast<int16_t>(whole(n[0]));
-      m_out.ms = static_cast<uint32_t>(n[1]);  // seconds in 1/1000 = ms
-      break;
-    default: break;  // GOTO, CHECK: no number
+// A number key's slot (s / cm / deg / pan: whole; ms: the seconds in 1/1000).
+void Mapper::setNumber(gen::WireKey k, int32_t milli) {
+  switch (k) {  // VARIANT POINT: the number keys (words.yaml wire: send)
+    case gen::WireKey::kS: m_out.seconds = static_cast<uint16_t>(whole(milli)); break;
+    case gen::WireKey::kCm: m_out.cm = static_cast<uint8_t>(whole(milli)); break;
+    case gen::WireKey::kDeg: m_out.spin_deg = static_cast<int16_t>(whole(milli)); break;
+    case gen::WireKey::kPan: m_out.pan_deg = static_cast<int16_t>(whole(milli)); break;
+    default: m_out.ms = static_cast<uint32_t>(milli); break;  // kMs
   }
-  return true;
 }
 
 // LOOKFOR thing (never a person, 7053); LOOKFOR " clears it.

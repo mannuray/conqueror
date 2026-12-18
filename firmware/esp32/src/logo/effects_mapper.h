@@ -35,15 +35,14 @@ class Mapper {
   bool play();
   bool say();
   bool goHold();  // GO (at the current SPEED) / HOLD
-  bool ask();     // SEE? / HOWFAR
-  bool skill();   // FIND / WANDER / EXPLORE / SETXY
+  bool ask();     // SEE? / HOWFAR and the engine words' questions
+  bool skill();   // FIND / WANDER / EXPLORE / SETXY, the moves, the game words
   bool area();    // AREA
   bool launch();  // LAUNCH
   bool thing(uint8_t i, bool ask = false);
   bool person(uint8_t i);
-  bool gameSkill();  // FACE / ESCAPE / FOLLOW
-  bool moveSkill();  // GOTO / GOTO.NEAR / GOTO.FOR / APPROACH / SPIN / LOOKSTILL / CHECK (Tank Logo LLD §29.2)
-  bool inputs(int32_t* milli);  // by words.yaml's types: thing / spot / place / number (milli[i])
+  bool engineInputs(const gen::EngineWord& w);  // an engine word's inputs by its wire keys (Tank Logo LLD §29.10)
+  void setNumber(gen::WireKey k, int32_t milli);
   bool spot(uint8_t i);   // [x y] into x_cm / y_cm, else 7067
   bool place(uint8_t i);  // GOTO's input: a spot, or a place name into thing (by_place)
   bool lookFor();         // LOOKFOR thing / LOOKFOR "

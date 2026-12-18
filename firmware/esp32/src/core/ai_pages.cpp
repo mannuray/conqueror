@@ -37,6 +37,10 @@ uint8_t AiPages::count() const {
   return n;
 }
 
+bool AiPages::wantsAiAt(const char* client) {
+  return client != nullptr && (strcmp(client, "ai-page") == 0 || strcmp(client, "logo") == 0);
+}
+
 size_t AiPages::text(char* buf, size_t cap, const char* url, uint8_t proto) {
   const int n = url[0] == '\0' ? snprintf(buf, cap, "{\"t\":\"ai_at\",\"url\":null}")
                                : snprintf(buf, cap, "{\"t\":\"ai_at\",\"url\":\"%s\",\"proto\":%u}", url,

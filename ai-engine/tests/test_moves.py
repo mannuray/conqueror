@@ -30,6 +30,7 @@ from conqueror_ai.domain.drive.moves import (
 )
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.roam import POINT_DONE_M, RoamSkill
+from conqueror_ai.domain.drive.route_follower import RouteFollower
 from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.sim import SimTank
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillOut, make_input
@@ -117,11 +118,12 @@ def test_goto_ends_within_5_cm() -> None:
 
 
 def point_skill(coast_m: float | None) -> RoamSkill:
+    p = Planner(LIM)
     if coast_m is None:
-        return RoamSkill(Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0)
-    return RoamSkill(
-        Planner(LIM), "point", point=(1.0, 0.0), stand_s=0.0, done_m=GOTO_DONE_M, coast_m=coast_m
-    )
+        f = RouteFollower(p, (1.0, 0.0), stand_s=0.0)
+    else:
+        f = RouteFollower(p, (1.0, 0.0), stand_s=0.0, done_m=GOTO_DONE_M, coast_m=coast_m)
+    return RoamSkill(p, "point", follower=f)
 
 
 @pytest.mark.parametrize(
@@ -145,6 +147,24 @@ def test_setxy_finish_unchanged() -> None:
     assert s.tick(
         0.0, make_input(at=(1.0 - POINT_DONE_M + 0.01, 0.0, 0.0), snap=open_snap(), map_ok=True)
     ).result
+
+
+def test_goto_turns_round_over_unseen_floor_to_a_spot_behind() -> None:
+    """After a SPIN nothing round the tank is seen: a spot behind is turned to on the spot, not driven away
+    from in a wide loop (floor run 2026-12-16, design-notes §292)."""
+    outs, tank = drive(goto((0.3, 0.0)), open_snap(seen=False), 20.0, tank=SimTank(th=math.pi))
+    first = next(o.cmd for o in outs if o.cmd != STOP)
+    assert first.v_cms == 0.0 and first.w_dps != 0.0  # a turn on the spot first
+    assert end(outs).ended == "done"
+    assert math.dist(tank.at[:2], (0.3, 0.0)) <= 0.08
+
+
+def test_goto_turns_round_only_where_the_map_has_room() -> None:
+    """Things on the map still stop the turn on the spot (only unseen floor counts as free)."""
+    snap = room_with_marks(area(-0.3, 0.17, 0.3, 0.3) + area(-0.3, -0.3, 0.3, -0.17))
+    m = goto((0.3, 0.0))
+    o = m.tick(0.0, make_input(at=(0.0, 0.0, math.pi), snap=snap, map_ok=True))
+    assert not (o.cmd.v_cms == 0.0 and o.cmd.w_dps != 0.0)
 
 
 def test_goto_ends_seen_mid_route() -> None:
@@ -494,11 +514,12 @@ def test_check_found_on_two_close_pictures_remembered() -> None:
     o = end(outs)
     assert (o.result, o.ended, o.value) == (Result.DONE, "done", True)
     assert m.found == (0.46, 0.1)  # the serve remembers it (remember_found)
+    assert end(outs).found == (0.46, 0.1)  # on its last out: the serve needs no isinstance (review S-E7)
     assert (len(outs) - 1) * TICK <= 2.0 + 1e-6
 
 
 def test_remember_found_puts_it_in_memory() -> None:
-    from conqueror_ai.app.serve import remember_found
+    from conqueror_ai.app.words import remember_found
     from conqueror_ai.domain.memory import ThingMemory
 
     mem = ThingMemory([])

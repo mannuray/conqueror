@@ -229,11 +229,10 @@ void SettingsController::applyWifi(core::PendingChange& ch) {
 void SettingsController::applyCalibSet(const core::PendingChange& ch) {
   if (ch.calib_what == 2) return applyGyroScale(ch, ch.gyro);
   if (ch.calib_what == 3) return applyGameCap(ch);
-  if (m_h.motion_active() || !ports::saveCpm(ch.cpm)) {
+  if (m_h.motion_active() || m_h.set_cpm == nullptr || !m_h.set_cpm(ch.cpm)) {
     m_out.nack(ch.fd, ch.id, core::BridgeReason::kBusy);
     return;
   }
-  *m_h.cpm = ch.cpm;
   m_out.to(ch.fd, core::jsonConfirmed(m_out.buf(), m_out.cap(), core::changeName(ch.kind)));
   m_h.send_calib(ch.fd);
 }
@@ -249,30 +248,20 @@ void SettingsController::applyGameCap(const core::PendingChange& ch) {
   m_h.send_calib(ch.fd);
 }
 
-// R19: save the gyro scale and hand it to the heading correction (set, or reset to no correction).
+// R19: the gyro scale saved and handed to the heading correction (set, or reset to no correction).
 void SettingsController::applyGyroScale(const core::PendingChange& ch, uint16_t scale_e4) {
-  if (m_h.motion_active() || !ports::saveGyroScale(scale_e4)) {
+  if (m_h.motion_active() || m_h.set_gyro_scale == nullptr || !m_h.set_gyro_scale(scale_e4)) {
     m_out.nack(ch.fd, ch.id, core::BridgeReason::kBusy);
     return;
   }
-  if (m_h.set_gyro_scale != nullptr) m_h.set_gyro_scale(scale_e4);
   m_out.to(ch.fd, core::jsonConfirmed(m_out.buf(), m_out.cap(), core::changeName(ch.kind)));
   m_h.send_calib(ch.fd);
 }
 
 void SettingsController::applyCalibReset(const core::PendingChange& ch) {
   if (ch.calib_what == 2) return applyGyroScale(ch, core::kGyroScaleDefault);
-  if (ch.calib_what == 0) {
-    *m_h.cpm = core::motion::kCpmDefault;
-    if (!ports::saveCpm(*m_h.cpm)) ports::logLine("calib: counts_per_m reset not saved (NVS)");
-  } else {
-    *m_h.roll_mm = core::motion::kRollDefaultMm;
-    if (!ports::saveRoll(*m_h.roll_mm)) ports::logLine("calib: roll-on reset not saved (NVS)");
-    if (m_h.coast_ms != nullptr) {  // R18.2: the turn coast is learned the same way
-      *m_h.coast_ms = core::motion::kCoastDefaultMs;
-      if (!ports::saveCoast(*m_h.coast_ms)) ports::logLine("calib: turn coast reset not saved (NVS)");
-    }
-  }
+  if (ch.calib_what == 0 && m_h.reset_cpm != nullptr) m_h.reset_cpm();
+  if (ch.calib_what != 0 && m_h.reset_roll != nullptr) m_h.reset_roll();  // R18.2: the turn coast with it
   m_out.to(ch.fd, core::jsonConfirmed(m_out.buf(), m_out.cap(), core::changeName(ch.kind)));
   m_h.send_calib(ch.fd);
 }

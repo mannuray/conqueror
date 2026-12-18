@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 from websockets.asyncio.client import connect
 
@@ -287,3 +287,59 @@ async def test_two_reps_both_sent() -> None:
     assert sorted(int(m["id"]) for m in p.texts() if m["t"] == "rep") == [4, 5]  # pyright: ignore[reportArgumentType]
     await p.close()
     await task
+
+
+async def test_a_frame_is_made_only_when_a_page_takes_it_and_once_for_all_pages() -> None:
+    """Review 2026-12-14 E-E7: a page busy sending gets the newest frame, and the frames it skipped are never
+    made; two pages taking the same frame make it once."""
+    srv = FeedServer()
+    a, b = FakePage(), FakePage()
+    tasks = [asyncio.create_task(srv.attach(a)), asyncio.create_task(srv.attach(b))]
+    await settle()
+    made: list[int] = []
+
+    def maker(i: int) -> Callable[[], bytes]:
+        def make() -> bytes:
+            made.append(i)
+            return bytes([i])
+
+        return make
+
+    a.gate.clear()
+    b.gate.clear()
+    srv.frame(maker(1))
+    await settle()  # frame 1 made once, in flight to both pages
+    for i in range(2, 10):
+        srv.frame(maker(i))
+    a.gate.set()
+    b.gate.set()
+    await settle()
+    assert made == [1, 9]
+    assert [g for g in a.got if isinstance(g, bytes)] == [b"\x01", b"\x09"]
+    assert [g for g in b.got if isinstance(g, bytes)] == [b"\x01", b"\x09"]
+    for p in (a, b):
+        await p.close()
+    await asyncio.gather(*tasks)
+
+
+async def test_a_frame_that_fails_to_make_is_skipped() -> None:
+    srv = FeedServer()
+    p = FakePage()
+    task = asyncio.create_task(srv.attach(p))
+    await settle()
+
+    def broken() -> bytes:
+        raise ValueError("no")
+
+    srv.frame(broken)
+    await settle()
+    srv.frame(b"ok")
+    await settle()
+    assert [g for g in p.got if isinstance(g, bytes)] == [b"ok"] and srv.frame_errors == 1
+    await p.close()
+    await task
+
+
+async def test_no_page_frame_maker_never_called() -> None:
+    srv = FeedServer()
+    srv.frame(lambda: (_ for _ in ()).throw(AssertionError("made with no page")))

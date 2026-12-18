@@ -3,31 +3,34 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
+from conqueror_ai.domain.drive.clock import MAX_TICK_S, STALE_GIVE_UP_S, Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
-from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, ramp
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix, echo_is_target
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery, TurnMeter
 from conqueror_ai.domain.drive.route import RoutePlanner, aim_point
+from conqueror_ai.domain.drive.shared import DRIVE_PAN_STEP_DEG, LOST_AFTER_S, PAN_LIMIT_DEG, TARGET_R_M
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.room_map import MapSnapshot
 
 SWEEP_PANS = (0.0, -45.0, 45.0, -90.0, 90.0)  # pan + = right (cam_set); straight ahead first
 SWEEP_LOOK_S = 0.8  # still pictures at each position (the map skips pictures while the camera moves)
 SWEEP_MAX_S = 2.5  # at most this long at one position (a camera that never settles)
-LOST_AFTER_S = 3.0  # unseen this long while the camera looks at the thing's spot: lost (design-notes §187)
 VIEW_DEG = 30.0  # the thing's spot within this of where the camera points counts as looked at (lens +-41)
 ARRIVE_BEARING_DEG = 10.0
-PAN_LIMIT_DEG = 60.0
-PAN_STEP_DEG = 8.0  # the camera follows the target in steps this big, not constantly
 SEARCH_TURN_DEG = 180.0  # after the first sweep: half a turn on the spot, then sweep what was behind
 SEARCH_AIM_DEG = 170.0  # curving round instead (the turn refused): aim 1 m off this far left, at most
-MAX_TICK_S = 0.3  # a longer gap between ticks counts as this (no jump in the ramps after a stall)
-STALE_GIVE_UP_S = 2.0  # a stale map stops the tank at once; this long ends the run (design-notes §157.2)
-TARGET_R_M = 0.12  # on the room map, the target's own marks (the ball is 12 cm) don't count as an obstacle
+__all__ = [  # the shared settings, still importable from here
+    "LOST_AFTER_S",
+    "MAX_TICK_S",
+    "PAN_LIMIT_DEG",
+    "STALE_GIVE_UP_S",
+    "TARGET_R_M",
+    "ChaseSkill",
+]
 
 
 class ChaseSkill:
@@ -39,23 +42,19 @@ class ChaseSkill:
         self.planner = planner
         self.search_when_lost = search_when_lost
         self.settings = cost or CostSettings()
-        self.slow = Planner(
-            replace(planner.lim, v_cap_cms=min(planner.lim.v_cap_cms, planner.lim.slow_cms)), planner.w
-        )
+        self.slow = planner.slowed()  # turns and spins as the given one (was: the defaults, review S-E2)
         self.lim = planner.lim
         self.routes = RoutePlanner(self.lim)
         self.state = "start"
         self.cmd = STOP
         self._t0 = 0.0
         self._pan: float | None = None
-        self._last_s: float | None = None
-        self._dt = planner.lim.dt_s  # the real time since the last tick: the loop ticks once per picture
+        self.clock = SkillClock(planner.lim)  # the real time since the last tick: one tick per picture
         self._swept = 0
         self._i = 0  # the sweep's position
         self._pos_t0 = 0.0  # when the camera was sent there
         self._look_t0: float | None = None  # since when its pictures are still
         self._cam_still = True
-        self._stale_t0: float | None = None  # since when the map is stale
         self._blocked_t0: float | None = None  # since when every curve is blocked
         self.recovery = Recovery(
             planner.lim, planner.foot, planner.lim.drive_tilt_deg
@@ -64,7 +63,7 @@ class ChaseSkill:
         self._progress = ProgressWatch(self.recovery, self.settings.stuck_s)  # on the map
         self._spin_turned = TurnMeter()  # the search turn
         self._costs: CostMaps | None = None  # this tick's cost maps (the play area is in them)
-        self._own: tuple[MapSnapshot, CostMaps] | None = None  # built here when not handed in
+        self._own: CostMaps | None = None  # built here when not handed in
         self._target: tuple[float, float] | None = None  # the thing approached last (the viewer)
         self._cam_pan: float | None = None  # where the camera was last sent (None: not by this skill)
         self._seen_at: float | None = None  # when the target was last seen
@@ -73,7 +72,7 @@ class ChaseSkill:
     def _out(
         self, want: Command, cam: tuple[float, float] | None = None, result: Result | None = None
     ) -> SkillOut:
-        self.cmd = ramp(self.cmd, want, self._dt, self.lim)
+        self.cmd = self.clock.ramp(self.cmd, want)
         return SkillOut(self.cmd, cam, result)
 
     def _end(self, result: Result) -> SkillOut:
@@ -96,9 +95,8 @@ class ChaseSkill:
         """This tick's cost maps: those handed in (roam's, with its play area), else one set per snapshot."""
         if self._costs is not None and self._costs.snap is snap:
             return self._costs
-        if self._own is None or self._own[0] is not snap:
-            self._own = (snap, CostMaps(snap, self.settings, None))
-        return self._own[1]
+        self._own = CostMaps.of(self._own, snap, self.settings, None)
+        return self._own
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         """One tick (LLD §19.4): the pose, the target (`inp.fix`), the echo, the flags and the room map with
@@ -107,19 +105,15 @@ class ChaseSkill:
         at, fix, sonar_m, snap = inp.at, inp.fix, inp.sonar_m, inp.snap
         if self.state in ("arrived", "lost"):
             return SkillOut(STOP)
-        if self._last_s is not None:
-            self._dt = min(max(now_s - self._last_s, 0.0), MAX_TICK_S)
-        self._last_s = now_s
+        self.clock.tick(now_s)
         self._cam_still = inp.cam_still
         self._costs = inp.costs
-        if not inp.map_ok or at is None or snap is None:  # it can't see: stop at once, on when fresh
-            if self._stale_t0 is None:
-                self._stale_t0 = now_s
-            if now_s - self._stale_t0 >= STALE_GIVE_UP_S - 1e-9:
-                return self._end(Result.STALE)
+        seeing = self.clock.seeing(now_s, inp.map_ok and at is not None and snap is not None)
+        if seeing == Seeing.GIVE_UP:  # it can't see: stop at once, on when fresh
+            return self._end(Result.STALE)
+        if seeing == Seeing.STOP or at is None or snap is None:
             self.cmd = STOP
             return SkillOut(STOP)
-        self._stale_t0 = None
         if self.state == "start":
             self.state, self._t0 = ("approaching", now_s) if fix is not None else ("sweep", now_s)
             self._pan, self._i = None, 0
@@ -149,7 +143,7 @@ class ChaseSkill:
             return
         b = bearing_deg(at, (fix.x_m, fix.y_m))
         if not self._cam_still or (self._cam_pan is not None and abs(b + self._cam_pan) > VIEW_DEG):
-            self._away_s += self._dt
+            self._away_s += self.clock.dt
 
     def _lost(self, fix: TargetFix) -> bool:
         return fix.seen_age_s - self._away_s > LOST_AFTER_S
@@ -229,7 +223,7 @@ class ChaseSkill:
             return self._recover(now_s, at, fan, target)
         if d_lens <= lim.stop_range_m + 0.05:
             if abs(b) <= ARRIVE_BEARING_DEG:
-                self.cmd = ramp(self.cmd, STOP, self._dt, lim)
+                self.cmd = self.clock.ramp(self.cmd, STOP)
                 if self.cmd == STOP:
                     return self._end(Result.DONE)
                 return SkillOut(self.cmd)
@@ -264,7 +258,7 @@ class ChaseSkill:
             return SkillOut(STOP)
         pan = max(-PAN_LIMIT_DEG, min(PAN_LIMIT_DEG, -b))
         cam = None
-        if self._pan is None or abs(pan - self._pan) > PAN_STEP_DEG:
+        if self._pan is None or abs(pan - self._pan) > DRIVE_PAN_STEP_DEG:
             self._pan = pan
             cam = (pan, self.lim.drive_tilt_deg)
         if (

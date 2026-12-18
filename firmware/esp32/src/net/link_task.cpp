@@ -8,6 +8,7 @@
 
 #include <new>
 
+#include "app/client_lifecycle.h"
 #include "app/command_router.h"
 #include "app/drive_controller.h"
 #include "app/game_controller.h"
@@ -34,6 +35,7 @@
 #include "net/app_settings.h"
 #include "net/log.h"
 #include "net/logo_worker.h"
+#include "net/psram.h"
 #include "net/uart_port.h"
 #include "version.h"
 
@@ -53,8 +55,8 @@ core::FrameTx g_tx;
 core::BodyLink g_link(g_tx);
 core::LinkOwner g_owner;
 core::WsClients g_ws;
-core::EventLog g_log;  // Plan O (LLD R13): the Log tab
-app::Replies g_out(g_ws);
+core::EventLog& g_log = *inPsram<core::EventLog>();  // Plan O (LLD R13): the Log tab; E-B1: 7 KB in PSRAM
+app::Replies& g_out = *inPsram<app::Replies>(g_ws);  // review E-B1: its 4 KB of buffers in PSRAM
 app::TelemetryPublisher g_tel(g_out, g_link);
 app::UnoChannel g_uno(g_link, g_tx, g_out);
 app::MotionController g_motion(g_out, g_log, g_link, g_owner, g_tel);
@@ -62,12 +64,12 @@ app::SettingsController g_settings(g_out, g_log, g_link);
 app::TankAppController g_tank(g_out, g_log, g_link);
 app::DriveController g_drive(g_out, g_log, g_owner, g_uno, g_motion, g_settings, g_tel);
 app::UnoEventRouter g_events(g_out, g_log, g_tel, g_link);
-core::SkillHub g_skills;  // Plan Z2a (bridge LLD R26.1): the skill server, its things, the one drive lease
+core::SkillHub& g_skills = *inPsram<core::SkillHub>();  // Z2a (R26.1): the skill server, its things, the lease; PSRAM
 core::AiPages g_pages;    // Plan Z2b-1 (bridge LLD R27.1): the /ai pages, told where the engine's AI feed is
-app::GameController g_game;  // Plan G1 (bridge LLD R34): game mode - the people games' safety under every program
+app::GameController g_game;
+app::ClientLifecycle g_clients;  // review S-B1: who hears a page's socket close, in order  // Plan G1 (bridge LLD R34): game mode - the people games' safety under every program
 // Plan N3: built in linkTaskStart - the running program and its Vm live in the logo worker's memory (PSRAM).
 alignas(app::LogoController) unsigned char g_logo_mem[sizeof(app::LogoController)];
-alignas(app::CommandRouter) unsigned char g_router_mem[sizeof(app::CommandRouter)];
 app::LogoController* g_logo = nullptr;
 app::CommandRouter* g_router = nullptr;
 
@@ -84,25 +86,10 @@ void drainTx() {
 void handleCommand(const LinkCommand& cmd, uint32_t now) {
   switch (cmd.kind) {
     case LinkCommand::Kind::kWsOpen: g_drive.onClientOpen(cmd.fd, now); break;
-    case LinkCommand::Kind::kWsClose:
-      if (cmd.fd >= 0 && cmd.fd == g_skills.server()) g_game.onEngineGone(now);  // R34 S12: held until STOP
-      g_logo->onClientClose(cmd.fd, now);  // Plan Z2a: the skill server's close ends a running skill (7052) first
-      g_drive.onClientClose(cmd.fd, now);
-      g_pages.onClose(cmd.fd);
-      break;
+    case LinkCommand::Kind::kWsClose: g_clients.closed(cmd.fd, now); break;
     case LinkCommand::Kind::kWsText: g_router->onText(cmd.fd, cmd.text, cmd.len, cmd.post_seq, now); break;
     case LinkCommand::Kind::kOtaStart:
     default: g_drive.startOta(now); break;
-  }
-}
-
-// Plan Z2b-1 (bridge LLD R27.1): the feed's address checked once a loop - so every way the server's socket ends
-// (a close, a ghost, the 3 s silent rule) reaches the pages as url null.
-void announceAiPages() {
-  if (!g_pages.changed(g_skills.pageUrl())) return;
-  const size_t len = core::AiPages::text(g_out.buf(), g_out.cap(), g_skills.pageUrl(), g_skills.pageProto());
-  for (uint8_t i = 0; i < core::AiPages::kMax; ++i) {
-    if (g_pages.fdAt(i) >= 0) g_out.to(g_pages.fdAt(i), len);
   }
 }
 
@@ -150,8 +137,7 @@ void step(uint32_t now) {
   g_game.tick(now);  // R34: the person estimate, the envelope, caught / held - before any DRIVE this loop
   telemetry(now);
   g_logo->tick(now);     // Plan N3: a running Tank Logo program's slice; Z2a: the lease deadman (SkillHub::tick)
-  if (g_skills.commitPending()) g_skills.tryCommit(logoThingsLock());  // a finished things list (2 ms lock at most)
-  announceAiPages();
+  g_router->skillServer().tick(logoThingsLock());  // the things list committed, the /ai pages told the feed's address
   g_settings.tick(now);  // confirmations, WiFi results, restart
   g_uno.tick(now);       // the next acked Uno request
   drainTx();
@@ -181,14 +167,7 @@ void wireViews() {
   m.claim = [](int fd, uint32_t now, bool moving) { return g_drive.claim(fd, now, moving); };
   m.ota = [] { return g_drive.otaActive(); };
   m.logo_fd = [] { return g_logo->fd(); };  // Plan N3: a running program is its page's primitive
-  m.logo_end = [](const core::PrimitiveEnd& e, uint32_t now) {
-    core::PrimitiveEnd x = e;  // R34 (review I5): in a game a block (the obstacle brake, pushing but not moving)
-    if (x.reason == core::EndReason::kBlocked && g_game.state() != core::GameState::kOff) {  // ends the move as
-      x.reason = core::EndReason::kDone;                                                   // kept away - not 7024,
-      x.ok = true;                                                                         // not caught
-    }
-    g_logo->onPrimitiveEnd(x, now);
-  };
+  m.logo_end = [](const core::PrimitiveEnd& e, uint32_t now) { g_logo->onPrimitiveEnd(g_game.filterEnd(e), now); };
   m.logo_event = [](core::MotionEvent e, uint32_t now) { g_logo->onMotionEvent(e, now); };
   m.lease_ok = [](int fd, int32_t id, uint32_t now) { return g_skills.leaseOk(fd, id, now); };  // Plan Z2a
   g_motion.setHooks(m);
@@ -209,9 +188,7 @@ void wireEvents() {
   sinks.body_restart = [](uint32_t now) { g_game.onBodyOnline(now); };  // R34 (review C1): its envelope is gone
   sinks.button_press = [](uint32_t now) { g_settings.onButtonPress(now); };
   sinks.motion_event = [](uint8_t e, uint32_t now) {
-    if (e == static_cast<uint8_t>(proto::EventKind::kStall) && g_game.state() != core::GameState::kOff) {
-      return g_game.onCaughtEvent(now);  // R34 (review I3): a held track in a game is caught - the program goes on
-    }
+    if (e == static_cast<uint8_t>(proto::EventKind::kStall) && g_game.onStall(now)) return;  // R34: caught
     g_motion.end(e == static_cast<uint8_t>(proto::EventKind::kStall) ? core::MotionEvent::kBodyStall
                                                                      : core::MotionEvent::kBodyEncoderFault, now);
   };
@@ -239,11 +216,19 @@ bool queueSelfTest(int fd, int32_t id) {
 }
 
 void wireSettingsAndTank() {
-  g_settings.setHooks({[] { return g_motion.active(); }, [] { return g_drive.otaActive(); },
-                       [] { return g_owner.driverFd(); }, [](int fd) { g_motion.sendCalib(fd); },
-                       [](const core::AckedOp& op) { return g_uno.request(op); }, &g_motion.cpm(), &g_motion.rollMm(),
-                       [] { return g_uno.freeSlots(); }, &g_motion.coastMs(),
-                       [](uint16_t v) { return g_motion.setGyroScale(v); }, [](uint8_t p) { g_game.setCap(p); }});
+  app::SettingsController::Hooks s{};
+  s.motion_active = [] { return g_motion.active(); };
+  s.ota = [] { return g_drive.otaActive(); };
+  s.driver_fd = [] { return g_owner.driverFd(); };
+  s.send_calib = [](int fd) { g_motion.sendCalib(fd); };
+  s.queue_op = [](const core::AckedOp& op) { return g_uno.request(op); };
+  s.free_slots = [] { return g_uno.freeSlots(); };
+  s.set_cpm = [](uint16_t v) { return g_motion.setCpm(v); };  // review S-B3: MotionController saves its own
+  s.reset_cpm = [] { g_motion.resetCpm(); };
+  s.reset_roll = [] { g_motion.resetRoll(); };
+  s.set_gyro_scale = [](uint16_t v) { return g_motion.setGyroScale(v); };
+  s.set_game_cap = [](uint8_t p) { g_game.setCap(p); };
+  g_settings.setHooks(s);
   g_tank.setSelfTestHooks({[] { return !g_link.synced(); }, [] { return !standingStill(); }, queueSelfTest});
 }
 
@@ -297,20 +282,11 @@ bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {  // R34: through t
   return g_uno.request(op);
 }
 
-void gameCaught(uint32_t now) {  // R34 S3: everything stops, one beep; the program goes on
-  g_logo->onCaught(now);   // a running skill ends "caught"
-  g_motion.keepAway(now);  // any other primitive ends as done
+bool gameSound(uint8_t id) {
   core::AckedOp beep;
   beep.kind = core::AckedOp::kSound;
-  beep.a = static_cast<uint8_t>(proto::SoundId::kBlip);
-  g_uno.request(beep);
-}
-
-int32_t gameAskBack(int16_t cm) {  // R34: may a backward move this long run over trusted floor?
-  if (g_skills.server() < 0) return -1;
-  const int32_t id = g_skills.newId();
-  g_out.to(g_skills.server(), core::jsonSkillAskBackOk(g_out.buf(), g_out.cap(), id, cm));
-  return id;
+  beep.a = id;
+  return g_uno.request(beep);
 }
 
 // Plan G1 (bridge LLD R34): game mode - the engine's person stream and seeing-test pass, the envelope through the
@@ -318,23 +294,20 @@ int32_t gameAskBack(int16_t cm) {  // R34: may a backward move this long run ove
 void wireGame() {
   app::GameController::Hooks g;
   g.people = [] { return g_skills.people(); };
-  g.send_game = [](bool on) {
-    if (g_skills.server() >= 0) g_out.to(g_skills.server(), core::jsonGame(g_out.buf(), g_out.cap(), on));
-  };
+  g.server = [] { return g_skills.server(); };
+  g.new_id = [] { return g_skills.newId(); };
+  g.event_seq = [] { return g_tel.nextEventSeq(); };
+  g.tank_ms = [] { return g_tel.tankMs(); };
   g.queue_envelope = gameEnvelope;
-  g.keep_away = [](uint32_t now) {
-    g_logo->onKeptAway(now);  // a running skill word ends normally (design-notes §240)
-    g_motion.keepAway(now);   // any other primitive ends as done
-  };
-  g.caught = gameCaught;
+  g.queue_sound = gameSound;
+  g.skill_kept_away = [](uint32_t now) { g_logo->onKeptAway(now); };
+  g.skill_caught = [](uint32_t now) { g_logo->onCaught(now); };
+  g.motion_keep_away = [](uint32_t now) { g_motion.keepAway(now); };
   g.end_run = [](uint16_t code, uint32_t now) { g_logo->endWith(code, now); };
-  g.ask_back = gameAskBack;
-  g.event = [](core::GameState st, int16_t, uint16_t caught) {
-    g_out.all(core::jsonGameEvent(g_out.buf(), g_out.cap(), g_tel.nextEventSeq(), g_tel.tankMs(), st, caught));
-  };
   g.roll_cm = [] { return static_cast<uint16_t>(g_motion.rollMm() / 10); };
   g.sonar_mm = [] { return g_link.snapshot().fast.dist_mm; };
   g_game.setHooks(g);
+  g_game.setOut(&g_out);
   g_game.setCap(ports::loadGameCap());
   g_link.setDriveGate(app::GameController::gateClamp, &g_game);
   g_uno.setGameDone([](uint8_t status, bool on) { g_game.onEnvelopeDone(status, on, millis()); });
@@ -342,11 +315,19 @@ void wireGame() {
   r.on_stop = [](uint32_t now, bool press) { g_game.onStop(now, press); };
   r.on_answer = [](int32_t id, int32_t value, uint32_t now) { g_game.onAnswer(id, value, now); };
   r.on_person = [](const core::PersonEst& e, uint32_t now) { g_game.onPerson(e, now); };
-  r.on_page = [](int fd) {  // an /ai page that (re)connects mid-game sees its moment at once (G3 final review I1)
-    g_out.to(fd, core::jsonGameEvent(g_out.buf(), g_out.cap(), g_tel.nextEventSeq(), g_tel.tankMs(), g_game.state(),
-                                     g_game.caughtCount()));
-  };
+  r.on_page = [](int fd) { g_game.sendState(fd); };
   g_router->setGameHooks(r);
+}
+
+// A socket's close, in this order: the engine's close holds a game (R34 S12, held until STOP); then a running skill
+// ends (7052, Plan Z2a) before the drive lets the client go; the /ai pages forget it.
+void wireClients() {
+  g_clients.onClose([](int fd, uint32_t now) {
+    if (fd >= 0 && fd == g_skills.server()) g_game.onEngineGone(now);
+  });
+  g_clients.onClose([](int fd, uint32_t now) { g_logo->onClientClose(fd, now); });
+  g_clients.onClose([](int fd, uint32_t now) { g_drive.onClientClose(fd, now); });
+  g_clients.onClose([](int fd, uint32_t) { g_pages.onClose(fd); });
 }
 
 }  // namespace
@@ -358,7 +339,7 @@ void linkTaskStart(const char* (*camera_sensor)()) {
   g_logo = new (g_logo_mem) app::LogoController(g_out, g_log, g_link, g_tel, logoRunningProgram(), logoVm(),
                                                 logoLaunchedVm());
   g_logo->setListPool(logoListPool());  // Plan N10
-  g_router = new (g_router_mem) app::CommandRouter(g_drive, g_motion, g_settings, g_tank, *g_logo, g_tel, g_out);
+  g_router = inPsram<app::CommandRouter>(g_drive, g_motion, g_settings, g_tank, *g_logo, g_tel, g_out);
   g_router->setHello(CQ_FW_VERSION, g_sensor);
   g_router->setSkillHub(&g_skills);
   g_router->setAiPages(&g_pages);
@@ -368,6 +349,7 @@ void linkTaskStart(const char* (*camera_sensor)()) {
   wireViews();
   wireEvents();
   wireSettingsAndTank();
+  wireClients();
   g_log.add(core::LogKind::kBoot, static_cast<int32_t>(esp_reset_reason()), 0, "", 0, millis());
   g_uart.begin();
   g_queue = xQueueCreate(16, sizeof(LinkCommand));

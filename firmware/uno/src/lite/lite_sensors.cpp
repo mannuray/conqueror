@@ -24,15 +24,12 @@ constexpr uint16_t kBattMvPerCountX100 = 4050, kBattLow = 7200, kBattCrit = 6600
 uint32_t g_last_init_ms = 0;
 BootButton g_button;
 
-void setFast(proto::FastFlagBit bit, bool on) {
-  const uint16_t m = static_cast<uint16_t>(1u << static_cast<uint8_t>(bit));
-  g_lite.fast_flags = on ? static_cast<uint16_t>(g_lite.fast_flags | m) : static_cast<uint16_t>(g_lite.fast_flags & ~m);
-}
-void setSlow(proto::SlowFlagBit bit, bool on) {
-  const uint32_t m = 1UL << static_cast<uint8_t>(bit);
-  g_lite.slow_flags = on ? (g_lite.slow_flags | m) : (g_lite.slow_flags & ~m);
-}
 uint8_t eeRead(uint16_t a) { return port::eeprom::read(a); }
+// EVENT SELFTEST + the locked flag: after the boot self-test and when a battery failure recovers.
+void reportSelfTest() {
+  g_lite.events.push(proto::EventKind::kSelftest, g_lite.self_test.failMask(), g_lite.self_test.locked() ? 1 : 0);
+  setSlow(proto::SlowFlagBit::kSelftestLocked, g_lite.self_test.locked());
+}
 }  // namespace
 
 bool imuUsable() { return g_lite.imu_ok && g_lite.imu_fail_streak < kFaultStreak; }
@@ -66,8 +63,8 @@ void tiltEvents(TiltLite::Change c) {
     case TiltLite::Change::kLevel: g_lite.events.push(proto::EventKind::kLevel); break;
     case TiltLite::Change::kNone: break;
   }
-  setFast(proto::FastFlagBit::kLifted, g_lite.tilt.lifted());
-  setFast(proto::FastFlagBit::kTilted, g_lite.tilt.tilted());
+  setFast(proto::FastFlagBit::kLifted, g_lite_set.tilt.lifted());
+  setFast(proto::FastFlagBit::kTilted, g_lite_set.tilt.tilted());
 }
 }  // namespace
 
@@ -83,14 +80,14 @@ void imuTask() {
     return;
   }
   g_lite.imu_fail_streak = 0;
-  const bool quiet = !g_lite.moving && !g_lite.tilt.lifted() && !g_lite.tilt.tilted() && !g_lite.self_test_pending;
+  const bool quiet = !g_lite.moving && !g_lite_set.tilt.lifted() && !g_lite_set.tilt.tilted() && !g_lite_set.self_test_pending;
   g_lite.gyro_zero.update(r.gz, quiet, now);
   // int32 then saturate: on the AVR int is 16-bit and a saturated reading minus the zero would wrap.
   int32_t gz = static_cast<int32_t>(r.gz) - g_lite.gyro_zero.zero();
   if (gz > INT16_MAX) gz = INT16_MAX;
   if (gz < INT16_MIN) gz = INT16_MIN;
   g_lite.yaw.update(static_cast<int16_t>(gz), !g_lite.moving);
-  tiltEvents(g_lite.tilt.update(r.ax, r.ay, r.az, kTiltLimitDeg, now));
+  tiltEvents(g_lite_set.tilt.update(r.ax, r.ay, r.az, kTiltLimitDeg, now));
   g_lite.fast.yaw = static_cast<uint16_t>(g_lite.yaw.yawCdeg());
   g_lite.fast.yaw_rate = g_lite.yaw.rateDdps();
 }
@@ -109,9 +106,9 @@ void irTask() {
 void ultrasonicTask() {
   uint16_t echo_us = 0;
   const EchoState st = port::ultrasonic::poll(echo_us);
-  if (g_lite.range.onReading(st, echo_us, 0) == RangeLite::Change::kFault) g_lite.events.push(proto::EventKind::kUsFault);
-  setFast(proto::FastFlagBit::kUsFault, g_lite.range.fault());
-  g_lite.fast.dist_mm = g_lite.range.distMm();
+  if (g_lite_set.range.onReading(st, echo_us, 0) == RangeLite::Change::kFault) g_lite.events.push(proto::EventKind::kUsFault);
+  setFast(proto::FastFlagBit::kUsFault, g_lite_set.range.fault());
+  g_lite.fast.dist_mm = g_lite_set.range.distMm();
   port::ultrasonic::trigger();
 }
 
@@ -119,14 +116,14 @@ void batteryTask() {
   uint16_t adc = 0;
   if (!port::battery_adc::ready(adc)) return;
   const BatteryMonitor::Level lvl =
-      g_lite.batt.update(adc, kBattMvPerCountX100, kBattLow, kBattCrit, kBattHyst, port::clock::nowMs());
-  if (g_lite.batt.changed()) {
-    if (lvl == BatteryMonitor::Level::kLow) g_lite.events.push(proto::EventKind::kBattLow, g_lite.batt.mv());
-    if (lvl == BatteryMonitor::Level::kCritical) g_lite.events.push(proto::EventKind::kBattCritical, g_lite.batt.mv());
+      g_lite_set.batt.update(adc, kBattMvPerCountX100, kBattLow, kBattCrit, kBattHyst, port::clock::nowMs());
+  if (g_lite_set.batt.changed()) {
+    if (lvl == BatteryMonitor::Level::kLow) g_lite.events.push(proto::EventKind::kBattLow, g_lite_set.batt.mv());
+    if (lvl == BatteryMonitor::Level::kCritical) g_lite.events.push(proto::EventKind::kBattCritical, g_lite_set.batt.mv());
   }
   setSlow(proto::SlowFlagBit::kBattLow, lvl == BatteryMonitor::Level::kLow);
   setSlow(proto::SlowFlagBit::kBattCritical, lvl == BatteryMonitor::Level::kCritical);
-  g_lite.slow.batt_mv = g_lite.batt.mv();
+  g_lite.slow.batt_mv = g_lite_set.batt.mv();
   port::battery_adc::start();
 }
 
@@ -148,11 +145,11 @@ void encodersTask() {
   switch (g_lite.stall.update(in, port::clock::nowMs(), side)) {
     case StallGuardLite::Result::kStall:
       g_lite.events.push(proto::EventKind::kStall, side);
-      g_lite.latch.trip(MotionLatchLite::Reason::kStall, side);
+      g_lite_set.latch.trip(MotionLatchLite::Reason::kStall, side);
       break;
     case StallGuardLite::Result::kFault:
       g_lite.events.push(proto::EventKind::kEncoderFault, side);
-      g_lite.latch.trip(MotionLatchLite::Reason::kEncoderFault, side);
+      g_lite_set.latch.trip(MotionLatchLite::Reason::kEncoderFault, side);
       break;
     case StallGuardLite::Result::kNone: break;
   }
@@ -171,14 +168,14 @@ void buttonTask() {
       playSound(proto::SoundId::kTick, SoundSequencer::kPrioAlarm, now);
       break;
     case BootButton::Action::kWifiReset:
-      g_lite.link.setRequest(static_cast<uint8_t>(proto::FrameType::kWifiResetReq));
+      g_lite_set.link.setRequest(static_cast<uint8_t>(proto::FrameType::kWifiResetReq));
       playSound(proto::SoundId::kJingle, SoundSequencer::kPrioAlarm, now);
-      g_lite.led.set(LedLayer::kAttention, {proto::LedMode::kBlink, Rgb{0, 0, 255}, 200, 3000}, now);
+      g_lite_set.led.set(LedLayer::kAttention, {proto::LedMode::kBlink, Rgb{0, 0, 255}, 200, 3000}, now);
       break;
     case BootButton::Action::kAdminReset:
-      g_lite.link.setRequest(static_cast<uint8_t>(proto::FrameType::kAdminResetReq));
+      g_lite_set.link.setRequest(static_cast<uint8_t>(proto::FrameType::kAdminResetReq));
       playSound(proto::SoundId::kJingle, SoundSequencer::kPrioAlarm, now);
-      g_lite.led.set(LedLayer::kAttention, {proto::LedMode::kBlink, Rgb{255, 0, 255}, 200, 3000}, now);
+      g_lite_set.led.set(LedLayer::kAttention, {proto::LedMode::kBlink, Rgb{255, 0, 255}, 200, 3000}, now);
       break;
     case BootButton::Action::kNone: break;
   }
@@ -186,23 +183,19 @@ void buttonTask() {
 
 // Boot self-test 2 s after reset (LLD §10.9 rules; reused SelfTest).
 void selfTestTask() {
-  if (!g_lite.self_test_pending || port::clock::nowMs() < 2000) return;
-  g_lite.self_test_pending = false;
+  if (!g_lite_set.self_test_pending || port::clock::nowMs() < 2000) return;
+  g_lite_set.self_test_pending = false;
   g_lite.self_test.begin();
   g_lite.self_test.report(SelfTest::Check::kImu, g_lite.imu_ok);
-  g_lite.self_test.report(SelfTest::Check::kUltrasonic, !g_lite.range.fault());
-  g_lite.self_test.report(SelfTest::Check::kBattery, SelfTest::batteryPlausible(g_lite.batt.mv()));
+  g_lite.self_test.report(SelfTest::Check::kUltrasonic, !g_lite_set.range.fault());
+  g_lite.self_test.report(SelfTest::Check::kBattery, SelfTest::batteryPlausible(g_lite_set.batt.mv()));
   g_lite.self_test.report(SelfTest::Check::kSettings, g_lite.settings_loaded);
   g_lite.self_test.complete();
-  g_lite.events.push(proto::EventKind::kSelftest, g_lite.self_test.failMask(), g_lite.self_test.locked() ? 1 : 0);
-  setSlow(proto::SlowFlagBit::kSelftestLocked, g_lite.self_test.locked());
+  reportSelfTest();
 }
 
 void selfTestRecoverTask() {
-  if (g_lite.self_test.tickBattery(SelfTest::batteryPlausible(g_lite.batt.mv()), port::clock::nowMs())) {
-    g_lite.events.push(proto::EventKind::kSelftest, g_lite.self_test.failMask(), g_lite.self_test.locked() ? 1 : 0);
-    setSlow(proto::SlowFlagBit::kSelftestLocked, g_lite.self_test.locked());
-  }
+  if (g_lite.self_test.tickBattery(SelfTest::batteryPlausible(g_lite_set.batt.mv()), port::clock::nowMs())) reportSelfTest();
 }
 
 void settingsLoad() {

@@ -10,10 +10,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from conqueror_ai.domain.drive.chase import TARGET_R_M
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import XYTh
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
+from conqueror_ai.domain.drive.shared import TARGET_R_M
 from conqueror_ai.domain.memory import Remembered
 from conqueror_ai.domain.reach import CHECK_CLOSE_M, SAME_SPOT_M
 

@@ -80,17 +80,25 @@ void doCheck(httpd_req_t* req, const char* name) {
   httpd_resp_send_chunk(req, nullptr, 0);
 }
 
+// Review E-B6: the list in a few ~1 KB chunks, not one chunk per program (each chunk is its own TCP write).
 void doList(httpd_req_t* req, const char*) {
   static ProgramInfo list[logo::kMaxPrograms + logo::kBuiltInCount];
+  char out[1024];  // the worker task's stack (16 KB)
+  constexpr size_t kItemMax = 112;
   const uint8_t n = programList(list, sizeof list / sizeof list[0]);
   httpd_resp_set_type(req, "application/json");
-  httpd_resp_send_chunk(req, "{\"programs\":[", HTTPD_RESP_USE_STRLEN);
+  size_t used = static_cast<size_t>(snprintf(out, sizeof out, "{\"programs\":["));
   for (uint8_t i = 0; i < n; ++i) {
-    char item[112];
-    snprintf(item, sizeof item, "%s{\"name\":\"%.24s\",\"bytes\":%u,\"example\":%s,\"lesson\":%s}", i > 0 ? "," : "",
-             list[i].name, list[i].bytes, list[i].example ? "true" : "false", list[i].lesson ? "true" : "false");
-    httpd_resp_send_chunk(req, item, HTTPD_RESP_USE_STRLEN);
+    if (sizeof out - used < kItemMax) {
+      httpd_resp_send_chunk(req, out, static_cast<ssize_t>(used));
+      used = 0;
+    }
+    const int k = snprintf(out + used, kItemMax, "%s{\"name\":\"%.24s\",\"bytes\":%u,\"example\":%s,\"lesson\":%s}",
+                           i > 0 ? "," : "", list[i].name, list[i].bytes, list[i].example ? "true" : "false",
+                           list[i].lesson ? "true" : "false");
+    if (k > 0) used += static_cast<size_t>(k) < kItemMax ? static_cast<size_t>(k) : kItemMax - 1;
   }
+  httpd_resp_send_chunk(req, out, static_cast<ssize_t>(used));
   httpd_resp_send_chunk(req, "]}", HTTPD_RESP_USE_STRLEN);
   httpd_resp_send_chunk(req, nullptr, 0);
 }

@@ -7,7 +7,7 @@
 #include "core/cam_tuning.h"
 #include "core/ws_codec_internal.h"
 #include "logo/end_words.h"
-#include "logo/run_controller.h"
+#include "logo/wire_types.h"
 
 namespace cq {
 namespace core {

@@ -23,14 +23,14 @@ import asyncio
 import datetime
 import random
 import sys
+import threading
 import time
-from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from conqueror_ai.adapters import calibration_store
-from conqueror_ai.adapters.decisions import DecisionLog, replay
+from conqueror_ai.adapters.decisions import replay
 from conqueror_ai.adapters.detector_config import load_balls
 from conqueror_ai.adapters.drive_config import load_drive
 from conqueror_ai.adapters.drive_link import DriveLink
@@ -41,18 +41,9 @@ from conqueror_ai.adapters.session import SessionRecorder
 if TYPE_CHECKING:
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
-from conqueror_ai.app.objects import (
-    BALLS,
-    CALIBRATION,
-    DEFAULT_HOST,
-    DEPTH_MODEL,
-    MAP_CONFIG,
-    VGA,
-    DepthFn,
-    detector_words,
-    detectors,
-    load_depth,
-)
+from conqueror_ai.app.home import end_home, home_store, start_home
+from conqueror_ai.app.objects import detector_words, detectors, load_depth
+from conqueror_ai.app.paths import BALLS, CALIBRATION, DEFAULT_HOST, DEPTH_MODEL, DRIVE, MAP_CONFIG, VGA
 from conqueror_ai.app.perception import (
     FIRST_PICTURE_S,
     STALE_PICTURE_S,
@@ -61,33 +52,30 @@ from conqueror_ai.app.perception import (
     map_state,
 )
 from conqueror_ai.app.runner import SkillRunner, TickView
+from conqueror_ai.app.words import book_of, call_of, mission_call, word_log, word_skill
 from conqueror_ai.app.world import World, maybes_of
 from conqueror_ai.domain.camera import Calibration
-from conqueror_ai.domain.depth import MapConfig, MapSettings
+from conqueror_ai.domain.depth import MapConfig
 from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.goal import is_ball, kind_of
 from conqueror_ai.domain.drive.limits import Limits
-from conqueror_ai.domain.drive.planner import Planner
-from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.skill import Result, Skill
-from conqueror_ai.domain.home import Home
 from conqueror_ai.domain.memory import Remembered, ThingMemory
 from conqueror_ai.domain.objects import Detector
-from conqueror_ai.domain.places import Place
-from conqueror_ai.domain.room_map import RoomMap
+from conqueror_ai.domain.see import DepthFn
 from conqueror_ai.domain.vocabulary import Vocabulary
 
 __all__ = [
     "FIRST_PICTURE_S",
     "STALE_PICTURE_S",
     "STALE_TELEM_S",
+    "end_home",
     "map_state",
     "maybes_of",
-]  # the stale rule lives in app.map
+    "start_home",
+]  # the stale rule lives in app.perception; the home in app.home (kept here for the tests)
 
-DRIVE = Path(__file__).resolve().parents[3] / "config" / "drive.yaml"
-HOMES = Path(__file__).resolve().parents[3] / "homes"  # git-ignored: each home's map and things (Plan Z8)
 NEVER_GOTO = ("person",)
 
 
@@ -157,13 +145,10 @@ def make_skill(
     cost: CostSettings | None = None,
     memory: ThingMemory | None = None,
     seed: int = 0,
-) -> RoamSkill:
-    """seed: wander's random choices (logged, so a replay makes the same ones, LLD §19.6)."""
-    planner, rng = Planner(lim), random.Random(seed)
-    if m.action == "find":  # remembered spots, the look round, candidates, then the search (§189)
-        kind = is_ball if m.thing is None else kind_of(m.thing)
-        return RoamSkill(planner, "find", rng=rng, cost=cost, area_m=m.area_m, memory=memory, kind=kind)
-    return RoamSkill(planner, m.action, seconds=m.seconds, rng=rng, cost=cost, area_m=m.area_m)
+) -> Skill:
+    """seed: wander's random choices (logged, so a replay makes the same ones, LLD §19.6). The same factory
+    as cq-drive serve's words (app/words.py)."""
+    return word_skill(mission_call(m.action, m.thing, m.seconds, m.area_m), lim, cost, memory, seed)
 
 
 def start_memory(memory: ThingMemory) -> list[dict[str, Any]]:
@@ -180,15 +165,13 @@ def replay_text(folder: Path, view: TickView | None = None) -> str:
         return f"no decisions.jsonl in {folder} (a run records one with --record; did it connect?)"
 
     def make(head: dict[str, Any], seed: int) -> Skill:
-        from conqueror_ai.app.serve import book_of, call_of, word_skill
-
         lim = Limits(**head.get("limits", {}))
         cost = CostSettings(**head["cost"]) if "cost" in head else None
         memory = ThingMemory([Remembered(**r) for r in head.get("remembered", [])])
-        call = call_of(head)  # a cq-drive serve word: its setxy point and area centre (LLD §21)
+        call = call_of(head)  # a word's call (serve, or cq-drive since review S-E5)
         if call is not None:
             return word_skill(call, lim, cost or CostSettings(), memory, seed, book_of(head, memory))
-        return make_skill(Mission(**head["mission"]), lim, cost, memory, seed)
+        return make_skill(Mission(**head["mission"]), lim, cost, memory, seed)  # an older cq-drive log
 
     r = replay(path, make, view)
     lines = [f"{t:7.1f} s  {state}" for t, state in r.states]
@@ -258,6 +241,8 @@ async def _session(
     skill = make_skill(m, kit.lim, kit.cfg.cost, world.memory, seed)
     stop = asyncio.Event()
     p = Perception(link, cam, world, kit.det, kit.depth, kit.rec)
+    tick_lock = threading.Lock()  # each picture goes into the World between the skill's ticks (S-E6)
+    p.guard(tick_lock)
     p.start(stop, drive.run(stop))
     for _ in range(100):  # both links up before the first move
         if link.connected and drive.connected and p.last_telem_s > 0:
@@ -281,11 +266,10 @@ async def _session(
         )
 
     log = None
-    if kit.rec is not None:  # every decision beside the recording (LLD §19.6)
-        mission = {"action": m.action, "thing": m.thing, "seconds": m.seconds, "area_m": m.area_m}
-        log = DecisionLog(kit.rec.folder / "decisions.jsonl", mission, seed)
-        log.head(limits=asdict(kit.lim), cost=asdict(kit.cfg.cost), remembered=start_memory(world.memory))
-    runner = SkillRunner(world, p, drive, log, status, view=kit.view)
+    if kit.rec is not None:  # every decision beside the recording (LLD §19.6), one head with serve's words
+        call = mission_call(m.action, m.thing, m.seconds, m.area_m)
+        log = word_log(kit.rec.folder, call, seed, kit.lim, kit.cfg.cost, world.memory)
+    runner = SkillRunner(world, p, drive, log, status, view=kit.view, tick_lock=tick_lock)
     try:
         result, detail = await runner.run(skill)
     finally:
@@ -299,46 +283,6 @@ async def _session(
         if runner.view_errors:
             print(f"the viewer failed on {runner.view_errors} ticks (the run went on)")
     return said(result, detail)
-
-
-def start_home(
-    store: HomeStore, name: str, settings: MapSettings
-) -> tuple[RoomMap | None, ThingMemory | None, Home | None, str]:
-    """The home's starting map and memory (LLD §20.2), the home itself, and what to say."""
-    home = store.load(name, size_m=settings.size_m, cell_m=settings.cell_m)
-    if home is None:
-        return None, None, None, f"home '{name}': new - it is saved at the end of this run"
-    room = home.room_for_run(settings)
-    cells = int(((room.low > settings.blocked) | (room.high > settings.blocked)).sum())
-    runs, things = len(home.runs), len(home.things)
-    return (
-        room,
-        home.memory(),
-        home,
-        (
-            f"home '{name}': {runs} run{'s' * (runs != 1)}, {cells} obstacle cell{'s' * (cells != 1)}, "
-            f"{things} thing{'s' * (things != 1)} - "
-            "put the tank on the home mark, facing the way it faced last time"
-        ),
-    )
-
-
-def end_home(
-    store: HomeStore,
-    name: str,
-    earlier: Home | None,
-    room: RoomMap,
-    memory: ThingMemory,
-    run_id: str,
-    places: Sequence[Place] | None = None,
-) -> str:
-    """Save what this run leaves for the next; a failed save is said, never raised (the result stays).
-    places: the names on the map (None: the earlier home's carried through, LLD §23.3)."""
-    try:
-        store.save(name, Home.from_run(room, memory, earlier, run_id, places))
-    except OSError as e:
-        return f"home '{name}' not saved ({e})"
-    return f"home '{name}' saved"
 
 
 def live_view() -> TickView:
@@ -378,7 +322,7 @@ async def run_drive(
     depth = load_depth(DEPTH_MODEL) if use_depth else None
     if (why := refusal(m, depth is not None)) is not None:
         return f"refused - {why}"
-    store = None if home is None else (HomeStore(HOMES), home)
+    store = None if home is None else (home_store(), home)
     kit = Kit(cal, load_map_config(MAP_CONFIG), det, floor, sizes, lim, depth, rec, store, view)
     return await drive_session(BridgeLink(host), MjpegSource(host), DriveLink(host, table=table), m, kit)
 

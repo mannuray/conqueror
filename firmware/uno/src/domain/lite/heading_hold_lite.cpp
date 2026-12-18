@@ -53,13 +53,8 @@ void HeadingHoldLite::teleop(int8_t v, int8_t w, bool gyro_ok, int32_t yaw_cdeg,
   m_err = err;
   const int32_t p = static_cast<int32_t>(m_g.kp_q8) * err / 25600;
   if (!m_i_frozen && p < 100 && p > -100) m_i += err;  // review M2: frozen when held, no wind-up while P saturates
-  if (m_g.kp_q8 > 0) {
-    const int32_t lim = kIMaxPct * 25600L * kIDivTicks / m_g.kp_q8;  // |Ki · m_i| <= 15 %
-    if (m_i > lim) m_i = lim;
-    if (m_i < -lim) m_i = -lim;
-  } else {
-    m_i = 0;
-  }
+  if (m_i > m_i_lim) m_i = m_i_lim;  // m_i_lim = 0 when kp <= 0: no integral
+  if (m_i < -m_i_lim) m_i = -m_i_lim;
   int32_t out = p +
                 static_cast<int32_t>(m_g.kp_q8) * m_i / (25600L * kIDivTicks) -
                 static_cast<int32_t>(m_g.kd_q8) * rate_ddps / 2560;

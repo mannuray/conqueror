@@ -13,6 +13,7 @@
 #include "net/camera_service.h"
 #include "net/http_server.h"
 #include "net/link_task.h"
+#include "net/run_stats.h"
 #include "net/source_archive.h"
 #include "net/stream_server.h"
 #include "version.h"
@@ -135,6 +136,9 @@ void addTail(Out& o) {
   char boot[200];
   if (bootDiagJson(boot, sizeof(boot)) == 0) snprintf(boot, sizeof(boot), "null");
   o.add("\"boot\":%s,", boot);  // design-notes §38
+  char mem[200];
+  if (runStatsJson(mem, sizeof(mem)) == 0) snprintf(mem, sizeof(mem), "null");
+  o.add("\"mem\":%s,", mem);  // review E-B6: internal heap, its largest block and low point, stacks
   o.add("\"uptime_s\":%lu,\"free_heap\":%lu,\"free_psram\":%lu}",
         static_cast<unsigned long>(millis() / 1000), static_cast<unsigned long>(ESP.getFreeHeap()),
         static_cast<unsigned long>(ESP.getFreePsram()));

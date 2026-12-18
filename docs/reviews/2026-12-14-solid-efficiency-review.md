@@ -88,3 +88,7 @@ Safety features (obstacle brake, deadman, link-loss stop, child-play envelope, g
 2. **Cheap, large wins:** E-E1/E-E2 (2.7× faster ticks), E-E3 (home save off the loop), E-B1 (~50 KB internal RAM), E-E4 (log size).
 3. **Structure, as their own plans (design first):** S-E1 `RouteFollower` + S-E2 `SkillClock`; S-E3..S-E6 the serve split and word table; S-B1..S-B4 the bridge's game / skill-server controllers and the generated word table; U7/U8.
 4. The rest as they come up.
+
+## 7. Status (2026-12-15, branch `fix-review-bugs`, design-notes §286-§290)
+- **Done:** every item - B1-B5; E-E1..E-E9; S-E1..S-E9; E-B1..E-B6; S-B1..S-B5; S-W1; U1-U10.
+- **Tank test pending** for all of it (one test, design-notes §288).

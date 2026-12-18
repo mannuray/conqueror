@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from conqueror_ai.domain.drive.costmap import CostMap
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, roll_out
@@ -59,6 +59,22 @@ class Planner:
         self.w = weights or Weights()
         self.spin_from_deg = spin_from_deg
         self.foot = Footprint(lim)
+
+    def with_lim(self, lim: Limits) -> Planner:
+        """This planner with other limits: every other setting (weights, spin_from_deg, blind_spin,
+        unknown_slows) kept (review S-E2)."""
+        return Planner(lim, self.w, self.spin_from_deg, self.blind_spin, self.unknown_slows)
+
+    def blind(self) -> Planner:
+        """This planner turning on the spot over unseen floor too (things on the map still count): GOTO's,
+        like SPIN's (design-notes §283, §292)."""
+        return Planner(self.lim, self.w, self.spin_from_deg, True, self.unknown_slows)
+
+    def slowed(self) -> Planner:
+        """The slow planner (camera angle not trusted, no depth, the last stretch to a point): capped at
+        slow_cms, turning and spinning as this one does."""
+        lim = self.lim
+        return self.with_lim(replace(lim, v_cap_cms=min(lim.v_cap_cms, lim.slow_cms)))
 
     def can_spin(
         self,

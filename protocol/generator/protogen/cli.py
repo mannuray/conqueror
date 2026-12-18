@@ -7,6 +7,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from gencheck import write_or_check
+
 from .diff import cmd_diff
 from .emit_cpp import emit_cpp
 from .emit_docs import emit_docs
@@ -44,29 +46,25 @@ def render_all(model: ProtocolModel) -> dict[str, str]:
 
 
 def cmd_write(root: Path) -> int:
-    model = _load_valid(root)
-    if model is None:
-        return 1
-    for rel, text in render_all(model).items():
-        path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    print(f"protogen: wrote {len(OUTPUTS)} files")
-    return 0
+    return _write_or_check(root, write=True)
 
 
 def cmd_check(root: Path) -> int:
+    return _write_or_check(root, write=False)
+
+
+def _write_or_check(root: Path, *, write: bool) -> int:
     model = _load_valid(root)
     if model is None:
         return 1
-    stale = [
-        rel
-        for rel, text in render_all(model).items()
-        if not (root / rel).exists() or (root / rel).read_text(encoding="utf-8") != text
-    ]
-    for rel in stale:
-        print(f"protogen: stale or missing {rel} (run: uv run protogen write)", file=sys.stderr)
-    return 1 if stale else 0
+    return write_or_check(
+        root,
+        render_all(model),
+        write=write,
+        wrote="protogen: wrote {n} files",
+        stale="protogen: stale or missing {path} (run: uv run protogen write)",
+        stale_to=sys.stderr,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

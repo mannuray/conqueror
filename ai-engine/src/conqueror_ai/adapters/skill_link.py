@@ -21,7 +21,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from conqueror_ai.adapters.drive_link import drive_msg
-from conqueror_ai.adapters.feed_server import PROTO as PAGE_PROTO
+from conqueror_ai.adapters.page_proto import PROTO as PAGE_PROTO
 from conqueror_ai.domain.drive.curves import Command
 
 FRAME_MAX = 190  # the bridge's WS path holds 200-byte messages (R26.2); list answers too (LLD §29.4)

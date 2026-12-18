@@ -64,3 +64,28 @@ def test_memory_orders_by_wall_time_across_runs() -> None:
     first, second = mem.of_kind(toy)
     assert (first.x_m, first.run_id, first.seen_wall_s) == (3.0, "run-2", 9_000.0)
     assert (second.x_m, second.run_id) == (1.0, "run-1")
+
+
+def test_kept_is_a_homes_rule_and_keep_only_prunes_the_live_memory() -> None:
+    """Review 2026-12-14 E-E9: the live memory pruned as the saved copy is - not gone, the newest few of a
+    word, in any run (None) or the home's runs."""
+    from conqueror_ai.domain.memory import Remembered
+
+    things = [Remembered("toy", float(i), 0.0, 100.0 + i, "r1") for i in range(7)]
+    things.append(Remembered("ball", 0.0, 3.0, 50.0, "r0", gone=True))
+    things.append(Remembered("ball", 0.0, 5.0, 40.0, "r0"))
+    m = ThingMemory(things)
+    kept = m.kept(None, 5)
+    assert [t.x_m for t in kept if t.word == "toy"] == [6.0, 5.0, 4.0, 3.0, 2.0]
+    assert [t.y_m for t in kept if t.word == "ball"] == [5.0]
+    assert m.kept(("r1",), 5) == [t for t in kept if t.word == "toy"]
+    m.keep_only(kept)
+    assert [(t.word, t.x_m, t.y_m) for t in m.things()] == [
+        ("toy", 2.0, 0.0),
+        ("toy", 3.0, 0.0),
+        ("toy", 4.0, 0.0),
+        ("toy", 5.0, 0.0),
+        ("toy", 6.0, 0.0),
+        ("ball", 0.0, 5.0),
+    ]
+    assert all(a is b for a, b in zip(m.things(), [things[i] for i in (2, 3, 4, 5, 6, 8)], strict=True))

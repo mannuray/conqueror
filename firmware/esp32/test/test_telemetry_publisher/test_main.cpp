@@ -61,6 +61,22 @@ void test_td_only_to_clients_that_asked_at_their_divider() {
   TEST_ASSERT_EQUAL(0, fakes::countTo(3, "\"t\":\"td\""));
 }
 
+// Review E-B6: tds built once per slow frame, the same text to every client that asked (and none to the others).
+void test_tds_same_text_to_each_debug_client() {
+  ws.add(4, 0);
+  ws.add(5, 0);
+  ws.setDebug(4, 5);
+  ws.setDebug(5, 1);
+  uint8_t f[64];
+  const size_t len = cqtest::frame(proto::TelemSlowMsg{}, 1, f);
+  link->onUartBytes(f, len, 100);
+  tel->poll();
+  TEST_ASSERT_EQUAL(1, fakes::countTo(4, "\"t\":\"tds\""));
+  TEST_ASSERT_EQUAL(1, fakes::countTo(5, "\"t\":\"tds\""));
+  TEST_ASSERT_EQUAL(0, fakes::countTo(3, "\"t\":\"tds\""));
+  TEST_ASSERT_EQUAL_STRING(fakes::lastTo(4).c_str(), fakes::lastTo(5).c_str());
+}
+
 void test_hello_sends_welcome_then_ts() {
   tel->hello(3, "abc1234", "OV3660");
   TEST_ASSERT_EQUAL(2, fakes::world().sent.size());
@@ -78,6 +94,7 @@ int main() {
   RUN_TEST(test_tf_every_fifth_fast_frame);
   RUN_TEST(test_ts_once_per_second_even_without_frames);
   RUN_TEST(test_td_only_to_clients_that_asked_at_their_divider);
+  RUN_TEST(test_tds_same_text_to_each_debug_client);
   RUN_TEST(test_hello_sends_welcome_then_ts);
   RUN_TEST(test_event_seq_counts_up);
   return UNITY_END();

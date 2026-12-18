@@ -5,7 +5,7 @@ Find starts with the remembered spots of its word; one looked at and not there i
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
 from conqueror_ai.domain.reach import SAME_SPOT_M
@@ -58,3 +58,22 @@ class ThingMemory:
 
     def mark_gone(self, r: Remembered) -> None:
         r.gone = True
+
+    def kept(self, runs: Collection[str] | None, per_word: int) -> list[Remembered]:
+        """What a home keeps (LLD §20): not gone, seen in one of `runs` (None: any), at most `per_word` of a
+        word - the most recently seen first."""
+        kept = sorted(
+            (t for t in self._things if not t.gone and (runs is None or t.run_id in runs)),
+            key=lambda t: -t.seen_wall_s,
+        )
+        out: list[Remembered] = []
+        for t in kept:
+            if sum(1 for k in out if k.word == t.word) < per_word:
+                out.append(t)
+        return out
+
+    def keep_only(self, kept: Sequence[Remembered]) -> None:
+        """Forget all but these (the same objects, in the order they were remembered): a long session's
+        memory stays as small as a saved home's (review 2026-12-14 E-E9)."""
+        ids = {id(t) for t in kept}
+        self._things = [t for t in self._things if id(t) in ids]

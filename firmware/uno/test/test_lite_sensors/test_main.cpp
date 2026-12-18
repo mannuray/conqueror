@@ -97,9 +97,20 @@ void test_encoder_stale_is_stopped() {
 }
 
 void test_encoder_speed_pct_sign_and_disabled() {
-  TEST_ASSERT_EQUAL_INT8(40, speedPctLite(1000, 120, 2500, true));
-  TEST_ASSERT_EQUAL_INT8(-40, speedPctLite(1000, -120, 2500, true));
-  TEST_ASSERT_EQUAL_INT8(-128, speedPctLite(1000, 120, 2500, false));  // "unknown", as the full firmware
+  TEST_ASSERT_EQUAL_INT8(40, speedPctLite(1000, 120, true));
+  TEST_ASSERT_EQUAL_INT8(-40, speedPctLite(1000, -120, true));
+  TEST_ASSERT_EQUAL_INT8(-128, speedPctLite(1000, 120, false));  // "unknown", as the full firmware
+}
+
+// Review U9: cps / 25 (16-bit) gives the same number as the old cps × 100 / 2500 (32-bit) for every cps.
+void test_encoder_speed_pct_same_as_32bit_formula() {
+  for (uint32_t c = 0; c <= 65535u; ++c) {
+    int32_t old = static_cast<int32_t>(c) * 100 / 2500;
+    if (old > 127) old = 127;
+    const uint16_t cps = static_cast<uint16_t>(c);
+    TEST_ASSERT_EQUAL_INT8(static_cast<int8_t>(old), speedPctLite(cps, 1, true));
+    TEST_ASSERT_EQUAL_INT8(static_cast<int8_t>(-old), speedPctLite(cps, -1, true));
+  }
 }
 
 int main() {
@@ -114,6 +125,7 @@ int main() {
   RUN_TEST(test_encoder_cps_from_period);
   RUN_TEST(test_encoder_stale_is_stopped);
   RUN_TEST(test_encoder_speed_pct_sign_and_disabled);
+  RUN_TEST(test_encoder_speed_pct_same_as_32bit_formula);
   // LITE-SENSORS-TESTS-END
   return UNITY_END();
 }

@@ -48,6 +48,11 @@ class RunBook:
         """A request of this run can be placed: its run is this one, its origin known (else no_frame)."""
         return run is not None and run == self.run and self.frame is not None
 
+    @property
+    def area_waiting_m(self) -> float | None:
+        """An AREA asked before any pose, not yet centred (a word started now centres it on its own first pose)."""
+        return self._area_r
+
     def set_area(self, r_m: float, pose: Pose) -> None:
         """`AREA r`: r metres round the tank now; 0 clears it."""
         self._area_r = None

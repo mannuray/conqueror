@@ -3,6 +3,9 @@
    <!--CQ:AI_JS-->. */
 var AiCore = (function () {
   "use strict";
+  // the frame and box code is shared with /logo (cam_feed.js, Plan C1); AiCore keeps its names for its callers
+  var C = typeof CamFeed !== "undefined" ? CamFeed : require("./cam_feed.js");
+  var splitFrame = C.splitFrame, headText = C.headText, boxRect = C.boxRect;
 
   // the AI feed's version this page speaks (AI engine LLD §22.2)
   var PROTO = 1;
@@ -23,34 +26,6 @@ var AiCore = (function () {
     return false;
   }
 
-  // One frame from the engine: a 4-byte big-endian header length, the header JSON, the camera JPEG, the depth JPEG,
-  // then the class picture zlib-packed when the header has marks [w, h, n] (AI engine LLD §26.2, final review I1).
-  // text: the header already decoded (headText), so a frame's header is read once (review E-B5).
-  function splitFrame(buf, text) {
-    if (buf.byteLength < 4) throw new Error("short frame");
-    var n = new DataView(buf).getUint32(0);
-    if (4 + n > buf.byteLength) throw new Error("short frame");
-    var header = JSON.parse(text != null ? text : new TextDecoder().decode(new Uint8Array(buf, 4, n)));
-    var at = 4 + n, cam = header.cam | 0, depth = header.depth | 0, m = header.marks;
-    var mz = m ? m[2] | 0 : 0, mw = m ? m[0] | 0 : 0, mh = m ? m[1] | 0 : 0;
-    if (at + cam + depth + mz > buf.byteLength) throw new Error("short frame");
-    var marksOk = mz > 0 && mw > 0 && mh > 0 && mw * mh <= MAX_MARKS;  // a size no engine sends: no marks (M4)
-    return {
-      header: header,
-      cam: new Uint8Array(buf, at, cam),
-      depth: depth ? new Uint8Array(buf, at + cam, depth) : null,
-      marks: marksOk ? { w: mw, h: mh, z: new Uint8Array(buf, at + cam + depth, mz) } : null
-    };
-  }
-
-  // A binary feed message's header text (a camera frame's or a map's), or null.
-  function headText(buf) {
-    if (buf.byteLength < 4) return null;
-    var n = new DataView(buf).getUint32(0);
-    if (4 + n > buf.byteLength) return null;
-    try { return new TextDecoder().decode(new Uint8Array(buf, 4, n)); } catch (e) { return null; }
-  }
-  var MAX_MARKS = 65536;  // cells: 160 x 120 at VGA
   // The packed class picture opened (a Promise): its w * h bytes, or null when it does not open to that size.
   function unpackMarks(m) {
     var s = new Blob([m.z]).stream().pipeThrough(new DecompressionStream("deflate"));
@@ -76,12 +51,6 @@ var AiCore = (function () {
   // VIEW B's layer: MARKS unless the browser remembered DEPTH (cq_ai_layer).
   function pickLayer(saved) { return saved === "depth" ? "depth" : "marks"; }
   function layerHead(layer) { return layer === "depth" ? "VIEW B // DEPTH MAP" : "VIEW B // WHAT IT SEES"; }
-
-  // A box [word, score, x, y, w, h] (0..1000 of the picture) in canvas pixels.
-  function boxRect(b, cw, ch) {
-    return { word: b[0], score: b[1], x: Math.round(b[2] * cw / 1000), y: Math.round(b[3] * ch / 1000),
-             w: Math.round(b[4] * cw / 1000), h: Math.round(b[5] * ch / 1000) };
-  }
 
   // The buttons' one-line programs (Tank Logo LLD §24.4), run with logo_run on the tank.
   function num(v) { return String(Math.round(v * 10) / 10); }

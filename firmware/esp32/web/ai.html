@@ -413,6 +413,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
 
   // ---------- the AI feed from the engine (AI engine LLD §22) ----------
+  var want = null;  // the running word's thing, drawn thick (Plan C1)
   var feed = null, feedOpen = false, feedRetry = 0, camState = "NoAI", frames = 0, lastDepth = null, lastMarks = null, marksAt = 0, sawMarks = false, layer = "marks", lastPic = null, lastBoxes = [], things = [], picked = null;
   var tired = false, teachId = 1;
   function setFeedUrl(url, proto) {
@@ -454,7 +455,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       case "hello":
         if (!A.protoOk(m.proto)) { feedProto = m.proto; feed.close(); $("camNote").textContent = A.PROTO_TEXT; return; }
         feedOpen = true; camEv("feed_open"); showAiChip(); room.feedOpen(); if (roomTab) roomSay(true); break;
-      case "status": showStatus(m); room.applyStatus(m); break;
+      case "status": want = m.word || null; showStatus(m); room.applyStatus(m); break;
       case "room": room.applyRoom(m); break;
       case "why": showWhy(m.lines || []); break;
       case "things": things = m.list || []; showThings(); break;
@@ -522,15 +523,8 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     x1.drawImage(pic, 0, 0, w, h); x2.drawImage(pic, 0, 0, w, h);
     if (A.drawsDepth(layer, sawMarks) && lastDepth) { x2.globalAlpha = 0.6; x2.drawImage(lastDepth, 0, 0, w, h); x2.globalAlpha = 1; }
     if (layer === "marks" && lastMarks && Date.now() - marksAt < 500) drawMarks(x2, lastMarks, w, h);  // stale after 0.5 s
-    x1.lineWidth = 2; x1.font = "11px monospace";
-    var bc = boxCols(), thing = bc[0], person = bc[1], tagBg = bc[2];
-    boxes.forEach(function (b) {
-      var r = A.boxRect(b, w, h), ink = r.word === "person" ? person : thing;
-      x1.strokeStyle = ink; x1.strokeRect(r.x, r.y, r.w, r.h);
-      var tag = r.word.toUpperCase() + " " + r.score.toFixed(2);
-      x1.fillStyle = tagBg; x1.fillRect(r.x, Math.max(0, r.y - 14), x1.measureText(tag).width + 6, 14);
-      x1.fillStyle = ink; x1.fillText(tag, r.x + 3, Math.max(11, r.y - 3));
-    });
+    var bc = boxCols();
+    CamFeed.drawBoxes(x1, boxes, w, h, want, { thing: bc[0], person: bc[1], tag: bc[2] });
   }
   setInterval(function () {
     cqTank.fps(feedOpen ? frames : null); $("v1Fps").textContent = feedOpen ? "FPS: " + frames : ""; frames = 0;

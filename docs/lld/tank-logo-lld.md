@@ -2374,7 +2374,9 @@ sequenceDiagram
 `/logo` is 32 458 B gzipped against its 32 KB budget (310 B left, 2026-12-18); this needs about 1.5-2 KB. Only
 the owner raises a budget (`test_page_budgets.py`): proposed **34 KB** for `/logo`, written next to the budget
 with this revision. `/ai` did not shrink: the shared script adds the new label rules to it too, and it came to
-34 877 B, 61 B over its 34 KB - the owner raised `/ai` to **35 KB** (2026-12-18).
+34 877 B, 61 B over its 34 KB - the owner raised `/ai` to **35 KB** (2026-12-18). `/logo` came to 34 917 B (the feature ~2.4 KB, not the
+1.5-2 KB guessed): the owner raised it to **35 KB** the same day. `logo.html` kept to its 780-line budget by moving the
+feed's socket and the frame decoding into `cam_feed.js` (`open`, `shut`, `decoder`).
 
 ### 30.7 Tests and the tank check
 

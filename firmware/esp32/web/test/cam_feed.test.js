@@ -75,3 +75,87 @@ test("drawBoxes draws the wanted box thick and a person in the person ink", () =
   assert.equal(strokes[1].strokeStyle, "P");
   assert.deepEqual(ctx.calls.filter((c) => c.op === "text").map((c) => c.t), ["ball 80 %", "person 70 %"]);
 });
+
+test("camSource: the feed once it says hello, the tank stream when it goes", () => {
+  assert.equal(C.camSource("tank", "feed_open"), "feed");
+  for (const ev of ["feed_closed", "ai_at_null", "ai_at_bad"]) {
+    assert.equal(C.camSource("feed", ev), "tank", ev);
+    assert.equal(C.camSource("tank", ev), "tank", ev);
+  }
+  assert.equal(C.camSource("feed", "other"), "feed");
+});
+
+test("feedWanted: only a seen camera, a known helper and a version the page speaks", () => {
+  const url = "ws://192.168.31.87:8770/feed";
+  assert.equal(C.feedWanted(false, url, C.PROTO), false);  // HIDE closes the feed
+  assert.equal(C.feedWanted(true, null, C.PROTO), false);
+  assert.equal(C.feedWanted(true, url, C.PROTO + 1), false);
+  assert.equal(C.feedWanted(true, url, C.PROTO), true);
+});
+
+test("viewFrom: CLEAN only when chosen, AI otherwise", () => {
+  assert.equal(C.viewFrom("clean"), "clean");
+  for (const v of [null, "ai", "x"]) assert.equal(C.viewFrom(v), "ai");
+});
+
+// A WebSocket stand-in: the test plays the engine.
+class FakeWS {
+  constructor(url) { this.url = url; this.closed = false; FakeWS.last = this; }
+  close() { this.closed = true; if (this.onclose) this.onclose(); }
+}
+
+test("open: hello in a known version, status, frames and the close reach the page", () => {
+  const got = [];
+  const s = C.open("ws://x:8770/feed", {
+    hello: () => got.push("hello"), status: (m) => got.push("status " + m.word),
+    frame: (b) => got.push("frame " + b.byteLength), close: () => got.push("close")
+  }, FakeWS);
+  assert.equal(s.binaryType, "arraybuffer");
+  s.onmessage({ data: JSON.stringify({ t: "hello", proto: C.PROTO }) });
+  s.onmessage({ data: JSON.stringify({ t: "status", word: "ball" }) });
+  s.onmessage({ data: new ArrayBuffer(8) });
+  s.onmessage({ data: "not json" });
+  s.close();
+  assert.deepEqual(got, ["hello", "status ball", "frame 8", "close"]);
+});
+
+test("open: a hello in another version closes the socket", () => {
+  const got = [];
+  const s = C.open("ws://x", { hello: () => got.push("hello"), close: () => got.push("close") }, FakeWS);
+  s.onmessage({ data: JSON.stringify({ t: "hello", proto: C.PROTO + 1 }) });
+  assert.equal(s.closed, true);
+  assert.deepEqual(got, ["close"]);
+});
+
+test("shut: closes without telling the page", () => {
+  const got = [];
+  const s = C.open("ws://x", { close: () => got.push("close") }, FakeWS);
+  C.shut(s);
+  assert.equal(s.closed, true);
+  assert.deepEqual(got, []);
+  C.shut(null);  // nothing open: nothing to do
+});
+
+function mapFrame() {
+  const head = Buffer.from(JSON.stringify({ kind: "map", cam: 0, depth: 0 }));
+  const len = Buffer.alloc(4); len.writeUInt32BE(head.length, 0);
+  const b = Buffer.concat([len, head]);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+}
+
+test("decoder: one picture at a time, the newest waiting, maps and broken frames skipped", async () => {
+  const shown = [], pending = [];
+  const decode = (bytes) => new Promise((res) => pending.push(() => res("pic" + bytes.length)));
+  const take = C.decoder((pic, boxes) => shown.push([pic, boxes.length]), decode);
+  take(frame({ boxes: [["ball", 0.9, 0, 0, 1, 1]] }, [1], null));
+  take(frame({}, [1, 2], null));        // waits
+  take(frame({}, [1, 2, 3], null));     // replaces the waiting one
+  take(mapFrame());                     // never a picture
+  take(new ArrayBuffer(2));             // broken: skipped
+  pending.shift()();
+  await new Promise((r) => setTimeout(r, 0));
+  pending.shift()();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(shown, [["pic1", 1], ["pic3", 0]]);
+  assert.equal(pending.length, 0);
+});

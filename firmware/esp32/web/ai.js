@@ -5,7 +5,7 @@ var AiCore = (function () {
   "use strict";
 
   // the AI feed's version this page speaks (AI engine LLD §22.2)
-  var PROTO = 1;
+  var PROTO = (typeof CamFeed !== "undefined" ? CamFeed : require("./cam_feed.js")).PROTO;  // one version, shared with /logo
   var PROTO_TEXT = "Please update the AI helper.";
   // never a thing to find (AI engine LLD §21.4)
   var NEVER = "person";

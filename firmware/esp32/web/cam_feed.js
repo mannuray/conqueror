@@ -4,6 +4,9 @@
 var CamFeed = (function () {
   "use strict";
 
+  var PROTO = 1;  // the AI feed's version these pages speak (AI engine LLD §22.2)
+  function protoOk(n) { return n === PROTO; }
+
   // One frame from the engine: a 4-byte big-endian header length, the header JSON, the camera JPEG, the depth JPEG,
   // then the class picture zlib-packed when the header has marks [w, h, n] (AI engine LLD §26.2, final review I1).
   // text: the header already decoded (headText), so a frame's header is read once (review E-B5).
@@ -57,8 +60,57 @@ var CamFeed = (function () {
     });
   }
 
+  // /logo's camera source (Tank Logo LLD §30.2): the feed once it says hello, the tank's :81 stream otherwise.
+  function camSource(state, ev) {
+    if (ev === "feed_open") return "feed";
+    if (ev === "feed_closed" || ev === "ai_at_null" || ev === "ai_at_bad") return "tank";
+    return state;
+  }
+  // The feed is open only while the camera can be seen (HIDE closes it) and the helper speaks this page's version.
+  function feedWanted(seen, url, proto) { return seen && !!url && protoOk(proto); }
+  function viewFrom(saved) { return saved === "clean" ? "clean" : "ai"; }
+
+  // The AI feed's socket (AI engine LLD §22): on = {hello, status, frame, close}, each optional. A hello in another
+  // version closes it. WS: the WebSocket class (a stand-in in the tests).
+  function open(url, on, WS) {
+    var s = new (WS || WebSocket)(url);
+    s.binaryType = "arraybuffer";
+    s.onmessage = function (e) {
+      if (typeof e.data !== "string") { if (on.frame) on.frame(e.data); return; }
+      var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.t === "hello") { if (!protoOk(m.proto)) s.close(); else if (on.hello) on.hello(m); }
+      else if (m.t === "status" && on.status) on.status(m);
+    };
+    s.onclose = function () { if (on.close) on.close(); };
+    s.onerror = function () { s.close(); };
+    return s;
+  }
+  // Closed by the page itself: its handlers go first, so the close tells nobody.
+  function shut(s) {
+    if (!s) return;
+    s.onmessage = s.onclose = s.onerror = null;
+    try { s.close(); } catch (x) { /* closing */ }
+  }
+  // Camera frames to pictures, one decoding at a time; a frame that comes meanwhile waits, a newer one replaces it
+  // (review E-B5); map frames and broken ones are skipped. show(picture, boxes); decode(jpegBytes) -> Promise.
+  function decoder(show, decode) {
+    decode = decode || function (b) { return createImageBitmap(new Blob([b], { type: "image/jpeg" })); };
+    var busy = false, waiting = null;
+    function take(buf) {
+      var hd = headText(buf), f;
+      if (!hd || hd.indexOf('"kind":"map"') >= 0) return;
+      if (busy) { waiting = buf; return; }
+      try { f = splitFrame(buf, hd); } catch (x) { return; }
+      busy = true;
+      decode(f.cam).then(function (pic) { show(pic, f.header.boxes || []); }, function () { /* not a picture */ })
+        .then(function () { busy = false; var w = waiting; waiting = null; if (w) take(w); });
+    }
+    return take;
+  }
+
   return {
-    splitFrame: splitFrame, headText: headText, boxRect: boxRect, boxLabel: boxLabel,
+    open: open, shut: shut, decoder: decoder,
+    PROTO: PROTO, protoOk: protoOk, camSource: camSource, feedWanted: feedWanted, viewFrom: viewFrom, splitFrame: splitFrame, headText: headText, boxRect: boxRect, boxLabel: boxLabel,
     isWant: isWant, labelY: labelY, drawBoxes: drawBoxes
   };
 })();

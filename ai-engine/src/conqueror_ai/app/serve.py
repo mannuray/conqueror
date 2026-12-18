@@ -349,12 +349,22 @@ def main(argv: list[str]) -> None:
     ap.add_argument(
         "--page-port",
         type=int,
-        default=PAGE_PORT,
+        default=None,
         metavar="N",
-        help=f"serve the /ai pages' AI feed on this port (default {PAGE_PORT}; 0: off)",
+        help=f"serve the /ai pages' AI feed on this port (default {PAGE_PORT}, with --sim 0; 0: off)",
     )
+    ap.add_argument(
+        "--sim", metavar="ROOM", help="a simulated room for the laptop Logo runner (loopback only)"
+    )
+    ap.add_argument("--sim-start", type=int, default=0, metavar="N", help="the room's start (-1: walled in)")
+    ap.add_argument("--sim-thing", type=int, default=0, metavar="N", help="the thing's place (-1: outside)")
+    ap.add_argument("--seed", type=int, default=0, help="the sim's dice and each word's seed")
     a = ap.parse_args(argv)
+    if a.sim is not None:
+        _sim(a)
+        return
     rec = None
+    a.page_port = PAGE_PORT if a.page_port is None else a.page_port
     try:
         app, rec = _build(a.host, a.home, a.record, not a.no_depth, a.view, a.page_port)
         asyncio.run(app.run(asyncio.Event()))
@@ -369,6 +379,23 @@ def main(argv: list[str]) -> None:
     finally:
         if rec is not None:
             rec.close()
+
+
+def _sim(a: argparse.Namespace) -> None:
+    """--sim: the engine on a simulated room (AI engine LLD §31.4); never a real bridge, never a home."""
+    from conqueror_ai.app.sim_serve import run_sim, sim_host_ok
+    from conqueror_ai.domain.sim_world import RoomError
+
+    if not sim_host_ok(a.host):
+        raise SystemExit("--sim needs a loopback host (127.0.0.1, localhost or ::1)")
+    if a.home is not None:
+        raise SystemExit("--home is refused with --sim (a sim must not write a home)")
+    try:
+        run_sim(a.sim, a.sim_start, a.sim_thing, a.seed, a.host, a.record, a.page_port or 0)
+    except KeyboardInterrupt:
+        print("\nstopped (Ctrl-C)")
+    except RoomError as e:
+        raise SystemExit(str(e)) from None
 
 
 def _build(

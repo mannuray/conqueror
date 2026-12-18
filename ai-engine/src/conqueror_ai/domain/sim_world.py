@@ -30,6 +30,7 @@ VIEW_HALF_DEG = 41.0
 VIEW_M = 4.0
 GLIMPSE_HALF_DEG = 3.0
 SIGMA_M = 0.05
+VISIT_M = 0.20
 STOP = Command(0.0, 0.0)
 
 
@@ -215,10 +216,17 @@ class SimWorld:
         self._rng = random.Random(self.seed)
         self._now_s: float | None = None
         self._touching = False
+        self.visited: set[tuple[int, int]] = (
+            set()
+        )  # 20 cm cells the tank's centre has been in (WANDER's score)
 
     # ---- inputs
     def set_cmd(self, cmd: Command, now_s: float) -> None:
         self._cmd = _Cmd(cmd, now_s)
+
+    def camera(self) -> tuple[float, float]:
+        """The camera's newest pan (+ = right) and tilt (up +)."""
+        return self._cam.pan_right_deg, self._cam.tilt_deg
 
     def set_cam(self, pan_right_deg: float, tilt_deg: float, now_s: float) -> None:
         """The newest wins; the settle time restarts."""
@@ -260,6 +268,7 @@ class SimWorld:
         touching = self.room.body_gap(self.tank.at, self.lim) < TOUCH_M
         self.touches += touching and not self._touching
         self._touching = touching
+        self.visited.add((math.floor(self.tank.at[0] / VISIT_M), math.floor(self.tank.at[1] / VISIT_M)))
 
     def step(self, now_s: float) -> SimPicture:
         cmd = self._command(now_s)

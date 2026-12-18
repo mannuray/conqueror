@@ -114,7 +114,16 @@ class Lost:
     """The link closed: the bridge ends the program with 7052 by its own rule."""
 
 
-SkillEvent = Ask | Start | End | Game | Run | Look | Area | Lost
+@dataclass(frozen=True)
+class SimCam:
+    """The sim only (bridge LLD R37.2): a program's LOOK reached the laptop runner; the sim's camera turns.
+    A real bridge never sends it; the sim's link takes it before the dispatch."""
+
+    pan: float
+    tilt: float
+
+
+SkillEvent = Ask | Start | End | Game | Run | Look | Area | Lost | SimCam
 
 
 def _frame(part: int, of: int, entries: list[dict[str, object]], id: int | None = None) -> str:
@@ -196,6 +205,9 @@ def parse_event(m: dict[str, Any]) -> SkillEvent | None:
         return Game(on) if isinstance(on, bool) else None
     if kind in ("skill_run", "skill_look", "skill_area"):
         return _setting(kind, run, m)
+    if kind == "sim_cam":
+        pan, tilt = _num(m, "pan"), _num(m, "tilt")
+        return None if pan is None or tilt is None else SimCam(pan, tilt)
     if not isinstance(mid, int) or isinstance(mid, bool):
         return None
     if kind == "skill_ask":

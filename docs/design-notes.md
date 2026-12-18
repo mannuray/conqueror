@@ -4788,3 +4788,5 @@ The five deferred minors of §299, fixed on `fix-logo-cam-minors`, each test-fir
   when the feed closes.
 - M5: the comments in `command_router.cpp` and `ai_pages.h` now say `/logo` gets `ai_at` too.
 `/logo` 35 138 B of 35 KB; `logo.html` still 780 lines (the fixes sit in `cam_feed.js`).
+Tank check (bridge `9dc188b`): the helper process frozen (its sockets open but silent, as a laptop gone from WiFi)
+- `/logo` back to the tank stream ~3 s later, AI greyed; the helper resumed - the AI picture back ~2 s later.

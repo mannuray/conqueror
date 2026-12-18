@@ -36,20 +36,20 @@ void linkWatchTask() {
 // 5 ms grid, control 2.5 ms after it, slow telemetry/camera at 7.5 ms, UI at 17.5 ms. With every
 // phase at 0 all 14 tasks met once a second in one ~6 ms pass.
 cq::Task g_tasks[] = {
-    {cq::app::imuTask, 5000UL, 0UL, 0},
-    {cq::app::controlTask, 10000UL, 2500UL, 0},
-    {linkWatchTask, 10000UL, 2500UL, 0},
-    {cq::app::telemetryFastDue, 20000UL, 0UL, 0},  // 50 Hz (spec 02 §E4)
-    {cq::app::telemetrySlowDue, 1000000UL, 7500UL, 0},
-    {cq::app::settingsTask, 20000UL, 7500UL, 0},
-    {cq::app::irTask, 5000UL, 0UL, 0},
-    {cq::app::ultrasonicTask, 50000UL, 2500UL, 0},
-    {cq::app::batteryTask, 100000UL, 0UL, 0},
-    {cq::app::selfTestTask, 1000000UL, 0UL, 0},
-    {cq::app::selfTestRecoverTask, 100000UL, 0UL, 0},
-    {cq::app::cameraTask, 20000UL, 7500UL, 0},
-    {cq::app::uiTask, 20000UL, 17500UL, 0},
-    {cq::app::inputTask, 20000UL, 17500UL, 0},
+    {cq::app::imuTask, 2, 0, 0},
+    {cq::app::controlTask, 4, 1, 0},
+    {linkWatchTask, 4, 1, 0},
+    {cq::app::telemetryFastDue, 8, 0, 0},  // 50 Hz (spec 02 §E4)
+    {cq::app::telemetrySlowDue, 400, 3, 0},
+    {cq::app::settingsTask, 8, 3, 0},
+    {cq::app::irTask, 2, 0, 0},
+    {cq::app::ultrasonicTask, 20, 1, 0},
+    {cq::app::batteryTask, 40, 0, 0},
+    {cq::app::selfTestTask, 400, 0, 0},
+    {cq::app::selfTestRecoverTask, 40, 0, 0},
+    {cq::app::cameraTask, 8, 3, 0},
+    {cq::app::uiTask, 8, 7, 0},
+    {cq::app::inputTask, 8, 7, 0},
     // TASKS-END
 };
 cq::Scheduler g_scheduler(g_tasks, static_cast<uint8_t>(sizeof g_tasks / sizeof g_tasks[0]));

@@ -7,7 +7,9 @@
 
 #include <stdint.h>
 
+#include "app/replies.h"
 #include "core/game_mode.h"
+#include "core/motion_service.h"
 #include "cq_protocol.h"
 
 namespace cq {
@@ -15,15 +17,20 @@ namespace app {
 
 class GameController {
  public:
+  // Review S-B1 (design-notes §288): the game's rules and its messages are here; the composition root only wires
+  // these to the other controllers.
   struct Hooks {
     bool (*people)() = nullptr;                          // the engine's seeing test passed (SkillHub::people)
-    void (*send_game)(bool on) = nullptr;                // {"t":"game","on"} to the engine
+    int (*server)() = nullptr;                           // the skill server's fd, -1 none (SkillHub::server)
+    int32_t (*new_id)() = nullptr;                       // a fresh question id (SkillHub::newId)
+    uint32_t (*event_seq)() = nullptr;                   // the pages' next event number (TelemetryPublisher)
+    uint32_t (*tank_ms)() = nullptr;                     // the Uno's clock for the pages' event
     bool (*queue_envelope)(uint8_t cap, uint8_t accel, uint8_t lock) = nullptr;  // false: the queue is full
-    void (*keep_away)(uint32_t now) = nullptr;           // end the running primitive normally ("kept away")
-    void (*caught)(uint32_t now) = nullptr;              // end every primitive and the lease ("caught"), beep
+    bool (*queue_sound)(uint8_t sound_id) = nullptr;     // through the Uno's acked queue
+    void (*skill_kept_away)(uint32_t now) = nullptr;     // a running skill word ends normally (design-notes §240)
+    void (*skill_caught)(uint32_t now) = nullptr;        // a running skill ends "caught"
+    void (*motion_keep_away)(uint32_t now) = nullptr;    // any other running primitive ends as done
     void (*end_run)(uint16_t code, uint32_t now) = nullptr;  // end the running program with this code
-    int32_t (*ask_back)(int16_t cm) = nullptr;           // skill_ask back_ok: its id, −1 with no engine
-    void (*event)(core::GameState s, int16_t d_cm, uint16_t caught) = nullptr;  // to the pages
     uint16_t (*roll_cm)() = nullptr;                     // the learned roll-on after a stop (cm)
     uint16_t (*sonar_mm)() = nullptr;                    // the forward sonar now (65535 no echo; R34.11)
   };
@@ -37,6 +44,7 @@ class GameController {
   static constexpr uint16_t kGameRollCm = 12;  // the roll after a stop from the game's top speed (floor §265, owner §269 b)
 
   void setHooks(const Hooks& h) { m_h = h; }
+  void setOut(Replies* out) { m_out = out; }  // the engine's and the pages' messages
   void setCap(uint8_t pct) { m_cap = pct; }
   uint8_t cap() const { return m_cap; }
   // A run starts: 0 to go, 7065 (held: STOP first), 7061 (no seeing test), 7060 (no speed cap).
@@ -51,6 +59,14 @@ class GameController {
   void onEngineGone(uint32_t now) { m_mode.onEngineGone(now); }
   void onBodyOnline(uint32_t now);  // the Uno (re)started: a game arms again; off, the envelope is cleared
   void onCaughtEvent(uint32_t now) { m_mode.onCaughtEvent(now); }  // the Uno's stall: a held track
+  // The Uno's stall event (R34, review I3): in a game a held track is caught and the program goes on (true: taken
+  // here); no game: false, the caller ends the motion as before.
+  bool onStall(uint32_t now);
+  // A primitive's end on its way to the program (R34, review I5): in a game a block (the obstacle brake, pushing but
+  // not moving) ends the move as kept away - done, not 7024, not caught. Outside a game: unchanged.
+  core::PrimitiveEnd filterEnd(const core::PrimitiveEnd& e) const;
+  void sendState(int fd);  // an /ai page that (re)connects mid-game sees its moment at once (G3 final review I1)
+  int16_t lastDistance() const { return m_mode.lastDistance(); }
   void onPerson(const core::PersonEst& e, uint32_t now);  // at receipt (review I6)
   void onEnvelopeDone(uint8_t status, bool on, uint32_t now);  // the answer to our ENVELOPE (on: the game's)
   void onAnswer(int32_t id, int32_t value, uint32_t now);  // the engine's skill_answer to back_ok
@@ -73,9 +89,14 @@ class GameController {
   void envelope();
   void transitions(uint32_t now);
   void engine(bool on);
+  void caughtNow(uint32_t now);
+  void keepAwayNow(uint32_t now);
+  int32_t askBack(int16_t cm);
+  void sendEvent(int fd);  // -1: every client
 
   core::GameMode m_mode;
   Hooks m_h;
+  Replies* m_out = nullptr;
   uint8_t m_cap = 0;
   uint32_t m_now = 0;
   bool m_keep_away = false;

@@ -89,6 +89,37 @@ enum class FrameType : uint8_t {
   kAdminResetReq = 0x97,
 };
 
+// True when the receiver of this frame type answers with ACK (`ack: true` in the YAML).
+constexpr bool frameAcked(FrameType t) {
+  switch (t) {
+    case FrameType::kStop:
+    case FrameType::kTurn:
+    case FrameType::kMove:
+    case FrameType::kCancel:
+    case FrameType::kCamSet:
+    case FrameType::kCamNudge:
+    case FrameType::kCamHome:
+    case FrameType::kCamLock:
+    case FrameType::kLed:
+    case FrameType::kSound:
+    case FrameType::kTone:
+    case FrameType::kAudioMode:
+    case FrameType::kBrake:
+    case FrameType::kEnvelope:
+    case FrameType::kSafetyOverride:
+    case FrameType::kSettingSet:
+    case FrameType::kSettingGet:
+    case FrameType::kSettingsSave:
+    case FrameType::kCalibrate:
+    case FrameType::kProfile:
+    case FrameType::kWifiResetReq:
+    case FrameType::kAdminResetReq:
+      return true;
+    default:
+      return false;
+  }
+}
+
 enum class Source : uint8_t {
   kNone = 0,
   kHuman = 1,
@@ -378,6 +409,7 @@ enum class AckStatus : uint8_t {
 
 struct HeartbeatMsg {
   static constexpr FrameType kType = FrameType::kHeartbeat;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 4;
   static constexpr uint8_t kMaxSize = 4;
   uint32_t esp_ms;
@@ -398,6 +430,7 @@ inline bool decode(const uint8_t* in, uint8_t len, HeartbeatMsg& m) {
 
 struct HelloAckMsg {
   static constexpr FrameType kType = FrameType::kHelloAck;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t proto;
@@ -418,6 +451,7 @@ inline bool decode(const uint8_t* in, uint8_t len, HelloAckMsg& m) {
 
 struct HelloReqMsg {
   static constexpr FrameType kType = FrameType::kHelloReq;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 0;
   static constexpr uint8_t kMaxSize = 0;
 };
@@ -436,6 +470,7 @@ inline bool decode(const uint8_t* in, uint8_t len, HelloReqMsg& m) {
 
 struct EspAckMsg {
   static constexpr FrameType kType = FrameType::kEspAck;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 2;
   static constexpr uint8_t kMaxSize = 2;
   uint8_t ack_seq;
@@ -459,6 +494,7 @@ inline bool decode(const uint8_t* in, uint8_t len, EspAckMsg& m) {
 
 struct DriveMsg {
   static constexpr FrameType kType = FrameType::kDrive;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 3;
   static constexpr uint8_t kMaxSize = 3;
   uint8_t src;
@@ -485,6 +521,7 @@ inline bool decode(const uint8_t* in, uint8_t len, DriveMsg& m) {
 
 struct DriveRateMsg {
   static constexpr FrameType kType = FrameType::kDriveRate;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 4;
   static constexpr uint8_t kMaxSize = 4;
   uint8_t src;
@@ -511,6 +548,7 @@ inline bool decode(const uint8_t* in, uint8_t len, DriveRateMsg& m) {
 
 struct StopMsg {
   static constexpr FrameType kType = FrameType::kStop;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t src;
@@ -531,6 +569,7 @@ inline bool decode(const uint8_t* in, uint8_t len, StopMsg& m) {
 
 struct TurnMsg {
   static constexpr FrameType kType = FrameType::kTurn;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 7;
   static constexpr uint8_t kMaxSize = 7;
   uint8_t src;
@@ -563,6 +602,7 @@ inline bool decode(const uint8_t* in, uint8_t len, TurnMsg& m) {
 
 struct MoveMsg {
   static constexpr FrameType kType = FrameType::kMove;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 8;
   static constexpr uint8_t kMaxSize = 8;
   uint8_t src;
@@ -592,6 +632,7 @@ inline bool decode(const uint8_t* in, uint8_t len, MoveMsg& m) {
 
 struct CancelMsg {
   static constexpr FrameType kType = FrameType::kCancel;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t src;
@@ -612,6 +653,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CancelMsg& m) {
 
 struct CamJoyMsg {
   static constexpr FrameType kType = FrameType::kCamJoy;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 3;
   static constexpr uint8_t kMaxSize = 3;
   int8_t x;
@@ -638,6 +680,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CamJoyMsg& m) {
 
 struct CamSetMsg {
   static constexpr FrameType kType = FrameType::kCamSet;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 5;
   static constexpr uint8_t kMaxSize = 5;
   int16_t pan;
@@ -664,6 +707,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CamSetMsg& m) {
 
 struct CamNudgeMsg {
   static constexpr FrameType kType = FrameType::kCamNudge;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 4;
   static constexpr uint8_t kMaxSize = 4;
   int16_t dpan;
@@ -687,6 +731,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CamNudgeMsg& m) {
 
 struct CamHomeMsg {
   static constexpr FrameType kType = FrameType::kCamHome;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 0;
   static constexpr uint8_t kMaxSize = 0;
 };
@@ -705,6 +750,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CamHomeMsg& m) {
 
 struct CamLockMsg {
   static constexpr FrameType kType = FrameType::kCamLock;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t on;
@@ -725,6 +771,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CamLockMsg& m) {
 
 struct LedMsg {
   static constexpr FrameType kType = FrameType::kLed;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 8;
   static constexpr uint8_t kMaxSize = 8;
   uint8_t mode;
@@ -760,6 +807,7 @@ inline bool decode(const uint8_t* in, uint8_t len, LedMsg& m) {
 
 struct SoundMsg {
   static constexpr FrameType kType = FrameType::kSound;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t id;
@@ -785,6 +833,7 @@ struct ToneNotesItem {
 
 struct ToneMsg {
   static constexpr FrameType kType = FrameType::kTone;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 41;
   uint8_t n;
@@ -816,6 +865,7 @@ inline bool decode(const uint8_t* in, uint8_t len, ToneMsg& m) {
 
 struct AudioModeMsg {
   static constexpr FrameType kType = FrameType::kAudioMode;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t mode;
@@ -836,6 +886,7 @@ inline bool decode(const uint8_t* in, uint8_t len, AudioModeMsg& m) {
 
 struct BrakeMsg {
   static constexpr FrameType kType = FrameType::kBrake;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t on;
@@ -856,6 +907,7 @@ inline bool decode(const uint8_t* in, uint8_t len, BrakeMsg& m) {
 
 struct EnvelopeMsg {
   static constexpr FrameType kType = FrameType::kEnvelope;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 3;
   static constexpr uint8_t kMaxSize = 3;
   uint8_t speed_cap;
@@ -882,6 +934,7 @@ inline bool decode(const uint8_t* in, uint8_t len, EnvelopeMsg& m) {
 
 struct OwnerHintMsg {
   static constexpr FrameType kType = FrameType::kOwnerHint;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t owner;
@@ -902,6 +955,7 @@ inline bool decode(const uint8_t* in, uint8_t len, OwnerHintMsg& m) {
 
 struct SafetyOverrideMsg {
   static constexpr FrameType kType = FrameType::kSafetyOverride;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 2;
   static constexpr uint8_t kMaxSize = 2;
   uint8_t src;
@@ -925,6 +979,7 @@ inline bool decode(const uint8_t* in, uint8_t len, SafetyOverrideMsg& m) {
 
 struct SettingSetMsg {
   static constexpr FrameType kType = FrameType::kSettingSet;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 5;
   static constexpr uint8_t kMaxSize = 5;
   uint8_t id;
@@ -948,6 +1003,7 @@ inline bool decode(const uint8_t* in, uint8_t len, SettingSetMsg& m) {
 
 struct SettingGetMsg {
   static constexpr FrameType kType = FrameType::kSettingGet;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 1;
   static constexpr uint8_t kMaxSize = 1;
   uint8_t id;
@@ -968,6 +1024,7 @@ inline bool decode(const uint8_t* in, uint8_t len, SettingGetMsg& m) {
 
 struct SettingsSaveMsg {
   static constexpr FrameType kType = FrameType::kSettingsSave;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 0;
   static constexpr uint8_t kMaxSize = 0;
 };
@@ -986,6 +1043,7 @@ inline bool decode(const uint8_t* in, uint8_t len, SettingsSaveMsg& m) {
 
 struct CalibrateMsg {
   static constexpr FrameType kType = FrameType::kCalibrate;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 7;
   static constexpr uint8_t kMaxSize = 7;
   uint8_t op;
@@ -1015,6 +1073,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CalibrateMsg& m) {
 
 struct ProfileMsg {
   static constexpr FrameType kType = FrameType::kProfile;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 2;
   static constexpr uint8_t kMaxSize = 2;
   uint8_t op;
@@ -1038,6 +1097,7 @@ inline bool decode(const uint8_t* in, uint8_t len, ProfileMsg& m) {
 
 struct HelloMsg {
   static constexpr FrameType kType = FrameType::kHello;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 9;
   static constexpr uint8_t kMaxSize = 9;
   uint16_t fw;
@@ -1070,6 +1130,7 @@ inline bool decode(const uint8_t* in, uint8_t len, HelloMsg& m) {
 
 struct AckMsg {
   static constexpr FrameType kType = FrameType::kAck;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 2;
   static constexpr uint8_t kMaxSize = 2;
   uint8_t ack_seq;
@@ -1093,6 +1154,7 @@ inline bool decode(const uint8_t* in, uint8_t len, AckMsg& m) {
 
 struct TelemFastMsg {
   static constexpr FrameType kType = FrameType::kTelemFast;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 40;
   static constexpr uint8_t kMaxSize = 40;
   uint32_t uno_ms;
@@ -1170,6 +1232,7 @@ inline bool decode(const uint8_t* in, uint8_t len, TelemFastMsg& m) {
 
 struct TelemSlowMsg {
   static constexpr FrameType kType = FrameType::kTelemSlow;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 36;
   static constexpr uint8_t kMaxSize = 36;
   uint32_t uptime_s;
@@ -1251,6 +1314,7 @@ inline bool decode(const uint8_t* in, uint8_t len, TelemSlowMsg& m) {
 
 struct EventMsg {
   static constexpr FrameType kType = FrameType::kEvent;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 5;
   static constexpr uint8_t kMaxSize = 5;
   uint8_t kind;
@@ -1277,6 +1341,7 @@ inline bool decode(const uint8_t* in, uint8_t len, EventMsg& m) {
 
 struct SettingValueMsg {
   static constexpr FrameType kType = FrameType::kSettingValue;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 5;
   static constexpr uint8_t kMaxSize = 5;
   uint8_t id;
@@ -1300,6 +1365,7 @@ inline bool decode(const uint8_t* in, uint8_t len, SettingValueMsg& m) {
 
 struct CalResultMsg {
   static constexpr FrameType kType = FrameType::kCalResult;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 4;
   static constexpr uint8_t kMaxSize = 4;
   uint8_t script;
@@ -1329,6 +1395,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CalResultMsg& m) {
 
 struct CalDataMsg {
   static constexpr FrameType kType = FrameType::kCalData;
+  static constexpr bool kAck = false;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 20;
   static constexpr uint8_t kMaxSize = 20;
   uint8_t script;
@@ -1362,6 +1429,7 @@ inline bool decode(const uint8_t* in, uint8_t len, CalDataMsg& m) {
 
 struct WifiResetReqMsg {
   static constexpr FrameType kType = FrameType::kWifiResetReq;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 0;
   static constexpr uint8_t kMaxSize = 0;
 };
@@ -1380,6 +1448,7 @@ inline bool decode(const uint8_t* in, uint8_t len, WifiResetReqMsg& m) {
 
 struct AdminResetReqMsg {
   static constexpr FrameType kType = FrameType::kAdminResetReq;
+  static constexpr bool kAck = true;  // the receiver ACKs it
   static constexpr uint8_t kFixedSize = 0;
   static constexpr uint8_t kMaxSize = 0;
 };
@@ -1457,10 +1526,10 @@ inline const SettingDescriptor kSettingDescriptors[] PROGMEM = {
   {52, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 150L},
   {53, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 800L},
   {54, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 0L},
-  {55, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 1200L},
+  {55, SettingScope::kProfile, WireType::kI32, 0L, 60000L, 1200L},
   {56, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 400L},
   {57, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 20L},
-  {58, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 3500L},
+  {58, SettingScope::kProfile, WireType::kI32, 0L, 60000L, 3500L},
   {59, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 0L},
   {60, SettingScope::kProfile, WireType::kI32, 0L, 100000L, 100L},
   {61, SettingScope::kGlobal, WireType::kU8, 10L, 60L, 60L},

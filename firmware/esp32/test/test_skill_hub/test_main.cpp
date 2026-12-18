@@ -564,8 +564,37 @@ void test_hub_lookstill_takes_and_returns_lease() {
   TEST_ASSERT_EQUAL(-1, h.leaseId());
 }
 
+// Review S-B2: the parts on their own.
+void test_drive_lease_alone() {
+  cq::core::DriveLease l;
+  TEST_ASSERT_EQUAL_INT32(-1, l.start(5, 100));
+  TEST_ASSERT_TRUE(l.drive(5, 300));
+  TEST_ASSERT_FALSE(l.drive(4, 310));  // another id
+  TEST_ASSERT_EQUAL_INT32(-1, l.tick(600));  // 300 ms since the last frame: still live
+  TEST_ASSERT_EQUAL_INT32(5, l.tick(601));   // ran out
+  TEST_ASSERT_FALSE(l.drive(5, 602));
+  TEST_ASSERT_EQUAL_INT32(-1, l.start(6, 700));
+  TEST_ASSERT_EQUAL_INT32(6, l.start(7, 710));  // replaced
+  TEST_ASSERT_EQUAL_INT32(7, l.end());
+  TEST_ASSERT_EQUAL_INT32(-1, l.id());
+}
+
+void test_ask_slot_alone() {
+  cq::core::AskSlot a;
+  a.ask(3, false, 100);
+  TEST_ASSERT_TRUE(a.answerFor(3, 400));
+  TEST_ASSERT_FALSE(a.answerFor(3, 401));
+  a.ask(4, true, 100);  // replaces 3; an engine word's question waits 1 s
+  TEST_ASSERT_FALSE(a.answerFor(3, 150));
+  TEST_ASSERT_TRUE(a.answerFor(4, 1100));
+  a.tick(1101);
+  TEST_ASSERT_FALSE(a.answerFor(4, 1100));
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_drive_lease_alone);
+  RUN_TEST(test_ask_slot_alone);
   RUN_TEST(test_one_server_only);
   RUN_TEST(test_hello_registers_without_things);
   RUN_TEST(test_things_in_parts_commit_on_the_last);

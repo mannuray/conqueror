@@ -184,3 +184,21 @@ def test_the_floor_trick_moves_with_the_tilt_fix() -> None:
     plain = CameraModel(c).for_frame(pose, 0.0, -15.0).pixel_to_floor(160.0, 200.0)
     down = CameraModel(c, tilt_fix_deg=-1.0).for_frame(pose, 0.0, -15.0).pixel_to_floor(160.0, 200.0)
     assert plain is not None and down is not None and down[0] < plain[0]  # pointing further down: nearer
+
+
+def test_lens_tables_are_per_calibration_and_bounded() -> None:
+    """Review S-E8: the fold, grid and floor depths live on their calibration (no module-wide caches by id);
+    a replaced calibration gets its own; the depths kept are bounded."""
+    from dataclasses import replace
+
+    from conqueror_ai.domain.camera import MAX_DEPTHS
+
+    cal = calib(tilt0=-20.0)
+    m = CameraModel(cal)
+    assert m.expected_floor_depth() is m.expected_floor_depth()
+    other = replace(cal, cam_height_m=0.30)
+    assert other.lens is not cal.lens
+    assert not np.array_equal(CameraModel(other).expected_floor_depth(), m.expected_floor_depth())
+    for i in range(MAX_DEPTHS + 5):
+        CameraModel(cal, pan_deg=float(i)).expected_floor_depth()
+    assert len(cal.lens._depths) <= MAX_DEPTHS  # pyright: ignore[reportPrivateUsage]

@@ -15,10 +15,11 @@ import numpy as np
 import pytest
 
 from conqueror_ai.adapters.skill_link import SkillLink
-from conqueror_ai.app import serve
+from conqueror_ai.app import serve, words
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.seeing_pass import SeeingPass, write_pass
-from conqueror_ai.app.serve import ServeApp, SkillCall, skill_call
+from conqueror_ai.app.serve import ServeApp
+from conqueror_ai.app.words import SkillCall, skill_call
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.game_skills import EscapeSkill, FaceSkill, FollowSkill
 from conqueror_ai.domain.drive.skill import Result
@@ -195,10 +196,10 @@ def test_the_game_words_build_the_game_skills() -> None:
     esc = skill_call(serve.Start(1, "escape", "baby", None, None, cm=40.0), BOOK, NAMES)
     fol = skill_call(serve.Start(1, "follow", "person", 5.0, None, stop_cm=20.0), BOOK, NAMES)
     assert isinstance(face, SkillCall) and isinstance(esc, SkillCall) and isinstance(fol, SkillCall)
-    assert isinstance(serve.make_word_skill(face, w, 0), FaceSkill)
-    e = serve.make_word_skill(esc, w, 0)
+    assert isinstance(words.make_word_skill(face, w, 0), FaceSkill)
+    e = words.make_word_skill(esc, w, 0)
     assert isinstance(e, EscapeSkill) and e.run_m == pytest.approx(0.40)  # cm: how far it runs (§28.24)
-    f = serve.make_word_skill(fol, w, 0)
+    f = words.make_word_skill(fol, w, 0)
     assert isinstance(f, FollowSkill) and f.seconds == 5.0 and f.stop_m == pytest.approx(0.30)  # never < 30
 
 
@@ -310,7 +311,7 @@ async def test_the_feed_gets_people_and_the_person_in_a_game(bridge: FakeBridge,
         link, p, w, NAMES, None, None, skills=Maker(), seeing=SeeingPass(tmp_path / "p.yaml", DET, CAL)
     )
     pub = FeedPublisher(FakeServer(), lambda: [])  # pyright: ignore[reportArgumentType]
-    app.publisher = pub
+    app.pages.publisher = pub  # the GAMES card only (no feed server to run)
     stop = asyncio.Event()
     task = asyncio.create_task(app.run(stop))
     s = Serving(app, task, stop, p)
@@ -399,6 +400,7 @@ async def test_a_new_estimate_is_sent_at_once() -> None:  # design-notes §237: 
         cam = cam_down()
         t0 = time.monotonic()
         watch.update([box_at(cam, 1.0, 0.0)], cam, None, 100 * S)
+        stream.poke()  # as Perception does after each picture (review E-E9: no polling)
         await until(lambda: len(sent) > quiet)
         assert sent[quiet] - t0 < 0.03
     finally:
@@ -426,3 +428,47 @@ def test_a_close_sighting_is_traced_with_its_reason_and_pics() -> None:  # desig
     assert close_note(PersonEst(True, 0.45, 0.0, 0, 0.9, 0)) is None  # not close
     assert close_note(PersonEst(False, 0.15, 0.0, 0, 0.5, 0)) is None  # out of view: no sighting
     assert close_note(None) is None
+
+
+async def test_the_person_stream_sleeps_with_no_game_and_wakes_at_game_on() -> None:
+    """Review 2026-12-14 E-E9: no game, no work (was a look every 20 ms); game on starts it at once."""
+    from types import SimpleNamespace
+    from typing import cast
+
+    from conqueror_ai.app.game_serve import PersonStream
+    from conqueror_ai.domain.person import PersonWatch
+
+    looks: list[float] = []
+    sent: list[float] = []
+
+    def clock() -> float:
+        looks.append(time.monotonic())
+        return 100.0
+
+    async def send(_: dict[str, Any]) -> None:
+        sent.append(time.monotonic())
+
+    stream = PersonStream(
+        cast(World, SimpleNamespace(person=PersonWatch(), pose_at=lambda: None)), send, clock
+    )
+    task = asyncio.create_task(stream.run())
+    try:
+        for _ in range(10):  # pictures keep coming with no game
+            stream.poke()
+            await asyncio.sleep(0.02)
+        assert looks == [] and sent == []
+        t0 = time.monotonic()
+        stream.on = True
+        await until(lambda: len(sent) >= 1)
+        assert sent[0] - t0 < 0.03
+        await asyncio.sleep(0.5)
+        assert 5 <= len(sent) <= 7  # >= 5 Hz with nothing new (one a 100 ms)
+        stream.on = False
+        await asyncio.sleep(0.05)
+        n = len(sent)
+        await asyncio.sleep(0.3)
+        assert len(sent) == n
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task

@@ -4432,7 +4432,7 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   results); old `setxy` with `skill_run` lands where it did.
 - `ServeApp`: an ask with an old `run` → `no_frame`; `skill_look ""` clears; the replay log holds the new messages.
 
-### 29.8 As built (Plan N11, 2026-12-07; tank checks pending)
+### 29.8 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
 - **Files:** `app/run_book.py` (`RunBook`: run, frame, area, LOOKFOR, per-thing maybes / glimpses, `ruled`),
   `domain/drive/places.py` (`RunFrame`), `domain/drive/search_book.py` (`LookedFloor`, `GlimpseBook` with
   `looked_again`, `VisitLog`, `SearchBook`, `glimpse_known`), `app/word_questions.py`, `domain/drive/moves.py`
@@ -4460,20 +4460,375 @@ is live (in `World`'s picture step, the same rule as `SearchGoal.look`), with th
   a `skill_start`, and one that raises answers `stale`. `RunBook.ask_area(r, pose|None)` keeps an AREA asked
   before any pose for the next one. `messages.jsonl` stays open for the session.
 
-## 30. The library's engine side: the memory the words keep, `OUTSIDE?`, the sim mode (Spec 11 Part 3; design-notes §277-§282; Tank Logo LLD §30, bridge LLD R36 — approved 2026-12-08)
+### 29.10 Tank-check changes: SPIN over unseen floor, GOTO's finish (owner 2026-12-13, design-notes §283)
+- **`SpinMove`:** the start's check is `planner.can_spin(at, base, left, |deg|, seen=False)`: the body rule against
+  the map's things only (`Footprint.turn_ok` without the seen-floor sweep). `no_room` = a known thing in the sweep.
+- **`RoamSkill` point finish:** new `done_m` (default `POINT_DONE_M` 0.15 - SETXY unchanged) and `coast_m` (default
+  `None`: today's rule, centre within `done_m`). With `coast_m`: in the tank's frame the spot is `along` ahead and
+  `beside` to the side; `done` only within `POINT_DONE_M` of the spot, and then when `along <= coast_m and
+  |beside| <= done_m`, or `along <= 0` (passed it - a spot far behind the start is never "passed"). `GotoMove` passes `done_m = GOTO_DONE_M` 0.05 and `coast_m = GOTO_COAST_M` 0.03 for
+  `goto` / `goto_for`; `goto_near` keeps its lens rule.
 
-### 30.1 What changes
+```mermaid
+classDiagram
+  class RoamSkill {
+    +point: XY
+    +done_m: float = POINT_DONE_M
+    +coast_m: float | None = None
+    -_at_point(at) bool
+  }
+  class GotoMove {
+    GOTO_DONE_M = 0.05
+    GOTO_COAST_M = 0.03
+  }
+  class SpinMove {
+    +tick() can_spin(seen=False)
+  }
+  GotoMove --> RoamSkill : point mode, done_m, coast_m
+  SpinMove --> Planner : can_spin(..., seen=False)
+```
+
+- **Tests (first, failing):** `SPIN` turns with nothing seen (was `no_room`); the wall beside still ends `no_room`;
+  the finish rule: 10 cm short not done, 2 cm short 2 cm beside done, 2 cm short 8 cm beside not done, passed 8 cm
+  beside done, passed 20 cm beside not done; SETXY's 15 cm finish unchanged; a simulated `GOTO` ends within 5 cm.
+  `GOTO.NEAR` keeps its old finish.
+- **`SpinMove` stops early by its coast (design-notes §283.5):** each tick it keeps `(now_s, turned)`; `rate` =
+  turned over the last >= `SPIN_RATE_WINDOW_S` 0.2 s; it sends STOP and ends `done` when `turned + rate *
+  SPIN_COAST_S` (0.2 s) `>= |deg|`, or (as before) `turned >= |deg| - SPIN_DONE_DEG`. Test: a heading turning at
+  80 °/s ends `done` with STOP by ~74° of a `SPIN 90`, and one that has barely started is not cut short.
+
+### 29.11 Review fixes before the merge (design-notes §284, 2026-12-13)
+
+```mermaid
+classDiagram
+  class World {
+    +word_running: bool
+    +start_word() clears the glimpses, word_running = True
+    +on_picture() glimpses gathered only while a word runs (or with no run)
+  }
+  class GotoMove {
+    -_t0: float
+    -_seen(now_s, fix) fix.seen_age_s <= now_s - _t0
+  }
+  class skill_call {
+    find / wander / explore of a run not ready -> no_frame
+  }
+  SkillServer --> World : start_word()
+  SkillServer --> skill_call
+```
+
+- **World:** between a run's words a picture's glimpses go to the RunBook only (`_into_book`); `start_word()` (called by
+  the skill server when a word starts) empties the list, so a word's first tick never gets glimpses from before it.
+- **skill_call:** `find`, `wander`, `explore` carrying a `run` the RunBook is not `ready` for end `no_frame` (7064):
+  the engine missed that run's `skill_run` / `skill_area`, so its play area is unknown.
+- **GotoMove `seen`:** a fix counts only if seen since the move's first tick (the goal and its fix last between words).
+
+### 28.x Review fixes in the game skills (design-notes §286, 2026-12-14)
+
+```mermaid
+classDiagram
+  class _Base {
+    -_dt : the time since the last tick, clamped at MAX_TICK_S
+    +_clock(now, inp)
+    +_out(want) ramp(cmd, want, _dt)
+  }
+  class FollowSkill {
+    -_route : RoamSkill
+    replan: new route .cmd = current cmd, keeps recovery + progress watch
+  }
+  class EscapeSkill
+  class area_of {
+    (radius, centre) of inp.costs.area
+  }
+  _Base <|-- FollowSkill
+  _Base <|-- EscapeSkill
+  FollowSkill --> area_of
+  EscapeSkill --> area_of
+```
+
+- The ramp uses the measured tick time (ticks come per picture), not `lim.dt_s`.
+- FOLLOW's replan keeps the command it is driving and the progress watch / ways out of the route it replaces.
+- The routes ESCAPE and FOLLOW build carry the run's play area, so they drive on the run's cost map.
+
+### 29.12 Quicker ticks and the home writer (design-notes §287, 2026-12-14)
+
+```mermaid
+sequenceDiagram
+  participant L as event loop (ServeApp)
+  participant W as writer task
+  participant T as worker thread
+  L->>L: word ends / skill_run: _save_home_soon()
+  L->>L: Home.from_run(...) (a copy)
+  L->>W: _home_next = home; start the writer if idle
+  W->>T: asyncio.to_thread(store.save) (compress + fsync)
+  T-->>W: "home 'h' saved"
+  W->>W: a newer _home_next? write it too
+  Note over L: helper stops: await the writer, then the last save
+```
+
+- `Footprint.world_all(poses)` gives the outline at every pose at once; `highest_cost`, `mean_cost` and the seen-floor
+  part of `turn_ok` read the cost map once per move. `CostMap.cells` (was `_cells`) is public for it.
+
+## 30. Review fixes in the engine (2026-12-14, design-notes §288-§289)
+
+### 30.1 RouteFollower (review S-E1)
+The drive to one map point, used by SETXY (`RoamSkill` "point" delegates), GOTO, FOLLOW and ESCAPE's run. Each tick:
+play area, the stale rule (stop at once, give up after 2 s), the finish, patience (no nearer by 0.3 m in 40 s → no_way),
+the sonar, the stand, the planner (slow when the angle is untrusted unless `slow_untrusted` is False; slow over the last
+0.5 m unless `slow_at_point` is False), then recover or drive. The finish: no `coast_m` - the centre within `done_m`
+(SETXY); with `coast_m` (GOTO) - within 0.15 m and the point at most `coast_m` ahead and within `done_m` beside, or
+passed. `retarget(point, cmd)`: route, timers, camera and clock start again; speed, progress watch and recovery carry on
+(FOLLOW's replan). WANDER / EXPLORE / FIND still drive with RoamSkill's own copy (a waypoint mode is the next step).
+
+```mermaid
+classDiagram
+  class RouteFollower {
+    +planner: Planner
+    +slow: Planner
+    +point: XY
+    +phase: Phase
+    +cmd: Command
+    +progress: ProgressWatch
+    +recovery: Recovery
+    +clock: SkillClock
+    +tick(now_s, inp) SkillOut
+    +retarget(point, cmd)
+    +at_point(at) bool
+  }
+  class SkillClock {
+    +dt: float
+    +gap_s: float
+    +tick(now_s) float
+    +seeing(now_s, ok) Seeing
+    +ramp(cmd, want) Command
+  }
+  class Phase { <<StrEnum>> START DRIVE RECOVER DONE FAILED }
+  class CostMaps { +of(prev, snap, settings, area)$ CostMaps }
+  class CostMap { +memo(key, make) }
+  class RoutePlanner { +grid(cost) RouteGrid; +reachable(cost, start) }
+  RouteFollower --> SkillClock
+  RouteFollower --> Phase
+  RouteFollower --> RoutePlanner
+  GotoMove --> RouteFollower
+  FollowSkill --> RouteFollower : retarget()
+  EscapeSkill --> RouteFollower
+  RoamSkill --> RouteFollower : point (SETXY)
+  CostMaps --> CostMap
+  CostMap ..> RouteGrid : memo
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> START
+  START --> DRIVE: stand over
+  DRIVE --> RECOVER: no progress for stuck_s
+  RECOVER --> DRIVE: a way out finished
+  RECOVER --> FAILED: ways out blocked
+  DRIVE --> DONE: at the point
+  DRIVE --> FAILED: no route 5 s / no nearer 40 s / sonar / stale 2 s
+  DRIVE --> START: retarget() (cmd, progress, recovery kept)
+  DONE --> [*]
+  FAILED --> [*]
+```
+
+### 30.2 SkillClock, planners, cost maps per map (S-E2, E-E5, E-E6, E-E8)
+- `SkillClock`: dt clamped at 0.3 s for the ramps, `gap_s` unclamped (the games' unseen time), `seeing()` OK / STOP /
+  GIVE_UP; each skill ends in its own way. `Planner.with_lim()` / `slowed()` copy every setting.
+- `CostMaps.of(prev, snap, …)` keeps the last snapshot's cost maps when blocked, high, seen and driven are equal by
+  content (~0.016 ms) and area / settings match; `CostMap.memo()` keeps the route grid and frontier with their map;
+  `RoutePlanner` holds no state. Wander's reach: the connected part of the open cells. Sonar arcs: one numpy pass.
+- Lens tables per `Calibration` (bounded, locked); `map_view.py` draws the map; `Phase` / `RoamState` enums;
+  `config_types.py` holds the settings types.
+
+### 30.3 The skill server's parts (S-E3, S-E4, S-E5, S-E7)
+`ServeApp` is the connection loop and dispatch; each bridge message goes to one part. The parts share the World, the
+link and one `threading.Lock` held while a skill ticks.
+
+```mermaid
+classDiagram
+  class ServeApp { run(stop); _session(); _events(); _pump() }
+  class WordSession { start(Start); end(End); drop(why); busy }
+  class Asker { on_setting(); on_ask(Ask) }
+  class Notes { note(msg) }
+  class HomeKeeper { load(); after_word(move); save_soon(); finish() }
+  class PageHub { tasks(); on_learning(); apply_words() }
+  class PersonStream { poke(); run() }
+  class FeedPublisher { set_room(); set_area(); set_games(); set_things() }
+  class WordSpec { build; thing; spot; place; run_ready; needs_depth; move; game; cm_to }
+  ServeApp *-- WordSession
+  ServeApp *-- Asker
+  ServeApp *-- HomeKeeper
+  ServeApp *-- PageHub
+  ServeApp *-- PersonStream
+  Asker --> Notes
+  WordSession --> HomeKeeper : after_word
+  WordSession ..> WordSpec : WORDS[skill].build
+  PageHub --> FeedPublisher
+```
+
+```mermaid
+sequenceDiagram
+  participant B as Bridge
+  participant S as ServeApp
+  participant W as WordSession
+  participant R as SkillRunner
+  participant H as HomeKeeper
+  B->>S: skill_start
+  S->>W: start(ev)
+  W->>W: checks (learning, busy, game mode, depth) else skill_failed
+  W->>R: run(WORDS[skill].build(...)) (World.start_word)
+  R-->>W: result, last (ended, value, found)
+  W->>W: remember found; World.end_word
+  W->>B: skill_done / skill_failed
+  W->>H: after_word(move) (writer thread, §29.12)
+```
+
+- Every AI word is one `WordSpec` row in `app/words.py`'s `WORDS`; `SkillCall` goes to the log with `asdict` and back
+  by keyword; cq-drive and serve share one factory and one log head. `domain/see.py`, `adapters/jpeg.py`,
+  `app/paths.py`, `app/home.py`: World imports no CLI, `serve` does not import `drive`.
+- `SkillOut.found` replaces the `isinstance(CheckMove)` case.
+
+### 30.4 The decisions log, the feed, the person stream (E-E4, E-E7, E-E9)
+- Each layer in a line is `{"bits":…}` (the first line and every 100th), `{"same":true}` or `{"flip":[i,…]}`; the
+  reader resolves them; old logs read. ~17.5 → ~1 KB a tick.
+- A picture's JPEG is made by a maker the feed server calls only when a page's slot takes it, once for all pages.
+- The person stream waits on an event (game on, a new picture) with a timeout to `PERSON_EVERY_S`.
+- Not done: Perception owning its loop (S-E6, design-notes §289.2).
+
+### 30.5 RouteFollower's waypoint mode (review S-E1, design-notes §290.1)
+RouteFollower drives SETXY, GOTO, FOLLOW's route and ESCAPE's run with its own `tick()`. In waypoint mode
+(`RouteFollower.waypoints`) it has no point and no tick: RoamSkill (wander, explore, find) runs the tick and its stop
+rules, picks each destination and route, and drives through the same parts - `see` (clock, stale rule), `stand`, `pick`
+(the slow planner while the angle is untrusted or there is no depth), `drive_along` (one step along the caller's route),
+`stuck` (calls `on_stuck`; wander drops its destination), `recover`. No finish, no patience, no no-route timer. A new
+waypoint keeps the pan, the clock and the stand; `retarget()` (FOLLOW) starts the way again. RoamSkill's cmd, state,
+route and dest are its follower's. SETXY is a RoamSkill holding a RouteFollower built by the caller (`follower=`).
+
+```mermaid
+classDiagram
+  class RouteFollower {
+    +point: XY | None
+    +phase: str
+    +cmd: Command
+    +pan: float | None
+    +route / dest
+    +on_stuck
+    +waypoints(planner, cost, stand_s, slow_untrusted, on_stuck)$ RouteFollower
+    +tick(now_s, inp) SkillOut
+    +retarget(point, cmd)
+    +see(now_s, ok)
+    +stand(now_s)
+    +pick(snap) Planner
+    +drive_along(now_s, at, cost, planner, sonar_m, dest, route) SkillOut
+    +stuck(now_s, at) SkillOut
+    +recover(now_s, at, cost) SkillOut
+  }
+  class RoamSkill {
+    +mode
+    +follower: RouteFollower
+    +state / cmd / route / dest «follower's»
+    +tick(now_s, inp) SkillOut
+    -_plan() (dest, route)
+  }
+  RoamSkill *-- RouteFollower : waypoints (wander / explore / find)
+  RoamSkill o-- RouteFollower : SETXY, built by the caller
+  GotoMove *-- RouteFollower
+  FollowSkill *-- RouteFollower : retarget()
+  EscapeSkill *-- RouteFollower
+  RouteFollower *-- Recovery
+  RouteFollower *-- ProgressWatch
+  RouteFollower *-- SkillClock
+```
+
+### 30.6 Perception owns its loop (review S-E6, design-notes §290.1)
+Perception runs its own picture loop beside the link, the stream and telemetry. Each picture is decoded, detected and
+depth-run in worker threads (newest wins), goes into the World on the event loop under the guard, then seeing runs off
+the loop and is applied under the guard. A reader (a word's runner, cq-map, cq-objects) waits with `next_picture`; with
+no reader the pictures still go into the World (serve between words). In cq-drive and serve the guard is the skill's
+tick lock, so the World never changes while a skill ticks. The guard is taken by polling on the event loop (2 ms),
+never in a thread. **Rule: the tick lock is only held by a worker thread that lets go by itself (a tick, a question's
+answer), or by event-loop code that doesn't await (on_picture, apply, a question's copy of the book, the home's prune).**
+
+```mermaid
+sequenceDiagram
+  participant Cam as MjpegSource
+  participant P as Perception loop
+  participant T as worker threads
+  participant L as tick lock
+  participant W as World
+  participant R as SkillRunner
+  participant S as Skill.tick (thread)
+  participant D as LeaseDriver
+  loop every picture
+    Cam->>P: next_frame (newest wins)
+    P->>T: decode, detect / depth
+    T-->>P: rgb, dets, inv
+    P->>L: acquire(blocking=False), polled every 2 ms
+    P->>W: on_picture(...)
+    P->>L: release
+    P->>T: world.see(...)
+    T-->>P: seen
+    P->>L: acquire (polled)
+    P->>W: apply(seen)
+    P->>L: release
+    P-->>R: picture done (next_picture wakes)
+  end
+  R->>W: input() (a copy)
+  R->>S: to_thread(tick) holding the tick lock
+  S-->>R: SkillOut
+  R->>D: drive(cmd), cam (a frame at least every 100 ms; deadman 300 ms)
+```
+
+### 30.7 GOTO turns round over unseen floor (design-notes §292)
+
+`GotoMove` drives with `planner.blind()` - the same `Planner` (limits, weights, `spin_from_deg`, `unknown_slows`) with `blind_spin` on, so `can_spin` checks the turn's sweep against the map's things only, not against unseen floor. A spot more than 35° off (after a `SPIN`, behind) is turned to on the spot instead of reached by a wide forward loop. SETXY, WANDER, EXPLORE and FIND keep the seen-floor rule; FOLLOW's run and ESCAPE already had it (§28).
+
+```mermaid
+classDiagram
+    class Planner {
+        +blind_spin: bool
+        +blind() Planner
+        +slowed() Planner
+        +can_spin(at, cost, left, deg, seen) bool
+    }
+    class GotoMove {
+        +planner: Planner
+        +follower: RouteFollower
+    }
+    class SpinMove
+    GotoMove --> Planner : blind()
+    SpinMove --> Planner : turns over unseen floor (§283)
+```
+
+### 30.8 FACE's sweep looks count from the camera's arrival (design-notes §293)
+
+`FaceSkill._unseen` sends each sweep look through `_sweep_look(now, pan)`, which sets `_there_s = now + |pan - pan_before| / CAM_PAN_DPS` (120°/s); `_looked(now, cam_still)` is true once `now >= _there_s` and the pictures have been still (`SkillInput.cam_still`) for `SWEEP_STILL_S` (0.4 s) - a moving camera resets it. The blind steps (`_step`, `FACE_STEP_LOOK_S`) are unchanged.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Travelling: _sweep_look(pan) sends the camera
+    Travelling --> Still: now >= there_s and cam_still
+    Still --> Travelling: a picture skipped as camera moving
+    Still --> NextLook: still for SWEEP_STILL_S
+    NextLook --> Travelling: ahead -> left -> right
+    NextLook --> Steps: last look done, last seen far
+    NextLook --> Lost: last look done, nothing far
+```
+
+## 31. The library's engine side: the memory the words keep, `OUTSIDE?`, the sim mode (Spec 11 Part 3; design-notes §277-§282; Tank Logo LLD §31, bridge LLD R37 — approved 2026-12-08)
+
+### 31.1 What changes
 - **The engine keeps the memory, Logo the decisions** (Spec 11 §4.1, owner §277.4): the gaps between the engine words
-  and today's FIND / WANDER / EXPLORE are closed in the engine (§30.2).
-- **A new question, `OUTSIDE? "thing`** (owner §279.3): `q: "outside?"`, answered `true` / `false` (§30.2).
-- **A sim mode of `cq-drive serve`** (§30.4): the simulator's rooms become what the engine sees and drives, so the
-  tank's own Logo runner built for the laptop (bridge LLD R36.2) can run today's FIND and the library's from the same
+  and today's FIND / WANDER / EXPLORE are closed in the engine (§31.2).
+- **A new question, `OUTSIDE? "thing`** (owner §279.3): `q: "outside?"`, answered `true` / `false` (§31.2).
+- **A sim mode of `cq-drive serve`** (§31.4): the simulator's rooms become what the engine sees and drives, so the
+  tank's own Logo runner built for the laptop (bridge LLD R37.2) can run today's FIND and the library's from the same
   starts (owner §277.2, real time §279.3).
-- After the replacement, the find / wander / explore modes of `RoamSkill` go (§30.5).
+- After the replacement, the find / wander / explore modes of `RoamSkill` go (§31.5).
 - Fixed on `plan-s11-engine-words` before this revision (§277.1 / §277.4): `CHECK` counts pictures with the lens
   within `CHECK_LENS_M` 0.50 m; `MISSED`'s third try rules the maybe out.
 
-### 30.2 The memory the moves keep
+### 31.2 The memory the moves keep
 All words already share one clock (`SkillRunner` ticks on `now - perception.t0`, one `t0` per process; `WANDERSPOT`
 reads the same) - no new clock.
 
@@ -4487,7 +4842,7 @@ reads the same) - no new clock.
 | Each move first sends the camera ahead (`_first_pan` 0), then `LOOKSTILL` / `CHECK` swing it to their pan: settle time and "camera moving" glimpses every word | `LOOKSTILL` and `CHECK` send their own pan first, no camera-ahead | `serve._first_pan` |
 | Nothing remembers a sighting outside the play area (maybes outside are dropped, `APPROACH` strips such fixes) | `RunBook.outside[word]`: set when the World or a move sees the thing (a fix or a maybe) outside the area; `OUTSIDE? "thing` = it is set and the thing has not been confirmed inside since (`CHECK` TRUE or an `APPROACH` `"done` clears it) | `run_book.RunBook`, `world.World._into_book`, `moves`, `word_questions` |
 
-- After a lost `APPROACH` that followed `CHECK` TRUE, the library `RULEOUT`s the spot (Tank Logo LLD §30.2); the
+- After a lost `APPROACH` that followed `CHECK` TRUE, the library `RULEOUT`s the spot (Tank Logo LLD §31.2); the
   engine's reopening rule (at most twice) bounds the loop as today.
 
 ```mermaid
@@ -4539,7 +4894,7 @@ classDiagram
   SearchBook *-- Confirmed
 ```
 
-### 30.3 What stays a program's decision (Logo, Tank Logo LLD §30.2)
+### 31.3 What stays a program's decision (Logo, Tank Logo LLD §31.2)
 - When to give up (`MAYBES`, `UNSEEN`, `EDGES` empty twice; glimpses not counted, as today), the look round's pans
   and times, which glimpse to look at and how, what to do on each `ENDED`. `GLIMPSES` keeps its rule (looked at
   again from where it was taken).
@@ -4547,7 +4902,7 @@ classDiagram
   ends `"no_route` when there is no progress (stuck 3 s), which covers it in practice; `SPIN` `"no_room` where
   today's turn curves round.
 
-### 30.4 The sim mode
+### 31.4 The sim mode
 - **`cq-drive serve --sim ROOM --host 127.0.0.1:PORT [--seed N]`**:
   - `--sim` refuses any host but loopback, and never builds a link to a real tank (a simulated world must not
     answer a real bridge).
@@ -4569,7 +4924,7 @@ classDiagram
   - **The camera:** the engine's own `cam_set` (to the bridge, as on the tank) sets the sim's pan too; a program's
     `LOOK` reaches the sim from the runner as `sim_cam {pan, tilt}` (sim only, both sides).
   - **Telemetry to the runner:** each tick the sim sends the runner `sim_telem {yaw_cdeg, distance_mm, x_mm, y_mm}`
-    (sim only): the runner's `HEADING`, sonar stop and `/logo` path come from it (bridge LLD R36.2).
+    (sim only): the runner's `HEADING`, sonar stop and `/logo` path come from it (bridge LLD R37.2).
   - **Clock:** real time; runs are compared by result, time and touches (§279.3). `--seed` fixes the room's random
     draws and each word's seed (`serve` seeds words from it in sim).
 
@@ -4620,22 +4975,22 @@ classDiagram
   RoomFile ..> SimWorld
 ```
 
-### 30.5 The replacement (after the owner accepts the floor checks)
+### 31.5 The replacement (after the owner accepts the floor checks)
 - Deleted: `RoamSkill`'s `find` / `wander` / `explore` modes, `serve.SKILLS` find / wander / explore, `cq-drive`'s
   standalone `find` / `wander` / `explore` actions and `domain/thinking.py`'s uses of them (the `/ai` page then shows
   the library's moves by name). Kept (the words use them): `RoamSkill`'s `point` mode (GOTO, SETXY), `ChaseSkill`
   (APPROACH), `SearchGoal` / `ExploreGoal` / `WanderGoal` (the questions), the check constants, `nearer_candidate`.
 - `NEEDS_DEPTH` (find / explore refused without depth): the owner decides then whether the library words keep a
-  depth refusal (Tank Logo LLD §30.10).
+  depth refusal (Tank Logo LLD §31.10).
 
-### 30.6 The comparison set
+### 31.6 The comparison set
 - 3 rooms (open floor, boxes with a ball behind one, the room2 layout) × 4 starts × the ball in 2 places = 24 FIND runs
   per version, plus a start with the ball outside the area (7054) and one walled in (7024 / 7050); WANDER 60 and
   EXPLORE from 2 starts per room. Up to ~5 h in real time, unattended.
 - `tools/sim/compare.py` runs the set through the laptop runner both ways and writes a table: result, seconds,
-  touches, cells visited (WANDER), edges left at the end (EXPLORE). Pass: Tank Logo LLD §30.9.
+  touches, cells visited (WANDER), edges left at the end (EXPLORE). Pass: Tank Logo LLD §31.9.
 
-### 30.7 Tests
+### 31.7 Tests
 - Memory: a `GOTO` across the floor records visits and a following `WANDERSPOT` avoids them; a `GOTO` to an `EDGES`
   spot that ends `"done` / `"no_route` removes it from the next `EDGES`; a `SPIN` past a ball leaves a maybe; `CHECK`
   TRUE on a dim ball (maybes only) then `APPROACH` ends `"done` near it; a glimpse ends a move at most once per 3 s;

@@ -8,7 +8,8 @@ from typing import Any
 
 import numpy as np
 
-from conqueror_ai.adapters.decisions import DecisionLog, pack, read_decisions, replay, unpack
+from conqueror_ai.adapters.decisions import LAYERS, DecisionLog, pack, read_decisions, replay, unpack
+from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
@@ -238,3 +239,100 @@ def test_driven_round_trips_and_an_old_line_has_none() -> None:
     old = _snap_out(snap)
     del old["driven"]
     assert _snap_in(old).driven is None
+
+
+def _sim_inputs(ticks: int) -> list[SkillInput]:
+    """A simulated wander's inputs (the map grows most ticks, some ticks not at all)."""
+    sim, room, tank = SimRoom([], walls_m=2.0), RoomMap(), SimTank()
+    skill, out = make(MISSION, 3), list[SkillInput]()
+    for k in range(ticks):
+        at, t_us = tank.at, k * 100_000
+        if k % 3:  # every third tick no new picture: the layers stay the same
+            room.update_picture(sim.marks(at), t_us)
+        room.body_over(Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), 0.13, 0.09, 0.115, t_us)
+        snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
+        inp = make_input(at=at, snap=snap, map_ok=True, area=(0.0, 0.0, 1.5), sonar_m=sim.sonar(at))
+        out.append(inp)
+        tank.step(skill.tick(k * 0.1, inp).cmd, 0.1)
+    return out
+
+
+def test_layers_are_written_only_when_they_change_and_read_back_exactly(tmp_path: Path) -> None:
+    """Review 2026-12-14 E-E4: a layer the line before already holds is a reference or the flipped cells,
+    a keyframe every KEYFRAME_TICKS lines; read back, every tick's layers are the logged ones."""
+    import json
+
+    from conqueror_ai.adapters.decisions import KEYFRAME_TICKS
+
+    inputs = _sim_inputs(KEYFRAME_TICKS + 30)
+    log = DecisionLog(tmp_path / "decisions.jsonl", MISSION, 3)
+    for k, inp in enumerate(inputs):
+        log.tick(k * 0.1, inp, SkillOut(Command(0.0, 0.0)), "s", {})
+    log.close()
+    lines = [json.loads(x) for x in (tmp_path / "decisions.jsonl").read_text().splitlines()[1:]]
+    assert all("bits" in ln["inp"]["snap"][n] for ln in (lines[0], lines[KEYFRAME_TICKS]) for n in LAYERS)
+    assert any(ln["inp"]["snap"]["seen"].get("same") for ln in lines)
+    assert any("flip" in ln["inp"]["snap"]["seen"] for ln in lines)
+    _, ticks = read_decisions(tmp_path / "decisions.jsonl")
+    for inp, t in zip(inputs, ticks, strict=True):
+        assert inp.snap is not None and t.inp.snap is not None
+        for n in LAYERS:
+            assert np.array_equal(getattr(t.inp.snap, n), getattr(inp.snap, n)), n
+    size = (tmp_path / "decisions.jsonl").stat().st_size / len(inputs)
+    assert size < 4000  # was ~18 KB a tick
+
+
+def test_a_log_with_whole_layers_on_every_line_still_reads(tmp_path: Path) -> None:
+    """A log from before E-E4: every layer whole on every line."""
+    import json
+
+    from conqueror_ai.adapters.decisions import _input_out, _out_out  # pyright: ignore[reportPrivateUsage]
+
+    inputs = _sim_inputs(20)
+    with (tmp_path / "decisions.jsonl").open("w") as f:
+        f.write(json.dumps({"mission": MISSION, "seed": 3}) + "\n")
+        for k, inp in enumerate(inputs):
+            out = _out_out(SkillOut(Command(0.0, 0.0)))
+            f.write(json.dumps({"now_s": k * 0.1, "inp": _input_out(inp), "out": out, "state": "s"}) + "\n")
+    _, ticks = read_decisions(tmp_path / "decisions.jsonl")
+    for inp, t in zip(inputs, ticks, strict=True):
+        assert inp.snap is not None and t.inp.snap is not None
+        assert np.array_equal(t.inp.snap.seen, inp.snap.seen)
+
+
+def test_a_longer_sim_run_replays_identically_across_keyframes(tmp_path: Path) -> None:
+    from conqueror_ai.adapters.decisions import KEYFRAME_TICKS
+
+    logged_run(tmp_path / "decisions.jsonl", ticks=KEYFRAME_TICKS * 2 + 20)
+    assert replay(tmp_path / "decisions.jsonl", make).first_diff is None
+
+
+def test_a_log_from_before_found_replays_a_check_that_found(tmp_path: Path) -> None:
+    """Review S-E7: SkillOut.found is logged now; an older log has none, so a replayed CHECK's found is not
+    counted as a difference."""
+    import json
+
+    from conqueror_ai.domain.drive.skill import Result
+
+    class Finds:
+        state = "check"
+
+        def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+            return SkillOut(Command(0.0, 0.0), None, Result.DONE, "", "done", True, (1.0, 2.0))
+
+        def cancel(self) -> SkillOut:
+            return SkillOut(Command(0.0, 0.0))
+
+        def debug(self) -> dict[str, object]:
+            return {}
+
+    inp = make_input(at=(0.0, 0.0, 0.0), snap=None, map_ok=True)
+    log = DecisionLog(tmp_path / "decisions.jsonl", MISSION, 1)
+    log.tick(0.0, inp, Finds().tick(0.0, inp), "check", {})
+    log.close()
+    assert replay(tmp_path / "decisions.jsonl", lambda h, s: Finds()).first_diff is None
+    lines = (tmp_path / "decisions.jsonl").read_text().splitlines()
+    tick = json.loads(lines[1])
+    del tick["out"]["found"]
+    (tmp_path / "decisions.jsonl").write_text(lines[0] + "\n" + json.dumps(tick) + "\n")
+    assert replay(tmp_path / "decisions.jsonl", lambda h, s: Finds()).first_diff is None

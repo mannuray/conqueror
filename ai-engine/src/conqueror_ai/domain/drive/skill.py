@@ -59,6 +59,16 @@ class SkillOut:
     detail: str = ""  # what failed, for the CLI and (Plan Z2) skill_failed
     ended: str | None = None  # a move's end word (Tank Logo LLD §29.3), with result DONE
     value: bool | None = None  # LOOKSTILL / CHECK's answer
+    found: tuple[float, float] | None = None  # CHECK's thing confirmed here: the serve remembers it
+
+
+class TickSink(Protocol):
+    """Takes each tick after its command went out: the decisions log, the viewer, the /ai pages (review
+    2026-12-14 S-E9: one protocol for all three)."""
+
+    def tick(
+        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
+    ) -> None: ...
 
 
 @runtime_checkable
@@ -88,9 +98,11 @@ def make_input(
     fresh: bool | None = None,
     glimpses: Sequence[Glimpse] = (),
     person: PersonEst | None = None,
+    prev_costs: CostMaps | None = None,
 ) -> SkillInput:
-    """fresh: None = as `used` (every picture used was a new one before Plan Z10)."""
-    costs = None if snap is None else CostMaps(snap, settings, area)
+    """fresh: None = as `used` (every picture used was a new one before Plan Z10). prev_costs: the last
+    tick's cost maps - kept when the map has not changed since (review E-E8)."""
+    costs = None if snap is None else CostMaps.of(prev_costs, snap, settings, area)
     return SkillInput(
         at,
         snap,

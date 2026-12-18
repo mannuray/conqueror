@@ -18,7 +18,8 @@ class EncoderLite {
   uint16_t m_cps = 0;
 };
 
-// Telemetry spd_act: cps as % of max_cps with the command's sign; −128 = unknown (encoders off).
-int8_t speedPctLite(uint16_t cps, int16_t pwm_sign_source, uint16_t max_cps, bool enabled);
+// Telemetry spd_act: cps as % of StallGuardLite::kMaxCps (2500) with the command's sign; −128 = unknown (encoders
+// off). cps / 25 in 16 bits: the same number as cps × 100 / 2500 for every cps (review U9).
+int8_t speedPctLite(uint16_t cps, int16_t pwm_sign_source, bool enabled);
 
 }  // namespace cq

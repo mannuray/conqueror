@@ -10,12 +10,16 @@ class YawLite {
   static constexpr int32_t kTurn = 4716000;
   static constexpr int16_t kStillRaw = 33;  // 0.5 °/s: ignored while the tank is not driven (full: same clamp)
   void update(int16_t gz_corrected, bool stationary);
-  int32_t yawCdeg() const { return m_acc / 131; }
+  int32_t yawCdeg() const { return m_cdeg; }  // kept per update: one 32-bit division per sample, not per reader
   int16_t rateDdps() const { return m_rate_ddps; }
-  void reset() { m_acc = 0; }
+  void reset() {
+    m_acc = 0;
+    m_cdeg = 0;
+  }
 
  private:
   int32_t m_acc = 0;  // 0 .. kTurn-1
+  uint16_t m_cdeg = 0;  // m_acc / 131: 0 .. 35999
   int16_t m_rate_ddps = 0;
 };
 

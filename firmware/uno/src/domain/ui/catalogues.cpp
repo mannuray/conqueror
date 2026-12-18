@@ -95,4 +95,10 @@ uint8_t soundNotes(proto::SoundId sid, Note* out) {
   return 0;
 }
 
+bool playCatalogue(SoundSequencer& snd, proto::SoundId id, uint8_t prio, uint32_t now_ms) {
+  Note n[SoundSequencer::kMaxNotes];
+  const uint8_t count = soundNotes(id, n);
+  return snd.play(n, count, prio, now_ms);
+}
+
 }  // namespace cq

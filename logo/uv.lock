@@ -12,6 +12,11 @@ wheels = [
 ]
 
 [[package]]
+name = "gencheck"
+version = "0.1.0"
+source = { editable = "../tools/gencheck" }
+
+[[package]]
 name = "iniconfig"
 version = "2.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -25,6 +30,7 @@ name = "logogen"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "gencheck" },
     { name = "pyyaml" },
 ]
 
@@ -37,7 +43,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyyaml", specifier = ">=6.0" }]
+requires-dist = [
+    { name = "gencheck", editable = "../tools/gencheck" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [

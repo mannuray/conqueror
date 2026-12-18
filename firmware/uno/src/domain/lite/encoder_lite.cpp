@@ -1,5 +1,7 @@
 #include "domain/lite/encoder_lite.h"
 
+#include "domain/lite/stall_guard_lite.h"
+
 namespace cq {
 
 void EncoderLite::update(int32_t count, uint32_t period_us, uint32_t last_edge_us, uint32_t now_us) {
@@ -12,11 +14,13 @@ void EncoderLite::update(int32_t count, uint32_t period_us, uint32_t last_edge_u
   m_cps = static_cast<uint16_t>(cps > 65535UL ? 65535UL : cps);
 }
 
-int8_t speedPctLite(uint16_t cps, int16_t pwm_sign_source, uint16_t max_cps, bool enabled) {
-  if (!enabled || max_cps == 0) return -128;
-  int32_t pct = static_cast<int32_t>(cps) * 100 / max_cps;
-  if (pct > 127) pct = 127;
-  return static_cast<int8_t>(pwm_sign_source < 0 ? -pct : pct);
+static_assert(StallGuardLite::kMaxCps == 2500, "speedPctLite divides by 25: 100 % = 2500 counts/s");
+
+int8_t speedPctLite(uint16_t cps, int16_t pwm_sign_source, bool enabled) {
+  if (!enabled) return -128;
+  const uint16_t q = static_cast<uint16_t>(cps / 25u);
+  const int8_t pct = static_cast<int8_t>(q > 127u ? 127u : q);
+  return pwm_sign_source < 0 ? static_cast<int8_t>(-pct) : pct;
 }
 
 }  // namespace cq

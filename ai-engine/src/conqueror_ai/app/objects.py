@@ -19,48 +19,52 @@ import contextlib
 import json
 import math
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
 
-import cv2
 import numpy as np
-from numpy.typing import NDArray
 
 from conqueror_ai.adapters import calibration_store
+from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.adapters.map_config import load_map_config
 from conqueror_ai.adapters.session import replay
+from conqueror_ai.app.paths import (
+    BALLS,
+    CALIBRATION,
+    DEFAULT_HOST,
+    DEPTH_MODEL,
+    MAP_CONFIG,
+    MODEL,
+    MODELS,
+    TAUGHT,
+    VGA,
+    VOCABULARY,
+)
 from conqueror_ai.domain.balls import BallColour, find_balls
 from conqueror_ai.domain.camera import Calibration, CameraModel, FloatArray
 from conqueror_ai.domain.depth import MapConfig, Seeing, Seen
 from conqueror_ai.domain.detectors import MultiDetector
 from conqueror_ai.domain.objects import MAYBE_SCORE, Detector, ObjectPipeline
+from conqueror_ai.domain.see import DepthFn, camera_of, depth_due, see
 from conqueror_ai.domain.telemetry import parse_td
-from conqueror_ai.domain.types import Frame, ObjectEstimate
+from conqueror_ai.domain.types import ObjectEstimate
 from conqueror_ai.domain.vocabulary import Vocabulary
 
-ENGINE = Path(__file__).resolve().parents[3]
-CALIBRATION = ENGINE / "config" / "calibration.yaml"
-MODELS = ENGINE / "models"
-MODEL = MODELS / "yoloworld-s-640.mlpackage"
-TAUGHT = ENGINE / "taught"  # words taught from the /ai page (git-ignored, AI engine LLD §22.4)
-VOCABULARY = ENGINE / "config" / "vocabulary.yaml"
-BALLS = ENGINE / "config" / "balls.yaml"
-MAP_CONFIG = ENGINE / "config" / "map.yaml"
-DEPTH_MODEL = ENGINE / "models" / "DepthAnythingV2SmallF16.mlpackage"
-VGA = (640, 480)
-DEFAULT_HOST = "192.168.31.167"
-
-
-def decode(f: Frame) -> NDArray[np.uint8] | None:
-    # OpenCV returns None for a broken JPEG (its type hints do not say so)
-    bgr = cast(
-        "NDArray[np.uint8] | None", cv2.imdecode(np.frombuffer(f.jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
-    )
-    if bgr is None:
-        return None
-    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.uint8)
+__all__ = [  # kept here for the tools and tests that import them from cq-objects (review S-E5 moved them)
+    "BALLS",
+    "CALIBRATION",
+    "DEFAULT_HOST",
+    "DEPTH_MODEL",
+    "MAP_CONFIG",
+    "MODEL",
+    "TAUGHT",
+    "VGA",
+    "DepthFn",
+    "camera_of",
+    "decode",
+    "depth_due",
+    "see",
+]
 
 
 @dataclass
@@ -88,9 +92,6 @@ class ReplayResult:
     seconds: float = 0.0  # laptop time spent on the pictures
 
 
-DepthFn = Callable[[NDArray[np.uint8]], FloatArray]
-
-
 def load_depth(path: Path) -> DepthFn | None:
     """The depth model, or None (said plainly) when its file is missing: everything runs without depth."""
     if not path.exists():
@@ -104,18 +105,6 @@ def load_depth(path: Path) -> DepthFn | None:
         print(f"the depth model at {path} didn't load ({e}) - running without depth")
         return None
     return lambda rgb: model.infer(rgb).astype(np.float64)
-
-
-def depth_due(used: int, every_n: int) -> bool:
-    """Depth on every n-th picture used (config depth.every_n), the same rule in every loop."""
-    return used % every_n == 0
-
-
-def see(seeing: Seeing, p: ObjectPipeline, cam: CameraModel, inv: FloatArray, t_us: int) -> Seen:
-    """One depth picture: the tilt fix goes to every picture from now on (the ball's distance too)."""
-    seen = seeing.see(cam, inv, t_us)
-    p.set_tilt_fix(seen.fix.tilt_fix_deg)
-    return seen
 
 
 async def see_off_loop(
@@ -138,12 +127,6 @@ def _note_angle(res: ReplayResult, seen: Seen) -> None:
 def _note(res: ReplayResult, objs: list[ObjectEstimate]) -> None:
     for o in objs:
         res.things[o.oid] = Thing(o.cls, o.first_seen_us, o.last_seen_us, o.x_m, o.y_m, o.sigma_m)
-
-
-def camera_of(cam: CameraModel | str) -> CameraModel | None:
-    """The picture's camera for the detectors; None (all of it, no size check)
-    for a picture the gate skips - its boxes are only shown, never placed."""
-    return None if isinstance(cam, str) else cam
 
 
 def run_replay(

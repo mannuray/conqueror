@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "core/arc_limits.h"
+#include "core/heading_scale.h"
 #include "core/motion_config.h"
 #include "core/motion_router.h"
 #include "core/turn_controller.h"
@@ -32,6 +33,31 @@ void MotionController::begin() {
   m_roll_mm = ports::loadRoll();  // spec 02 §G6
   m_coast_ms = ports::loadCoast();  // bridge LLD R18.2
   m_link.setGyroScale(ports::loadGyroScale());  // R19: corrects the heading from the next frame
+}
+
+bool MotionController::setCpm(uint16_t cpm) {
+  if (!ports::saveCpm(cpm)) return false;
+  m_cpm = cpm;
+  return true;
+}
+
+void MotionController::resetCpm() {
+  m_cpm = core::motion::kCpmDefault;
+  if (!ports::saveCpm(m_cpm)) ports::logLine("calib: counts_per_m reset not saved (NVS)");
+}
+
+void MotionController::resetRoll() {
+  m_roll_mm = core::motion::kRollDefaultMm;
+  if (!ports::saveRoll(m_roll_mm)) ports::logLine("calib: roll-on reset not saved (NVS)");
+  m_coast_ms = core::motion::kCoastDefaultMs;  // R18.2: the turn coast is learned the same way
+  if (!ports::saveCoast(m_coast_ms)) ports::logLine("calib: turn coast reset not saved (NVS)");
+}
+
+bool MotionController::setGyroScale(uint16_t scale_e4) {
+  if (scale_e4 < core::kGyroScaleMin || scale_e4 > core::kGyroScaleMax) return false;  // never saved either
+  if (!ports::saveGyroScale(scale_e4)) return false;
+  m_link.setGyroScale(scale_e4);
+  return true;
 }
 
 bool MotionController::encoderFault() const {

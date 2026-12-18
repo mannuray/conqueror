@@ -1,22 +1,20 @@
-/* The status strip (bridge LLD R30, R31): a view of the page's TankModel (window.cqTank) - battery, AI HELPER,
-   pictures/s (/ai only), HDG, POS, SPEED, WIFI, UNO. It only draws: texts(state) turns the model's raw values into
-   each chip's text, and it redraws whenever the model changes. Only text, classes and a width are set. */
+// The status strip (bridge LLD R30, R31): a view of the page's TankModel (window.cqTank) - battery, AI HELPER,
+// pictures/s (/ai only), HDG, POS, SPEED, WIFI, UNO. It only draws: texts(state) turns the model's raw values into
+// each chip's text, and it redraws whenever the model changes. Only text, classes and a width are set.
 var cqStripView = (function () {
   "use strict";
   var T = typeof module !== "undefined" ? require("./tank_model.js") : cqTankLib;  // node loads it; a page has it first (pack_web)
   var CELL_PX = 21;  // the battery cell's inside, full
   // WiFi by RSSI as the drive page (basic_drive.html pollWifi); no reading = no signal
-  function wifiIcon(rssi) {
-    if (rssi === null || rssi === undefined) return "wifi-zero";
-    return rssi > -55 ? "wifi" : rssi > -65 ? "wifi-high" : rssi > -75 ? "wifi-low" : "wifi-zero";
-  }
+  var V = typeof module !== "undefined" ? require("./vitals.js") : cqVitals;
+  function wifiIcon(rssi) { return V.WIFI_ICON[V.wifiLevel(rssi)]; }
   // the house WiFi by its name, cut to 10 letters (owner 2026-11-05: "HOME" was taken for the AI's home spot); the
   // tank's own WiFi a tower and TANK HOTSPOT (ap_fallback: it found no house WiFi - a warning)
   var NAME_MAX = 10;
   function wifiText(mode, rssi, ssid) {
     if (mode === "home") {
       var name = !ssid ? "HOUSE WIFI" : ssid.length > NAME_MAX ? ssid.slice(0, NAME_MAX - 1) + "…" : ssid;
-      return { icon: wifiIcon(rssi), text: name, warn: rssi === null || rssi === undefined || rssi <= -65 };
+      return { icon: wifiIcon(rssi), text: name, warn: V.wifiWeak(rssi) };
     }
     if (mode === "connecting") return { icon: "wifi-zero", text: "CONNECTING", warn: true };
     return { icon: "radio-tower", text: "TANK HOTSPOT", warn: mode === "ap_fallback" };

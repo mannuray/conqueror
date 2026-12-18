@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "app/settings_controller.h"
+#include "ports/motion_store.h"
 #include "core/motion_config.h"
 #include "core/wifi_policy.h"
 #include "core/ws_codec.h"
@@ -48,16 +49,36 @@ void setUp() {
   g_roll = 27;
   g_coast = 80;
   g_gyro = 0;
-  sc->setHooks({[] { return g_active; }, [] { return g_ota; }, [] { return g_driver; },
-                     [](int) { ++g_calib_sent; },
-                     [](const core::AckedOp& op) {
-                       if (g_free == 0) return false;
-                       --g_free;
-                       g_ops.push_back(op);
-                       return true;
-                     },
-                     &g_cpm, &g_roll, [] { return g_free; }, &g_coast,
-                     [](uint16_t v) { g_gyro = v; return true; }});
+  app::SettingsController::Hooks h{};
+  h.motion_active = [] { return g_active; };
+  h.ota = [] { return g_ota; };
+  h.driver_fd = [] { return g_driver; };
+  h.send_calib = [](int) { ++g_calib_sent; };
+  h.queue_op = [](const core::AckedOp& op) {
+    if (g_free == 0) return false;
+    --g_free;
+    g_ops.push_back(op);
+    return true;
+  };
+  h.free_slots = [] { return g_free; };
+  // MotionController's own (review S-B3; its saving is tested in test_motion_controller): as it does, through the port.
+  h.set_cpm = [](uint16_t v) {
+    if (!ports::saveCpm(v)) return false;
+    g_cpm = v;
+    return true;
+  };
+  h.reset_cpm = [] { g_cpm = core::motion::kCpmDefault; };
+  h.reset_roll = [] {
+    g_roll = core::motion::kRollDefaultMm;
+    g_coast = core::motion::kCoastDefaultMs;
+    ports::saveCoast(g_coast);
+  };
+  h.set_gyro_scale = [](uint16_t v) {
+    if (!ports::saveGyroScale(v)) return false;
+    g_gyro = v;
+    return true;
+  };
+  sc->setHooks(h);
 }
 void tearDown() {}
 

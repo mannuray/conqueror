@@ -54,60 +54,22 @@ void say(const Action& a, char* out, size_t cap) { snprintf(out, cap, "SAY %s", 
 void go(const Action&, char* out, size_t cap) { plain("GO", out, cap); }
 void hold(const Action&, char* out, size_t cap) { plain("HOLD", out, cap); }
 
-// SEE? ball / MAYBES ball / FREE? 30 50 / POS (Tank Logo LLD §29.2): the word, then its thing or spot
-void ask(const Action& a, char* out, size_t cap) {
-  const char* w = effectWord(EffectKind::kAsk, static_cast<uint8_t>(a.ask_q));
-  switch (a.ask_q) {
-    case AskQ::kPos: case AskQ::kUnseen: case AskQ::kEdges: case AskQ::kWanderspot:
-      snprintf(out, cap, "%s", w);
-      return;
-    case AskQ::kInarea: case AskQ::kFree: case AskQ::kRuleout: case AskQ::kMissed:
-      snprintf(out, cap, "%s %d %d", w, a.x_cm, a.y_cm);
-      return;
-    default:
-      snprintf(out, cap, "%s %s", w, a.thing);
-  }
+// An engine word (Tank Logo LLD §29.10): the word, then each key's value - a thing, a spot ("x y"), GOTO's place,
+// a number (LOOKSTILL's in ms) - then " LOOKFOR ball" on a move with one on. FIND ball / FREE? 30 50 / POS /
+// GOTO.NEAR 10 20 50 / CHECK ball 10 20 LOOKFOR cup.
+int keyText(gen::WireKey k, const Action& a, char* out, size_t cap) {
+  if (k == gen::WireKey::kThing || (k == gen::WireKey::kTo && a.by_place)) return snprintf(out, cap, " %s", a.thing);
+  if (k == gen::WireKey::kTo || k == gen::WireKey::kAt) return snprintf(out, cap, " %d %d", a.x_cm, a.y_cm);
+  return snprintf(out, cap, " %ld", wireNumber(a, k));
 }
+void engineText(const gen::EngineWord& w, const Action& a, char* out, size_t cap) {
+  size_t n = static_cast<size_t>(snprintf(out, cap, "%s", gen::kWords[w.word].name));
+  for (uint8_t i = 0; i < w.n_keys && n < cap; ++i) n += static_cast<size_t>(keyText(w.keys[i], a, out + n, cap - n));
+  if (w.look_for && a.look_for[0] != '\0' && n < cap) snprintf(out + n, cap - n, " LOOKFOR %s", a.look_for);
+}
+void ask(const Action& a, char* out, size_t cap) { engineText(engineWord(a.ask_q), a, out, cap); }
 void area(const Action& a, char* out, size_t cap) { snprintf(out, cap, "AREA %u", a.area_m); }
-// The new moves (Tank Logo LLD §29.2): GOTO 0 100 / GOTO door / GOTO.NEAR 10 20 50 / GOTO.FOR 10 20 5 /
-// APPROACH ball 30 / SPIN 90 / LOOKSTILL 45 1000 (ms) / CHECK ball 10 20, then " LOOKFOR ball" when one is on.
-void move(const Action& a, char* out, size_t cap) {
-  switch (a.skill) {
-    case SkillKind::kGoto:
-      if (a.by_place) snprintf(out, cap, "GOTO %s", a.thing);
-      else snprintf(out, cap, "GOTO %d %d", a.x_cm, a.y_cm);
-      break;
-    case SkillKind::kGotoNear: snprintf(out, cap, "GOTO.NEAR %d %d %u", a.x_cm, a.y_cm, a.cm); break;
-    case SkillKind::kGotoFor: snprintf(out, cap, "GOTO.FOR %d %d %u", a.x_cm, a.y_cm, a.seconds); break;
-    case SkillKind::kApproach: snprintf(out, cap, "APPROACH %s %u", a.thing, a.cm); break;
-    case SkillKind::kSpin: snprintf(out, cap, "SPIN %d", a.spin_deg); break;
-    case SkillKind::kLookStill: snprintf(out, cap, "LOOKSTILL %d %lu", a.pan_deg, static_cast<unsigned long>(a.ms)); break;
-    default: snprintf(out, cap, "CHECK %s %d %d", a.thing, a.x_cm, a.y_cm); break;
-  }
-  if (a.look_for[0] == '\0') return;
-  const size_t n = strlen(out);
-  snprintf(out + n, cap - n, " LOOKFOR %s", a.look_for);
-}
-
-bool isMove(SkillKind k) { return k >= SkillKind::kGoto && !isGameWord(k); }
-
-// FIND ball / WANDER 10 / EXPLORE / SETXY 20 30; the new moves as move().
-void skill(const Action& a, char* out, size_t cap) {
-  if (isMove(a.skill)) {
-    move(a, out, cap);
-    return;
-  }
-  switch (a.skill) {
-    case SkillKind::kFind: snprintf(out, cap, "FIND %s", a.thing); break;
-    case SkillKind::kWander: snprintf(out, cap, "WANDER %u", a.seconds); break;
-    case SkillKind::kExplore: snprintf(out, cap, "EXPLORE"); break;
-    case SkillKind::kSetxy: snprintf(out, cap, "SETXY %d %d", a.x_cm, a.y_cm); break;
-    case SkillKind::kFace: snprintf(out, cap, "FACE %s", a.thing); break;
-    case SkillKind::kEscape: snprintf(out, cap, "ESCAPE %s %u", a.thing, a.cm); break;
-    case SkillKind::kFollow: snprintf(out, cap, "FOLLOW %s %u", a.thing, a.seconds); break;
-    default: break;
-  }
-}
+void skill(const Action& a, char* out, size_t cap) { engineText(engineWord(a.skill), a, out, cap); }
 
 // LOOKFOR ball / LOOKFOR (cleared)
 void lookFor(const Action& a, char* out, size_t cap) {

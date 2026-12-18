@@ -2982,6 +2982,7 @@ sequenceDiagram
   - the bridge never connects to the engine's port itself.
 - **Learning [Z2b-1]:** the engine sends `{"t":"skill_learning","on":true|false}` on its `/ws` around a teach. `SkillHub::learning()` becomes `Caps::ai_learning`: the checker gives **7056** for any AI word while it is on (Tank Logo LLD §24.4); a `skill_start` that races it is answered `skill_failed reason:"learning"` → 7056. The server's close clears it.
 - **The ☰ menu's AI item always opens `/ai`** (design-notes §200); the older Settings AI address (`ai_url`, `app_set`, R13.1) is removed (owner, 2026-11-04).
+- **`logo` clients get `ai_at` too** (Plan C1, Tank Logo LLD §30: the `/logo` camera's AI layer); the game events stay `ai-page` only.
 - **`ai_at` is sent on a change of `SkillHub::pageUrl()`, checked once per link loop**, so every way the server's socket ends (a close, a ghost, the 3 s silent rule) gives `url:null`.
 - **Nothing else on the tank changes:** no new port, no stream viewer taken (the camera comes from the engine), the `/ws` and lwIP budgets as today (the page is one `/ws` client of four).
 
@@ -4354,7 +4355,7 @@ classDiagram
   dropped (300 ms, unchanged); an answer to the wrong id is dropped; `lookstill` takes and gives back the lease like
   `find`; STOP during `goto` ends the lease with `skill_end stop`.
 
-### R35.5 As built (Plan N11, 2026-12-07; tank checks pending)
+### R35.5 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
 - `SkillHub` keeps the state only (`ask(q, thing, now)` picks the wait from `q`: 300 ms for `see?` / `howfar` /
   `back_ok`, `kMapAskMs` 1000 ms for the rest); the JSON stays in `ws_json_skill`. The per-skill AREA anchor is gone
   (the engine keeps the area). STOP during a move ends its lease with `skill_end stop`.
@@ -4366,9 +4367,126 @@ classDiagram
   `nack BAD_FIELD`; list numbers are clamped to ±1 000 000 cm like number answers; a spot's ±1000 cm range is
   checked on the rounded cm.
 
-## R36. The library's bridge side: the developer switch, the Logo runner on the laptop (Spec 11 Part 3; design-notes §277-§282; Tank Logo LLD §30, AI engine LLD §30 — approved 2026-12-08)
+## R36. Review fixes in the bridge (2026-12-14, design-notes §288-§289)
 
-### R36.1 The developer switch (design-notes §277.3)
+- **Memory:** the event log, replies, SkillHub and the command router live in PSRAM (`net/psram.h inPsram<T>()`, internal
+  RAM if PSRAM is missing); static internal RAM 122 236 → 78 620 B. A `mem:` status line every 10 s (internal free,
+  largest block, min-ever, PSRAM free, task stack high-water) and `"mem"` in `/info`.
+- **Outgoing messages:** one 24 KB NOSPLIT byte ring in PSRAM, items `[fd][text]`; the link task writes, httpd sends up
+  to 16 items / 8 KB per pass straight from the ring and re-queues itself. One order for all messages; per client as
+  before. The fast STOP path is not in the ring; `wsMaybeStop` reads only the top-level `"t"` (unreadable = maybe).
+- **ETag:** `pack_web.py` gives each asset an ETag (16 hex of its sha1); `serveAsset` answers 304 on `If-None-Match`,
+  keeping `Cache-Control: no-cache`.
+- **Controllers:** `GameController` owns the in-game blocked → done rewrite, stall → caught, caught and ask-back;
+  `ClientLifecycle` the close fan-out (engine, logo, drive, pages); `SkillServerController` hello / things / answers /
+  learning / person / the page announce; SkillHub = `ThingsStore` + `DriveLease` + `AskSlot`; `MotionController` owns
+  its calibration (`setCpm`, `resetCpm`, `resetRoll`, `setGyroScale`, each saving itself). `logo/wire_types.h` (AskQ,
+  SkillKind, SkillEnd, MoveEnd) breaks the core ↔ logo include loop.
+- **Then done (2026-12-15):** one generated descriptor per engine word (S-B4) - R36.1.
+
+```mermaid
+classDiagram
+  class GameController { +onStall(now) bool; +filterEnd(PrimitiveEnd); +sendState(fd) }
+  class ClientLifecycle { +onClose(fn); +closed(fd, now) }
+  class SkillServerController { +onHello; +onPageHello; +onThings; +onAnswer; +onLearning; +onPerson; +tick() }
+  class SkillHub
+  class ThingsStore
+  class DriveLease
+  class AskSlot
+  class CommandRouter
+  CommandRouter *-- SkillServerController
+  SkillServerController --> SkillHub
+  SkillHub *-- ThingsStore
+  SkillHub *-- DriveLease
+  SkillHub *-- AskSlot
+```
+
+```mermaid
+sequenceDiagram
+  participant L as link task
+  participant R as ring 24 KB PSRAM
+  participant H as httpd task
+  L->>R: acquire / copy fd + text / complete
+  L->>H: queue sendWork if none pending
+  loop up to 16 items or 8 KB
+    H->>R: receive item
+    H->>H: httpd_ws_send_frame_async(fd, text)
+    H->>R: return item
+  end
+  H->>H: re-queue if items remain
+```
+
+### R36.1 The engine words from one generated table (review S-B4, 2026-12-15; Tank Logo LLD §29.10)
+- `logogen` emits, from the `wire:` blocks in `words.yaml`, `gen::SkillKind`, `gen::AskQ`, `gen::WireKey` /
+  `kWireKeys[]` and one `gen::EngineWord` per skill (`kSkills[]`) and per question (`kAsks[]`): its `kWords` index,
+  wire name, `run`, `look_for`, `game`, `person` (a game word), `value` (gives a value) and up to two keys.
+- `logo/wire_types.h` names the generated enums (`using SkillKind = gen::SkillKind`) and reads the rows:
+  `engineWord(k)`, `isMapAsk` (= `run`), `isGameWord` (= `person`), `carriesLookFor`, `givesValue`, `isNewMove`
+  (`look_for` and no value). The enum order is the old one (the game words last), so no stored value changes.
+- **Readers, each one loop over the row's keys instead of a switch per word:** `Compiler::role` (skill or question by
+  the word's index); `effectWord` (the Logo name); `Mapper::engineInputs` (inputs → `Action`: thing / person, spot,
+  GOTO's place, SETXY's two numbers, a number into its slot, LOOKSTILL's seconds as ms); `actionText`
+  (`engineText`); `jsonSkillStart` / `jsonSkillAsk` (`wireArgs`: `"key":value`, GOTO by name `"place"`, then
+  `"look_for"`; `"run"` when the row says so; `"game":true` only on a `game` row in a game run).
+  `RunController::carryAi` uses `givesValue` / `carriesLookFor`; the simulator `givesValue` and `hasKey` (a `to` key: a spot to draw; `s` / `ms`: its time). Gone: `kSkillNames`, `kAskNames`, `kAskArgs`,
+  `kSkillWords`, `kAskWords`, the compiler's 28 skill / question rows, `moveArg` / `gameArg` / `skillArg`,
+  `gameSkill` / `moveSkill` / `inputs`, and the text switches.
+- **Unchanged:** every byte on the wire and every Logo text (`test_engine_word_golden`, untouched, green); the web
+  pages (`words.json` has no `wire`). Bridge flash 1 445 491 → 1 444 443 B; static RAM 78 620 B (same).
+
+```mermaid
+classDiagram
+  class EngineWord {
+    <<generated words.h>>
+    +uint8 word
+    +const char* wire
+    +bool run
+    +bool look_for
+    +bool game
+    +bool person
+    +bool value
+    +uint8 n_keys
+    +WireKey keys[2]
+  }
+  class wire_types_h { <<logo>> +engineWord(SkillKind|AskQ) +isMapAsk() +isGameWord() +carriesLookFor() +givesValue() +isNewMove() }
+  class Compiler { +role(word, arg) WordRole }
+  class Mapper { +ask() +skill() -engineInputs(EngineWord) -setNumber(WireKey, milli) }
+  class effects_text { <<logo>> -engineText(EngineWord, Action) -keyText(WireKey) }
+  class ws_json_skill { <<core>> +jsonSkillStart() +jsonSkillAsk() -wireArgs() -wireKey() -runArg() }
+  class RunController { +carryAi() }
+  wire_types_h ..> EngineWord : kSkills / kAsks
+  Compiler ..> EngineWord
+  Mapper ..> wire_types_h
+  effects_text ..> wire_types_h
+  ws_json_skill ..> wire_types_h
+  RunController ..> wire_types_h
+```
+
+```mermaid
+sequenceDiagram
+  participant V as Vm (EFFECT kSkill, sub = SkillKind)
+  participant M as Mapper
+  participant G as gen::kSkills[sub]
+  participant R as RunController
+  participant J as jsonSkillStart
+  V->>M: Effect(kind, sub, args)
+  M->>G: keys, game
+  M->>M: one input per key into Action
+  M-->>R: Action
+  R->>G: carriesLookFor / givesValue / isNewMove
+  R->>J: Action (+ LOOKFOR thing), run
+  J->>G: wire name, run, keys, look_for
+  J-->>R: {"t":"skill_start","id":7,"run":3,"skill":"goto_near","to":[x,y],"cm":45}
+```
+
+- **Size rules (review S-W1, design-notes §290.1):** `scripts/size_check.py` also covers `firmware/esp32/web/*.html|js|css`
+  (not `generated/` or `test/`): 400 lines a file like C++, with per-file budgets from 2026-12-15's sizes for the four
+  long pages (logo.html 780, ai.html 920, basic_drive.html 980, settings.html 1050). `pack_web.py` gives
+  `/manifest.webmanifest` a 384 B gzip budget. No limit is raised without an owner decision.
+
+## R37. The library's bridge side: the developer switch, the Logo runner on the laptop (Spec 11 Part 3; design-notes §277-§282; Tank Logo LLD §31, AI engine LLD §31 — approved 2026-12-08)
+
+### R37.1 The developer switch (design-notes §277.3)
 - One bridge NVS value, **`logo_lib`** (bool, default off), set through the existing **`calib`** message
   (`calib {"logo_lib": true|false}`), like `counts_per_m` / `gyro_scale` / `game_cap`: from the driver only, and
   **`BUSY` while a Logo program runs** (`LogoController::running()`, not only `motion_active()`).
@@ -4379,10 +4497,10 @@ classDiagram
   is on.
 - **The check reads it at compile time:** the Logo worker reads `logo_lib` as an atomic; a change empties the
   `CheckBox` (`CheckBox::clear()`, new, under its existing mutex, from the link task), so the next RUN checks again
-  (Tank Logo LLD §30.3).
-- Deleted at the replacement (Tank Logo LLD §30.10).
+  (Tank Logo LLD §31.3).
+- Deleted at the replacement (Tank Logo LLD §31.10).
 
-### R36.2 The Logo runner on the laptop
+### R37.2 The Logo runner on the laptop
 - **Why:** the sim comparison must run the tank's own reader, compiler and runner (one Logo, design-notes §271.6,
   §277.2), not a second one in Python.
 - **`[env:host_runner]`** in `firmware/esp32/platformio.ini`: the `native` sources (`core/`, `app/`, `logo/`,
@@ -4399,7 +4517,7 @@ classDiagram
   engine; fd 2 = the runner's own "page" (it issues `logo_run` itself from `--program`, and reads `logo_line` /
   `logo_ended`). `tools/sim/host_link.py` (Python, asyncio) serves fd 1 as the bridge's WebSocket on `127.0.0.1` for
   the engine and keeps the run's record. The C++ stays free of a WebSocket library.
-- **`HostBody`** (the Uno and the camera, faked from the sim's lines - AI engine LLD §30.4):
+- **`HostBody`** (the Uno and the camera, faked from the sim's lines - AI engine LLD §31.4):
   - `sim_telem {yaw_cdeg, distance_mm, x_mm, y_mm}` → the `RunTelem` the runner reads (`HEADING`, the sonar, the
     `/logo` path); `TIMER` and the clock from the host's monotonic clock;
   - **the sonar's stop:** during a lease's drive, a `distance_mm` at or under the bridge's stop distance ends the
@@ -4449,15 +4567,15 @@ classDiagram
 
 - `RunnerMain::loop` ticks every 2 ms, as the link task.
 
-### R36.3 Safety
+### R37.3 Safety
 - On the tank nothing changes in the brake, the deadman, link loss, STOP, the play area or game mode. With the switch
   on, a sonar stop still ends a FIND 7024 (owner §279.3); the stop itself is the Uno's, as today.
-- The laptop runner never talks to a tank; the engine's `--sim` refuses a non-loopback host (AI engine LLD §30.4).
+- The laptop runner never talks to a tank; the engine's `--sim` refuses a non-loopback host (AI engine LLD §31.4).
   The sim keeps the lease deadman on: it is never "fixed" by turning it off.
 
-### R36.4 Tests
+### R37.4 Tests
 - Native: `calib logo_lib` from a non-driver → refused; while a program runs → `BUSY`; with no library image →
   `kUnavailable`; a change empties the `CheckBox`.
 - `cq-logo-run` runs `SAY 1` and a `FIND` against a scripted engine on stdin (one host test); a `distance_mm` under
   the stop distance during a lease ends it `kBlocked`.
-- The sim comparison itself is the AI engine's `tools/sim/compare.py` (AI engine LLD §30.6).
+- The sim comparison itself is the AI engine's `tools/sim/compare.py` (AI engine LLD §31.6).

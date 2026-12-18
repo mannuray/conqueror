@@ -1,3 +1,4 @@
+#include "domain/comms/frame_tx.h"
 #include "domain/lite/lite_frames.h"
 #include "domain/lite/lite_telemetry.h"
 #include "lite/lite_tasks.h"
@@ -16,34 +17,16 @@ namespace cq {
 namespace lite {
 
 LiteApp g_lite;
+LiteAppSet g_lite_set;
 
 namespace {
 constexpr uint8_t kPollSteps = 64;  // same bound as the full app (LLD §5: one hostile byte ≤ ~0.7 ms)
-uint8_t g_tx[proto::kMaxPayload + 5];
+FrameTx<port::link::Port> g_tx;  // room first, encoded in place (shared with the Mega app)
 
 template <typename Msg>
-bool sendMsg(const Msg& m) {
-  uint8_t payload[proto::kMaxPayload];
-  const uint8_t n = proto::encode(m, payload);
-  if (n == proto::kEncodeError) return false;
-  const uint8_t total = g_lite.writer.build(static_cast<uint8_t>(Msg::kType), payload, n, g_tx);
-  if (port::link::txFree() < total) {
-    g_lite.writer.setSeq(g_lite.writer.lastSeq());
-    ++g_lite.parser.errors().tx_dropped;
-    return false;
-  }
-  return port::link::write(g_tx, total);
-}
+bool sendMsg(const Msg& m) { return g_tx.sendMsg(g_lite.writer, m, g_lite.parser.errors().tx_dropped); }
 
-bool sendRaw(uint8_t type) {
-  const uint8_t total = g_lite.writer.build(type, nullptr, 0, g_tx);
-  if (port::link::txFree() < total) {
-    g_lite.writer.setSeq(g_lite.writer.lastSeq());
-    ++g_lite.parser.errors().tx_dropped;  // counted like sendMsg (Plan E deferred minor)
-    return false;
-  }
-  return port::link::write(g_tx, total);
-}
+bool sendRaw(uint8_t type) { return g_tx.send(g_lite.writer, type, 0, g_lite.parser.errors().tx_dropped); }
 }  // namespace
 
 // lite_routes.cpp: true when an ACK must be sent.
@@ -58,7 +41,7 @@ void commsPoll() {
       g_lite.parser.feed(b);
     }
     if (!g_lite.parser.next(budget)) continue;
-    g_lite.link.onValidFrame(port::clock::nowMs());
+    g_lite_set.link.onValidFrame(port::clock::nowMs());
     proto::AckStatus st = proto::AckStatus::kOk;
     if (route(g_lite.parser.type(), g_lite.parser.payload(), g_lite.parser.len(), st)) {
       g_lite.acks.push(g_lite.parser.seq(), st);
@@ -109,12 +92,12 @@ void txPump() {
   const uint32_t now = port::clock::nowMs();
   if (!sendAcks()) return;
   uint8_t req = 0;
-  if (g_lite.link.requestDue(now, req)) {
+  if (g_lite_set.link.requestDue(now, req)) {
     if (!sendRaw(req)) return;
-    g_lite.link.onRequestSent(g_lite.writer.lastSeq(), now);
+    g_lite_set.link.onRequestSent(g_lite.writer.lastSeq(), now);
   }
   if (!sendEvents()) return;
-  if (g_lite.link.helloDue(now)) sendHello();
+  if (g_lite_set.link.helloDue(now)) sendHello();
   if (g_lite.setting_value_pending && sendMsg(g_lite.setting_value)) g_lite.setting_value_pending = false;
   if (g_lite.fast_due) {
     g_lite.fast.uno_ms = now;
@@ -149,13 +132,13 @@ void telemetrySlowDue() {
   g_lite.slow.reset_reason = static_cast<uint8_t>(g_lite.reset_reason);
   g_lite.slow.err_frames = static_cast<uint16_t>(g_lite.parser.errors().bad_crc + g_lite.parser.errors().bad_len +
                                                  g_lite.parser.errors().unknown_type);
-  g_lite.slow_flags = lite_telemetry::slowFlags(g_lite.slow_flags, g_lite.envelope.brakeOn(), g_lite.envelope.active(),
-                                               g_lite.link.alive(port::clock::nowMs()), g_lite.deadman_latched,
+  g_lite.slow_flags = lite_telemetry::slowFlags(g_lite.slow_flags, g_lite_set.envelope.brakeOn(), g_lite_set.envelope.active(),
+                                               g_lite_set.link.alive(port::clock::nowMs()), g_lite.deadman_latched,
                                                g_lite.sound.mode());
   g_lite.slow.flags2 = g_lite.slow_flags;
   g_lite.slow.free_ram = stackHeadroom();
   g_lite.slow.err_i2c = port::imu::i2cErrors();
-  g_lite.slow.hw = lite_telemetry::hwByte(g_lite.encoders_enabled, imuUsable(), !g_lite.range.fault());
+  g_lite.slow.hw = lite_telemetry::hwByte(g_lite.encoders_enabled, imuUsable(), !g_lite_set.range.fault());
   g_lite.slow_due = true;
 }
 

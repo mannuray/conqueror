@@ -302,3 +302,12 @@ def test_the_plain_chase_still_sweeps_when_lost() -> None:
     tk(s, 0.0, (0.0, 0.0, 0.0), TargetFix(1, 2.0, 0.0, 0.0), None, True)
     out = tk(s, 0.1, (0.0, 0.0, 0.0), None, None, True)
     assert out.result is None and s.state == "sweep"
+
+
+def test_the_slow_chase_turns_and_spins_as_its_planner() -> None:
+    """Review S-E2: the chase's slow planner (camera angle not trusted, no depth) keeps spin_from_deg,
+    blind_spin and unknown_slows (it fell back to the defaults)."""
+    p = Planner(Limits(), spin_from_deg=90.0, blind_spin=True, unknown_slows=False)
+    s = ch.ChaseSkill(p).slow
+    assert (s.spin_from_deg, s.blind_spin, s.unknown_slows) == (90.0, True, False)
+    assert s.lim.v_cap_cms == min(p.lim.v_cap_cms, p.lim.slow_cms)

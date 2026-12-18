@@ -19,7 +19,7 @@ class Questions:
     @staticmethod
     def _of(world: World, word: str) -> list[ObjectEstimate]:
         kind = kind_of(word)
-        return [o for o in world.map_run.p.objects() if kind(o.cls)]
+        return [o for o in world.objects() if kind(o.cls)]
 
     def _seen(self, world: World, word: str, now_s: float) -> list[ObjectEstimate]:
         """The things of the word seen within SEEN_S (not remembered ones)."""
@@ -39,7 +39,7 @@ class Questions:
     def howfar(self, world: World, word: str, now_s: float) -> int:
         """The nearest such thing seen within SEEN_S, confirmed or a single sighting (as SEE?): its distance
         from the lens in cm; -1 when there is none (or no pose)."""
-        pose = world.map_run.p.pose()
+        pose = world.pose()
         if pose is None:
             return -1
         lx = pose.x_m + world.lim.cam_x_m * math.cos(pose.th_rad)

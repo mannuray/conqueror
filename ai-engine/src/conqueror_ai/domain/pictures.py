@@ -28,11 +28,12 @@ def cam_jpeg(rgb: NDArray[np.uint8]) -> bytes:
 
 
 def depth_jpeg(inv: NDArray[np.floating]) -> bytes:
-    """Inverse depth (bigger = nearer) scaled between its 2nd and 98th percentiles into the green channel."""
-    small = cast(
-        NDArray[np.float32], cv2.resize(inv.astype(np.float32), DEPTH_SIZE, interpolation=cv2.INTER_AREA)
+    """Inverse depth (bigger = nearer) scaled between its 2nd and 98th percentiles into the green channel.
+    Shrunk first, then made float32 (review E-E7: no float32 copy of the whole picture; the same bytes)."""
+    small = cast(NDArray[np.floating], cv2.resize(inv, DEPTH_SIZE, interpolation=cv2.INTER_AREA)).astype(
+        np.float32
     )
-    lo, hi = float(np.percentile(small, 2.0)), float(np.percentile(small, 98.0))
+    lo, hi = (float(v) for v in np.percentile(small, [2.0, 98.0]))
     g = np.clip((small - lo) / max(hi - lo, 1e-6) * 255.0, 0.0, 255.0).astype(np.uint8)
     bgr = np.zeros((g.shape[0], g.shape[1], 3), np.uint8)
     bgr[:, :, 1] = g

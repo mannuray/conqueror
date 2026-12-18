@@ -2007,11 +2007,11 @@ frame belongs to the engine (§29.5).
 | `WANDERSPOT` | reporter | - | question | a free spot in the area, away from recent floor, else `[]` | no |
 | `ENDED` | reporter | - | none (the runner) | how the last move ended (§29.3) | no |
 | `LOOKFOR` | command (setting) | thing or `"` | `skill_look` | sets / clears the thing moves watch for | yes (main only, like `AREA`) |
-| `GOTO` | command | spot or place name | lease | goes by a safe route; the camera ends at `LOOK AHEAD` | yes |
+| `GOTO` | command | spot or place name | lease | goes by a safe route, ending with its centre within ~5 cm of the spot (design-notes §283); a spot well off to one side or behind is turned to on the spot, over unseen floor too (§292); the camera ends at `LOOK AHEAD` | yes |
 | `GOTO.NEAR` | command | spot, cm 20-150 | lease | as GOTO, until the lens is cm from the spot; the camera ends on the spot | yes |
 | `GOTO.FOR` | command | spot, seconds 1-600 | lease | as GOTO, ending `"time` after the seconds | yes |
 | `APPROACH` | command | thing, cm 28-100 | lease | the chase up to cm from a thing it sees; ends `"done` / `"lost` | yes |
-| `SPIN` | command | degrees -360..360 | lease | turns on the spot where the map allows; ends `"done` / `"no_room` | yes |
+| `SPIN` | command | degrees -360..360 | lease | turns on the spot unless a thing on the map is in the way (unseen floor does not stop it, design-notes §283); ends `"done` / `"no_room` | yes |
 | `LOOKSTILL` | reporter | pan -90..90, seconds 0.2-5 | lease (camera) | camera to pan, waits for still pictures; TRUE when the `LOOKFOR` thing was seen; the camera stays at pan | yes |
 | `CHECK` | reporter | thing, spot | lease (camera) | looks at the spot from here (Z9: the lens within 50 cm of the spot - the same measure as `GOTO.NEAR`, design-notes §277.1 - ≤ 2 s, 2 close pictures); TRUE = found and remembered; the camera stays on the spot | yes |
 | `RULEOUT` | command | spot | question (acknowledged) | looked at from near and empty: maybes there are ruled out, a remembered thing there marked gone (Z9's third-time rule) | yes (Spec 11 §4.1) |
@@ -2174,7 +2174,7 @@ Outside game mode, today's FIND has no person rule. Every new move that drives (
 `APPROACH`; `SPIN` turns on the spot) stops before coming within 30 cm of a seen person and ends `"person` (AI engine LLD §29.5).
 A false sighting only makes the tank stop, so the person watch needs no seeing test for this.
 
-### 29.9 As built (Plan N11, 2026-12-07; tank checks pending)
+### 29.9 As built (Plan N11, 2026-12-07; tank checks done 2026-12-13, design-notes §276.5 and §283)
 - The reader accepts `.` between name characters (`GOTO.NEAR`, `GOTO.FOR`); end words are generated arrays
   (`gen::kEndWords`) with `logo/end_words.h` for the lookup; an end word is read where every word is
   (`Program::wordText`).
@@ -2186,24 +2186,237 @@ A false sighting only makes the tank stop, so the person watch needs no seeing t
 - `EMPTY?` of a word is still 7012, so "no move yet" is `ENDED = "` (not `EMPTY? ENDED`).
 - `/logo` stays inside its 32 KB budget by inlining `words.json` minified.
 
-## 30. Revision N12 — the built-in library: FIND, WANDER and EXPLORE in Logo (Spec 11 Part 3 §5-§6; design-notes §271, §277-§282; AI engine LLD §30, bridge LLD R36 — approved 2026-12-08)
+### 29.10 One generated descriptor per engine word (review 2026-12-14 S-B4 - lead's design, not yet reviewed by the owner)
+**Why:** each engine word (the AI words, the game words, the engine words of §29.2) was hand-written in about five
+places on the bridge, kept in step by enum order: the compiler's word list, `SkillKind` / `AskQ` and their Logo names,
+the `skill_start` / `skill_ask` JSON builder, the inputs → `Action` switches and the Logo text. The wire is
+irregular and stays so (the engine reads it as it is; `test_engine_word_golden` pins every byte); the descriptor
+writes the irregularities down once instead of hiding them in switches.
 
-### 30.1 What changes
+**The schema** - one optional `wire:` block on a word in `logo/spec/words.yaml`:
+
+| Field | Meaning |
+|---|---|
+| `skill: <name>` or `ask: <name>` | sent as `skill_start` `"skill"` (a lease) or `skill_ask` `"q"` (a question), with this wire name |
+| `send: [key, …]` | the word's arguments on the wire, in input order (below); none = nothing |
+| `run: true` | the message carries `"run":n` (the run frame, §29.5) |
+| `look_for: true` | a move: carries `"look_for"` when a `LOOKFOR` is on (§29.5) |
+| `game: true` | a question that may name the person in a game run, sending `"game":true` then (SEE? / HOWFAR, §27.2) |
+| `cpp: <Name>` | the C++ enumerator when the word's own name does not give it (only `LOOKSTILL` → `kLookStill`) |
+
+The keys, each a fixed `Action` slot and unit (the generator knows this small table; a word may use at most 2):
+
+| Key | Takes (input types) | `Action` slot | On the wire | In the Logo text |
+|---|---|---|---|---|
+| `thing` | thing / person | `thing` | `"thing":"ball"` (escaped) | `ball` |
+| `to` | spot, place (GOTO), or two numbers (SETXY) | `x_cm`, `y_cm`; a place name: `thing` + `by_place` | `"to":[x,y]`, by name `"place":"door"` | `x y` / `door` |
+| `at` | spot | `x_cm`, `y_cm` | `"at":[x,y]` | `x y` |
+| `s` | number (seconds) | `seconds` | `"s":12` | `12` |
+| `cm` | number (cm) | `cm` | `"cm":45` | `45` |
+| `deg` | number (degrees) | `spin_deg` | `"deg":-90` | `-90` |
+| `pan` | number (degrees) | `pan_deg` | `"pan":35` | `35` |
+| `ms` | number (seconds) | `ms` = seconds × 1000 | `"ms":1500` | `1500` (as before) |
+
+A word's input types fix the rest: a `person` input makes a **game word** (FACE / ESCAPE / FOLLOW); a skill that is a
+reporter gives a value (LOOKSTILL / CHECK); a `look_for` command is a **new move** that ends in `ENDED` (§29.3).
+
+**What `logogen` emits** into `src/logo/generated/words.h` (never into `words.json`: the pages do not change):
+- `enum class SkillKind` - the skills in `words.yaml` order, the game words last (as before: `isGameWord`);
+  `enum class AskQ` - the questions in `words.yaml` order. Both were hand-written in `logo/wire_types.h`, which now
+  names the generated ones.
+- `enum class WireKey`, `kWireKeys[]` (the JSON names) and **`kSkills[]` / `kAsks[]`**: one `EngineWord` per
+  `SkillKind` / `AskQ`.
+- `logogen` refuses a `wire:` block whose keys do not match the word's inputs, an unknown key, or more than 2 keys.
+
+**Who reads it:** the compiler (a word's role: skill or question, by its `kWords` index), `effectWord` (the Logo name),
+the `Mapper` (one loop over the keys reads the inputs into the `Action`), `actionText` (one loop writes the Logo
+text), `jsonSkillStart` / `jsonSkillAsk` (one loop writes the arguments), `isGameWord` / `isNewMove` / `isMapAsk` and
+`RunController` (look_for, gives a value). Bridge LLD R36.1 has the bridge's side. A new engine word is now one
+`words.yaml` entry with its `wire:` block, plus its engine side (`ai-engine` `WORDS`, one test checks they agree).
+
+```mermaid
+classDiagram
+  class EngineWord {
+    <<generated, words.h>>
+    +uint8 word  // index into kWords
+    +const char* wire  // "goto_near", "inarea?"
+    +bool run
+    +bool look_for
+    +bool game
+    +bool person
+    +bool value
+    +uint8 n_keys
+    +WireKey keys[2]
+  }
+  class WireKey { <<enum>> kThing kTo kAt kS kCm kDeg kPan kMs }
+  class SkillKind { <<generated enum>> kFind … kCheck kFace kEscape kFollow }
+  class AskQ { <<generated enum>> kSee kHowfar kPos … kMissed }
+  class WordSpec { <<generated, words.h>> +name +kind +inputs }
+  class Mapper { -engineInputs(EngineWord) bool }
+  class actionText { <<function>> }
+  class ws_json_skill { +jsonSkillStart() +jsonSkillAsk() }
+  class Compiler { +role(word) WordRole }
+  EngineWord --> WordSpec : word
+  EngineWord *-- WireKey
+  SkillKind ..> EngineWord : kSkills[k]
+  AskQ ..> EngineWord : kAsks[q]
+  Mapper ..> EngineWord : inputs to Action
+  actionText ..> EngineWord : Logo text
+  ws_json_skill ..> EngineWord : wire JSON
+  Compiler ..> EngineWord : skill or question
+```
+
+**Tests:** `test_engine_word_golden` unchanged (every word's wire JSON and text, byte for byte); `logo/tests`: the
+generated table for a few words and the refusals; `ai-engine/tests/test_words_wire.py`: the engine's `WORDS` agree with
+`words.yaml` on the skills, which carry a thing, a spot (`to` / `at`), a place name and a person.
+
+## 30. Revision C1 — the camera's AI layer on `/logo` (owner 2026-12-18, design-notes §298 — approved 2026-12-18, with the `/logo` budget raised to 34 KB)
+
+### 30.1 What and why
+
+The `/logo` camera gets a switch, **[ CLEAN | AI ]** (owner 2026-12-18). CLEAN is the camera as today; AI is the
+same picture with what the AI helper recognises drawn on it: a box per thing, its name and **how sure it is**
+("ball 82 %"; owner: show the number - it teaches that the AI can be unsure, real robotics). While a program runs,
+the thing its word is after (`FIND "ball`, `FOLLOW "person`) is drawn thicker. Spec 0 §1.1: everything visible.
+
+### 30.2 Where the picture comes from
+
+- **AI helper running** (the bridge's `ai_at` gives the feed's URL and the feed says `hello`): the page shows the
+  **feed's** picture (AI engine LLD §22.2, the same frame `/ai` shows) in both views. The boxes then belong to that
+  very picture - never a box on a newer or older picture - and CLEAN only hides the drawing: no flicker, no
+  reconnect when switching. The tank's own `:81` stream is closed meanwhile (one stream less on the tank's WiFi).
+- **The bridge tells `/logo` where the feed is** (`ai_at`, today sent only to `ai-page` clients): `logo` clients get
+  it too (bridge LLD R27.1, Plan C1 Task 1).
+- **No helper** (no `ai_at`, the feed closed, or a feed version this page does not speak): the tank's `:81` stream,
+  as today. The AI choice is greyed out, its title "start the AI helper on the laptop".
+- The feed closing mid-run falls back to `:81` within its retry (2 s), and back to the feed when it opens again.
+
+### 30.3 What the AI view draws
+
+- The frame header's `boxes` (`[word, score, x, y, w, h]`, 0..1000 of the picture; sure boxes only, at most 8,
+  `page_boxes`), each as an outline and a label `word NN %` (score × 100, rounded).
+- A person in the person ink, things in the thing ink - the `/ai` colours (CSS variables, both looks, R28).
+- The feed's `status.word` (the thing the running word is after) drawn with a thick outline; no word: all thin.
+- Nothing else: the floor marks, depth and the map stay on `/ai`, so `/logo` stays simple.
+
+### 30.4 The switch
+
+Next to HIDE on the camera: `[ CLEAN | AI ]`. Default AI when the feed is open. The choice is kept per device
+(`localStorage`, like the look, R28). HIDE still hides the whole camera (it stops the stream, `cameraWanted`).
+
+### 30.5 One camera script for `/logo` and `/ai`
+
+`web/cam_feed.js` (new, inlined into both pages at packing like `link.js`): opening / retrying the feed, splitting
+a frame (`splitFrame`, `headText` moved from `ai.js`), decoding the JPEG once, and `drawBoxes(ctx, boxes, w, h,
+want)`. `/ai` keeps its own layers (MARKS, depth, ROOM) and calls the same `drawBoxes`, so a box looks the same on
+both pages. Pure parts (`boxRect`, `label`, `isWant`) are tested in the web unit tests.
+
+```mermaid
+classDiagram
+  class CamFeed {
+    +open(url, proto)
+    +close()
+    +onFrame(fn)
+    +onStatus(fn)
+    -retry()
+  }
+  class BoxLayer {
+    +draw(ctx, boxes, w, h, want)
+    +label(box) string
+    +isWant(box, want) bool
+  }
+  class LogoCamera {
+    -source "tank" | "feed"
+    -view "clean" | "ai"
+    +setFeedUrl(url, proto)
+    +setView(v)
+    -showTankStream()
+    -showFeed()
+  }
+  class AiPage
+  LogoCamera --> CamFeed
+  LogoCamera --> BoxLayer
+  AiPage --> CamFeed
+  AiPage --> BoxLayer
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Tank
+  Tank --> Feed: ai_at url + feed hello (version ok)
+  Feed --> Tank: feed closed / ai_at null
+  state Feed {
+    [*] --> AI
+    AI --> Clean: CLEAN pressed
+    Clean --> AI: AI pressed
+  }
+  note right of Tank: the :81 stream, AI greyed out
+```
+
+```mermaid
+sequenceDiagram
+  participant E as engine feed (8770)
+  participant C as CamFeed
+  participant L as LogoCamera
+  participant B as BoxLayer
+  E->>C: status {word: "ball"}
+  C->>L: want = "ball"
+  E->>C: frame (header boxes, JPEG)
+  C->>L: picture + boxes
+  L->>L: draw the picture
+  alt view AI
+    L->>B: draw(boxes, want)
+  end
+```
+
+### 30.6 Size
+
+`/logo` is 32 458 B gzipped against its 32 KB budget (310 B left, 2026-12-18); this needs about 1.5-2 KB. Only
+the owner raises a budget (`test_page_budgets.py`): proposed **34 KB** for `/logo`, written next to the budget
+with this revision. `/ai` did not shrink: the shared script adds the new label rules to it too, and it came to
+34 877 B, 61 B over its 34 KB - the owner raised `/ai` to **35 KB** (2026-12-18). `/logo` came to 34 917 B (the feature ~2.4 KB, not the
+1.5-2 KB guessed): the owner raised it to **35 KB** the same day. `logo.html` kept to its 780-line budget by moving the
+feed's socket and the frame decoding into `cam_feed.js` (`open`, `shut`, `decoder`).
+
+### 30.7 Tests and the tank check
+
+- Web unit tests: `label` ("ball 82 %"), `isWant`, `boxRect` scaling, the source state machine (tank → feed →
+  tank on close), the view kept per device.
+- Tank check: helper off → the tank stream, AI greyed; helper on → AI boxes on the ball and a person with their
+  numbers; `FIND "ball` → the ball's box thick; CLEAN / AI switch with no flicker; kill the helper → back to the
+  tank stream within ~2 s.
+
+### 30.8 As built (2026-12-18)
+
+- `web/cam_feed.js` (`CamFeed`): `splitFrame`, `headText`, `boxRect` (moved from `ai.js`; its callers use `CamFeed`
+  directly), `boxLabel`, `isWant`, `labelY`, `drawBoxes`, `PROTO` / `protoOk`, `camSource`, `feedWanted`, `viewFrom`,
+  and - to keep `logo.html` within its 780 lines - `open` (the feed socket), `shut` and `decoder` (one decoding at a
+  time, the newest waiting, map frames skipped). `/ai` uses `drawBoxes` and `PROTO`; it keeps its own socket code
+  (it also reads map frames).
+- `/logo`'s box colours are its own `--ui` (things), `--warn` (a person) and `--cam-label` (label background), so
+  both looks colour them without new variables. The `:81` stream keeps running until the feed says hello.
+- The bridge sends `ai_at` to `logo` clients (`AiPages::wantsAiAt`); game events stay `/ai`'s.
+- Sizes: `/logo` 34 917 B of 35 KB, `/ai` 35 332 B of 35 KB (both raised by the owner 2026-12-18). Tank checks:
+  design-notes §299.
+
+## 31. Revision N12 — the built-in library: FIND, WANDER and EXPLORE in Logo (Spec 11 Part 3 §5-§6; design-notes §271, §277-§282; AI engine LLD §31, bridge LLD R37 — approved 2026-12-08)
+
+### 31.1 What changes
 - `FIND`, `WANDER`, `EXPLORE` and a new reporter `FIND?` get Logo versions in a **built-in library**: one source file,
   `logo/library/library.logo`, turned by `logogen` into `firmware/esp32/src/logo/generated/library.h` (a C string;
   generated, never edited by hand) and listed on `/logo` as a protected built-in.
-- **A developer switch** (design-notes §277.3, bridge LLD R36.1), off by default. Off: the three words are the engine
+- **A developer switch** (design-notes §277.3, bridge LLD R37.1), off by default. Off: the three words are the engine
   skills, as today. On: they call the library. `FIND?` exists only in the library: with the switch off it is
   **7070 "FIND? needs the tank's Logo FIND (Settings ▸ Developer)."**
 - **One new engine word, `OUTSIDE? "thing`** (owner §279.3): a reporter, a question, not moving: TRUE when the thing
-  was seen this run only outside the play area (the engine remembers it, AI engine LLD §30.2). It joins §29.2's
+  was seen this run only outside the play area (the engine remembers it, AI engine LLD §31.2). It joins §29.2's
   table, words.yaml level 3, `needs: [ai]`; 7053 for an unknown thing or a person word. A new reserved name.
-- After the replacement (§30.10) the switch, the skills and their wire names are deleted; the words always call the
+- After the replacement (§31.10) the switch, the skills and their wire names are deleted; the words always call the
   library.
 - The library is written only in words a child has (Tank Logo v1.1, §29's words, `OUTSIDE?`) plus two things only the
   library may use: `FAIL` and names starting with `$`.
 
-### 30.2 The library source
+### 31.2 The library source
 - **Reader rules in library mode only** (`LexMode::kLibrary`, the boot compile):
   - the lexer accepts `$` as the first character of a name (a child's `$` stays 7016);
   - the parser lets the library define the words whose `words.yaml` entry has `library: true` (`FIND`, `FIND?`,
@@ -2217,10 +2430,10 @@ A false sighting only makes the tank stop, so the person watch needs no seeing t
 - **Every loop is a tail call** (no `MAKE`, no globals): each hand-over between `$SEARCH`, `$LOOKROUND`,
   `$CLOSEIN` and back is `OUTPUT $X ...` as the last statement, or the last statement of a final `IF` / `IFELSE`
   block (checker.cpp's tail rule). So the library nests at most 6 frames whatever the search does (a host test runs
-  30 lost / seen cycles and checks the depth, §30.11).
+  30 lost / seen cycles and checks the depth, §31.11).
 - **Every `$` reporter that ends a search outputs a reason word**, never a boolean: `"found`, `"outside`, `"none`,
   `"blocked`.
-- The sketch (final wording in the plan, measured in the sim rooms of §30.9):
+- The sketch (final wording in the plan, measured in the sim rooms of §31.9):
 
 ```
 TO FIND :thing
@@ -2250,12 +2463,12 @@ END
 | Memory (Z8) | every remembered spot becomes a candidate; the look round is skipped when any is pending | `$TRYMEMORY`: `REMEMBER :thing` (the nearest not gone); `GOTO.NEAR` it 45, `CHECK`; FALSE → `RULEOUT` and `REMEMBER` again (the next nearest) until `[]` |
 | Look round | pans 0, -45, 45, -90, 90, 0.8 s still each (≤ 2.5 s); turn 180°; again; ends early on a candidate or a new glimpse | `$LOOKROUND`: `LOOKSTILL` at each pan 0.8; after each: TRUE → `WHERE :thing` (a spot → `$CLOSEIN`) else `MAYBES` / `GLIMPSES` not empty → `$SEARCH`; then `SPIN 180`, again; `SPIN` `"no_room` skips the turn (today curves round: a known difference, measured) |
 | Maybes nearest first, check from near (Z9) | the nearest of 3 by route; drive to 0.5 m; look 1.5 s; 2 hits confirm; not near → tries, 3 → ruled out | first of `MAYBES`: `GOTO.NEAR` 45; by `ENDED` (list below); `CHECK` TRUE → `$CLOSEIN`; FALSE → `RULEOUT` |
-| Glimpses (Z10) | one second look per 3 s, spin first beyond 90°, both ends when wider than 50° | the engine paces the moves' `"glimpse` ends (one per 3 s, AI engine LLD §30.2); the library looks at the first of `GLIMPSES`: `SPIN` toward it beyond 90° (bearing minus `HEADING`), `LOOKSTILL` at its middle, or both ends when wider than 50° |
+| Glimpses (Z10) | one second look per 3 s, spin first beyond 90°, both ends when wider than 50° | the engine paces the moves' `"glimpse` ends (one per 3 s, AI engine LLD §31.2); the library looks at the first of `GLIMPSES`: `SPIN` toward it beyond 90° (bearing minus `HEADING`), `LOOKSTILL` at its middle, or both ends when wider than 50° |
 | Search | nearest unlooked floor or frontier, kept 3 s | `GOTO` the first of `UNSEEN` (it already includes the edges) |
 | Chase | to 0.28 m + 0.05 lens, facing within 10° | `$CLOSEIN`: `APPROACH :thing 30` |
 | Give up | search done and no candidate pending (glimpses not counted) | `MAYBES`, `UNSEEN`, `EDGES` all empty on two asks 1 s apart → `OUTSIDE? :thing` TRUE → `"outside`, else `"none` |
 | Lost chase | the candidate ruled out, the last seen spot a sighting; FIND goes on (it never ends 7051) | `APPROACH` `"lost` → `RULEOUT` the spot it chased, back to `$SEARCH` (the engine left the last seen spot a maybe and reopens a spot at most twice) |
-| Sonar stop | 7024 unless the program uses `BLOCKED?` | any move `"blocked` → `"blocked` → `FAIL 7024` (§30.5: the child's `BLOCKED?` rule applies) |
+| Sonar stop | 7024 unless the program uses `BLOCKED?` | any move `"blocked` → `"blocked` → `FAIL 7024` (§31.5: the child's `BLOCKED?` rule applies) |
 
 - **What the library does on each `ENDED`** (every move, every phase): `"done` → the phase's next step; `"seen` →
   `$CLOSEIN`; `"glimpse` / `"nearer` → back to `$SEARCH` (it asks again); `"no_route` / `"time` → `MISSED` the spot,
@@ -2267,15 +2480,15 @@ END
   1 s is left (`GOTO.FOR` takes 1-600). `"blocked` → `FAIL 7024` as FIND.
 - **EXPLORE**: `GOTO` the first of `EDGES` until there are none, then stop. The engine marks an edge reached when a
   move's target was a frontier cell and it ended `"done`, `"no_route`, `"blocked` or `"outside_area` (AI engine LLD
-  §30.2), so EXPLORE never loops on one edge. `"blocked` → `FAIL 7024` as today's EXPLORE.
+  §31.2), so EXPLORE never loops on one edge. `"blocked` → `FAIL 7024` as today's EXPLORE.
 
-### 30.3 Compiled once at boot, kept beside the child's program
+### 31.3 Compiled once at boot, kept beside the child's program
 - At boot the Logo worker compiles the library once, in library mode, with `Caps{ai, encoders, version 2, things
   none}`, into a **`LibraryImage`** that owns its arrays (code, constants, items, text, the procedure table; sized
   `kLib*`, in PSRAM). The library is compiled **with no `kLine`** (library mode: `Compiler::line` emits nothing), so
   the `/logo` marker, STEP and the end line stay on the child's calling line for the whole FIND, as today.
 - A library that does not compile is logged ("library 70xx line n") and the switch refuses to turn on; the host test
-  that builds the image fails the build first (§30.11).
+  that builds the image fails the build first (§31.11).
 - **A child's check does not see the library:** the child is lexed, parsed and checked alone, exactly as today
   (procedures 0..63, its 64 limit, its tokens and nodes, LAUNCH's `markMovingWords`, `markTails`, "did you mean" -
   none of them change). Then the **compiler starts from the image** (`Compiler::compile(..., const LibraryImage*,
@@ -2352,14 +2565,14 @@ classDiagram
 - `ProcEntry::word` is the gen word a public library procedure stands for, else -1. `Compiler::line` emits nothing in
   library mode. `RunController::start` loads at `main_entry`. `Vm::setOpaqueLibrary` is set by the preview only.
 
-### 30.4 The /logo preview
+### 31.4 The /logo preview
 - The preview never steps into the library: `Vm::setOpaqueLibrary(true)` (the simulator sets it). Then a `kCall` to
   a procedure with `word >= 0` pops its inputs and yields a `kSkill` effect with that word's `SkillKind` (FIND,
   WANDER, EXPLORE: what the simulator does for them today - the AI-word guess and its time), and for `FIND?` a
   `kSkill` effect the simulator answers FALSE (as `LOOKSTILL` / `CHECK`). Questions answer empty in the simulator,
   so stepping in would end 7050 at once or draw nonsense.
 
-### 30.5 Running and ending
+### 31.5 Running and ending
 - **`FAIL`** is `EffectKind::kFail` (args: code, thing): `RunController::carry` sets `m_thing` and ends with the code,
   so the message reads as today ("I couldn't find the ball", `{thing}` filled). **7024 keeps today's rule:** when the
   child's program uses `BLOCKED?` (`handles_obstacles`), `FAIL 7024` does not end the program - it sets `m_blocked`
@@ -2405,34 +2618,34 @@ sequenceDiagram
   R-->>P: FIND returns; the marker stayed on line 3
 ```
 
-### 30.6 Listed on /logo
+### 31.6 Listed on /logo
 - `program_names.cpp` gains one built-in, `library` (`Example` gets a `library` field), served from
   `generated/library.h`; `doList` adds `"library":true`. The page shows it read-only under the lessons with "Copy
   to edit"; the copy hint says to rename `TO FIND` and the `$` helpers (`MYFIND`, `LOOKROUND`) - they are 7008 / 7016
-  in a child's program. The page shows "Logo FIND" beside the program name while the switch is on (bridge LLD R36.1);
+  in a child's program. The page shows "Logo FIND" beside the program name while the switch is on (bridge LLD R37.1);
   both fit the `/logo` budget (measured).
 - The saved-programs limit and `renameShadowed` treat `library` like the other built-ins.
 
-### 30.7 words.yaml changes
+### 31.7 words.yaml changes
 - `FIND`, `WANDER`, `EXPLORE`: `library: true`. New: `FIND?` (level 2, reporter, `group: move`, `needs: [ai,
   encoders]`, `library: true`, **`needs_library: true`** - 7070 while the switch is off, dropped at the
   replacement); `FAIL` (**`library_only: true`** - 7069 in a child's program); `OUTSIDE?` (level 3, reporter, `needs:
   [ai]`, a question).
-- `fail_codes: [7024, 7050, 7054]`; `library_limits:` (§30.3); errors 7069 and 7070.
+- `fail_codes: [7024, 7050, 7054]`; `library_limits:` (§31.3); errors 7069 and 7070.
 - New reserved names: `FIND?`, `FAIL`, `OUTSIDE?` - the tank's saved programs are listed against them before the
   flash, as §29.2's.
 - `logogen` emits `library.h` and checks what the text shows: every `library: true` word is defined once with the
   word's input count, a reporter has an `OUTPUT`, every `$` name is defined once, nothing outside `TO ... END`.
 
-### 30.8 Sizes and the source archive
+### 31.8 Sizes and the source archive
 - Measured in the plan, said how: the image's counts (printed by the host test that builds it), `pio run` flash
   before / after, the `Program` growth (`kLib*`, PSRAM).
 - The source archive has room again (design-notes §279: 284 210 B left after leaving the tests out); the library's
   ~4 KB is measured with `pack_source.py`'s method.
 
-### 30.9 Compared before it replaces anything (design-notes §277.2, §279.3)
-- The tank's Logo runner built for the laptop (bridge LLD R36.2) runs today's FIND (switch off) and the library's
-  (switch on) against the engine's sim mode (AI engine LLD §30.4), from the same starts in the same rooms, in real
+### 31.9 Compared before it replaces anything (design-notes §277.2, §279.3)
+- The tank's Logo runner built for the laptop (bridge LLD R37.2) runs today's FIND (switch off) and the library's
+  (switch on) against the engine's sim mode (AI engine LLD §31.4), from the same starts in the same rooms, in real
   time (~5 h for the set, unattended).
 - Pass, every start: the same result (found / 7050 / 7054 / 7024), time ≤ 1.2× today's, no touch; WANDER without
   touches, visiting at least as many cells; EXPLORE ending with no edges left where today's ends `done`. Runs are
@@ -2441,13 +2654,13 @@ sequenceDiagram
   engine's one glimpse per 3 s.
 - Then the floor checks of Z6, Z8, Z9 and Z10 with the switch on (the owner runs them).
 
-### 30.10 The replacement
+### 31.10 The replacement
 - After the owner accepts the floor checks: the switch, `SkillKind::kFind/kWander/kExplore`, their wire names, the
-  engine's find / wander / explore modes, `needs_library` and the 7070 error are deleted (AI engine LLD §30.5).
+  engine's find / wander / explore modes, `needs_library` and the 7070 error are deleted (AI engine LLD §31.5).
 - **Owner's call then:** today's FIND and EXPLORE refuse to run without depth (`NEEDS_DEPTH`); the moves do not
   (sonar only, slow). Keep a depth refusal for the library words, or not.
 
-### 30.11 Tests (host)
+### 31.11 Tests (host)
 - The library image builds with no error, inside `library_limits` (a native test; it prints the counts).
 - A child's program: `$X` → 7016; `TO FIND` → 7008; `FAIL 7050 "x` → 7069; `FIND? "ball` with the switch off → 7070;
   64 procedures and 2048 instructions of its own still fit with the image in.

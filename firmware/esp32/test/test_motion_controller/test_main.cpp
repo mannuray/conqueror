@@ -81,6 +81,29 @@ void test_begin_loads_counts_and_roll_on() {
   TEST_ASSERT_EQUAL(27, mc->rollMm());
 }
 
+// Review S-B3: the calibration is MotionController's - each change saved by it (was: SettingsController wrote its
+// fields through pointers and saved them).
+void test_calibration_changes_save_themselves() {
+  TEST_ASSERT_TRUE(mc->setCpm(7300));
+  TEST_ASSERT_EQUAL(7300, mc->cpm());
+  TEST_ASSERT_EQUAL(7300, fakes::world().saved_cpm.back());
+  fakes::world().save_ok = false;
+  TEST_ASSERT_FALSE(mc->setCpm(7100));  // not saved: not used either
+  TEST_ASSERT_EQUAL(7300, mc->cpm());
+  TEST_ASSERT_FALSE(mc->setGyroScale(10230));
+  fakes::world().save_ok = true;
+  TEST_ASSERT_TRUE(mc->setGyroScale(10230));
+  TEST_ASSERT_EQUAL(10230, fakes::world().saved_gyro.back());
+  mc->resetCpm();
+  TEST_ASSERT_EQUAL(core::motion::kCpmDefault, mc->cpm());
+  TEST_ASSERT_EQUAL(core::motion::kCpmDefault, fakes::world().saved_cpm.back());
+  mc->resetRoll();
+  TEST_ASSERT_EQUAL(core::motion::kRollDefaultMm, mc->rollMm());
+  TEST_ASSERT_EQUAL(core::motion::kCoastDefaultMs, mc->coastMs());
+  TEST_ASSERT_EQUAL(core::motion::kRollDefaultMm, fakes::world().saved_roll.back());
+  TEST_ASSERT_EQUAL(core::motion::kCoastDefaultMs, fakes::world().saved_coast.back());
+}
+
 void test_turn_needs_a_synced_body() {
   mc->onTurn(3, 1, P("{\"t\":\"turn\",\"by\":90,\"speed\":40,\"id\":1}"), 100);
   TEST_ASSERT_TRUE(has(3, "BODY_OFFLINE"));
@@ -527,6 +550,7 @@ void test_keep_away_ends_a_logo_move_as_done() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_begin_loads_counts_and_roll_on);
+  RUN_TEST(test_calibration_changes_save_themselves);
   RUN_TEST(test_turn_needs_a_synced_body);
   RUN_TEST(test_turn_needs_ownership_and_acks);
   RUN_TEST(test_turn_refused_busy_during_ota);

@@ -84,9 +84,18 @@ void setUp() {
   mh.lease_ok = [](int fd, int32_t id, uint32_t now) { return hub.leaseOk(fd, id, now); };
   motion->setHooks(mh);
   tel->setViews({[] { return drive->ownerView(); }, [] { return motion->view(); }, [] { return !link->synced(); }});
-  settings->setHooks({[] { return motion->active(); }, [] { return drive->otaActive(); }, [] { return owner->driverFd(); },
-                      [](int fd) { motion->sendCalib(fd); }, [](const core::AckedOp& op) { return uno->request(op); },
-                      &motion->cpm(), &motion->rollMm(), [] { return uno->freeSlots(); }, &motion->coastMs()});
+  app::SettingsController::Hooks sh{};
+  sh.motion_active = [] { return motion->active(); };
+  sh.ota = [] { return drive->otaActive(); };
+  sh.driver_fd = [] { return owner->driverFd(); };
+  sh.send_calib = [](int fd) { motion->sendCalib(fd); };
+  sh.queue_op = [](const core::AckedOp& op) { return uno->request(op); };
+  sh.free_slots = [] { return uno->freeSlots(); };
+  sh.set_cpm = [](uint16_t v) { return motion->setCpm(v); };
+  sh.reset_cpm = [] { motion->resetCpm(); };
+  sh.reset_roll = [] { motion->resetRoll(); };
+  sh.set_gyro_scale = [](uint16_t v) { return motion->setGyroScale(v); };
+  settings->setHooks(sh);
   g_post = 0;
   drive->begin(0);
   drive->onClientOpen(3, 0);
@@ -229,6 +238,28 @@ void test_ai_page_hello_gets_the_game_state() {
   TEST_ASSERT_EQUAL(-1, g_page_fd);
   text(4, "{\"t\":\"hello\",\"client\":\"ai-page\",\"proto\":1}", 101);
   TEST_ASSERT_EQUAL(4, g_page_fd);
+}
+
+// Review S-B2: the loop's check (was link_task's announceAiPages) - a changed feed address reaches every /ai page once,
+// and the server's close as url null; the finished things list is committed in the same tick.
+bool takeOk(void*, uint32_t) { return true; }
+void giveOk(void*) {}
+void test_skill_server_tick_announces_a_changed_feed_once() {
+  const core::LockPort lock{takeOk, giveOk, nullptr};
+  drive->onClientOpen(4, 0);
+  text(4, "{\"t\":\"hello\",\"client\":\"ai-page\",\"proto\":1}", 100);
+  router->skillServer().tick(lock);
+  fakes::reset();
+  fakes::world().peer_ip = "192.168.1.23";
+  text(3, "{\"t\":\"hello\",\"client\":\"ai-skills\",\"proto\":1,\"page\":{\"port\":8770,\"proto\":1}}", 101);
+  router->skillServer().tick(lock);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::countTo(4, "ws://192.168.1.23:8770/feed")));
+  router->skillServer().tick(lock);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::countTo(4, "ws://192.168.1.23:8770/feed")));  // once
+  hub.onClose(3);
+  router->skillServer().tick(lock);
+  TEST_ASSERT_EQUAL_STRING("{\"t\":\"ai_at\",\"url\":null}", fakes::lastTo(4).c_str());
+  TEST_ASSERT_FALSE(hub.commitPending());  // the gone server's list emptied in the same tick
 }
 
 void test_other_clients_get_no_ai_at() {
@@ -470,6 +501,7 @@ int main() {
   RUN_TEST(test_hello_page_keeps_the_feed_address);
   RUN_TEST(test_skill_learning_routed_to_hub);
   RUN_TEST(test_ai_page_hello_gets_welcome_and_ai_at);
+  RUN_TEST(test_skill_server_tick_announces_a_changed_feed_once);
   RUN_TEST(test_other_clients_get_no_ai_at);
   RUN_TEST(test_ai_page_hello_gets_the_game_state);
   RUN_TEST(test_ai_page_without_engine_gets_null);

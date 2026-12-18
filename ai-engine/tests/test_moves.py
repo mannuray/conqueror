@@ -12,12 +12,15 @@ import pytest
 import yaml
 
 from conqueror_ai.domain.drive.chase import LOST_AFTER_S
-from conqueror_ai.domain.drive.curves import STOP, XYTh
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import DRIVE_TILT_DEG, Limits
 from conqueror_ai.domain.drive.moves import (
+    GOTO_COAST_M,
+    GOTO_DONE_M,
     LOOK_SLACK_S,
     PERSON_STOP_M,
+    SPIN_COAST_S,
     ApproachMove,
     CheckMove,
     GotoMove,
@@ -26,6 +29,8 @@ from conqueror_ai.domain.drive.moves import (
     person_too_close,
 )
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
+from conqueror_ai.domain.drive.roam import POINT_DONE_M, RoamSkill
+from conqueror_ai.domain.drive.route_follower import RouteFollower
 from conqueror_ai.domain.drive.search_book import SearchBook
 from conqueror_ai.domain.drive.sim import SimTank
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillOut, make_input
@@ -104,6 +109,64 @@ def test_goto_reaches_the_spot_done() -> None:
     assert math.dist(tank.at[:2], (1.0, 0.0)) <= 0.15 + 1e-6
 
 
+def test_goto_ends_within_5_cm() -> None:
+    """GOTO's own finish (design-notes §283): the centre within ~5 cm, not SETXY's 15 cm."""
+    outs, tank = drive(goto((1.0, 0.0)), open_snap(), 30.0)
+    assert end(outs).ended == "done"
+    assert tank.at[0] >= 1.0 - GOTO_COAST_M - 1e-6
+    assert math.dist(tank.at[:2], (1.0, 0.0)) <= GOTO_DONE_M + 1e-6
+
+
+def point_skill(coast_m: float | None) -> RoamSkill:
+    p = Planner(LIM)
+    if coast_m is None:
+        f = RouteFollower(p, (1.0, 0.0), stand_s=0.0)
+    else:
+        f = RouteFollower(p, (1.0, 0.0), stand_s=0.0, done_m=GOTO_DONE_M, coast_m=coast_m)
+    return RoamSkill(p, "point", follower=f)
+
+
+@pytest.mark.parametrize(
+    ("at", "done"),
+    [
+        ((0.90, 0.0, 0.0), False),  # 10 cm short
+        ((0.98, 0.02, 0.0), True),  # within the coast, 2 cm beside
+        ((0.98, 0.08, 0.0), False),  # within the coast but 8 cm beside: not there yet
+        ((1.08, 0.08, 0.0), True),  # passed it 8 cm beside: no turning back
+        ((1.08, 0.20, 0.0), False),  # passed it 20 cm beside: still to go
+    ],
+)
+def test_goto_finish_rule(at: XYTh, done: bool) -> None:
+    out = point_skill(GOTO_COAST_M).tick(0.0, make_input(at=at, snap=open_snap(), map_ok=True))
+    assert (out.result is not None) == done
+
+
+def test_setxy_finish_unchanged() -> None:
+    """SETXY (no coast_m) keeps the centre-within-15-cm finish."""
+    s = point_skill(None)
+    assert s.tick(
+        0.0, make_input(at=(1.0 - POINT_DONE_M + 0.01, 0.0, 0.0), snap=open_snap(), map_ok=True)
+    ).result
+
+
+def test_goto_turns_round_over_unseen_floor_to_a_spot_behind() -> None:
+    """After a SPIN nothing round the tank is seen: a spot behind is turned to on the spot, not driven away
+    from in a wide loop (floor run 2026-12-16, design-notes §292)."""
+    outs, tank = drive(goto((0.3, 0.0)), open_snap(seen=False), 20.0, tank=SimTank(th=math.pi))
+    first = next(o.cmd for o in outs if o.cmd != STOP)
+    assert first.v_cms == 0.0 and first.w_dps != 0.0  # a turn on the spot first
+    assert end(outs).ended == "done"
+    assert math.dist(tank.at[:2], (0.3, 0.0)) <= 0.08
+
+
+def test_goto_turns_round_only_where_the_map_has_room() -> None:
+    """Things on the map still stop the turn on the spot (only unseen floor counts as free)."""
+    snap = room_with_marks(area(-0.3, 0.17, 0.3, 0.3) + area(-0.3, -0.3, 0.3, -0.17))
+    m = goto((0.3, 0.0))
+    o = m.tick(0.0, make_input(at=(0.0, 0.0, math.pi), snap=snap, map_ok=True))
+    assert not (o.cmd.v_cms == 0.0 and o.cmd.w_dps != 0.0)
+
+
 def test_goto_ends_seen_mid_route() -> None:
     """A sighting of the LOOKFOR thing on the way ends the move `seen` (the program decides what next)."""
     fix = TargetFix(1, 0.8, 0.9, 0.0)
@@ -111,6 +174,17 @@ def test_goto_ends_seen_mid_route() -> None:
     o = end(outs)
     assert o.ended == "seen" and o.result == Result.DONE
     assert math.dist(tank.at[:2], (2.0, 0.0)) > 0.5  # mid-route
+
+
+def test_goto_a_sighting_from_before_the_move_does_not_end_it() -> None:
+    """Review (2026-12-13): the goal's fix lasts between words; one seen before the move started (here 1 s
+    old at its first tick) does not end it `seen` - only a sighting since it started does."""
+    m = goto((2.0, 0.0), look_for=True)
+    old = TargetFix(1, 0.8, 0.9, 1.0)
+    out = m.tick(0.0, make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, fix=old))
+    assert m.ended is None and out.ended is None
+    new = TargetFix(1, 0.8, 0.9, 0.05)  # a picture taken after the start
+    assert m.tick(0.2, make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, fix=new)).ended == "seen"
 
 
 def test_goto_without_look_for_ignores_sightings() -> None:
@@ -197,8 +271,14 @@ def test_goto_marks_looked_floor_and_keeps_maybes_inside_the_area() -> None:
 
 
 # ---- SPIN
+def coast(tank: SimTank) -> None:
+    """The sim has no coast: the real tank turns on ~SPIN_COAST_S at the spin rate after the stop (§283.5)."""
+    tank.step(Command(0.0, -LIM.spin_dps), SPIN_COAST_S)
+
+
 def test_spin_turns_right_by_deg_then_done() -> None:
     outs, tank = drive(SpinMove(Planner(LIM), 90.0), open_snap(), 10.0)
+    coast(tank)
     o = end(outs)
     assert (o.result, o.ended, o.cam) == (Result.DONE, "done", (0.0, DRIVE_TILT_DEG))
     assert all(x.cmd.w_dps <= 0 for x in outs)  # right: w - (w + = left)
@@ -211,6 +291,42 @@ def test_spin_no_room_by_wall() -> None:
     outs, tank = drive(SpinMove(Planner(LIM), -90.0), snap, 5.0)
     o = end(outs)
     assert o.ended == "no_room" and len(outs) == 1 and o.cmd == STOP and tank.at == (0.0, 0.0, 0.0)
+
+
+def test_spin_turns_over_unseen_floor() -> None:
+    """At a program's start nothing beside or behind is seen: SPIN still turns (design-notes §283)."""
+    outs, tank = drive(SpinMove(Planner(LIM), 90.0), open_snap(seen=False), 10.0)
+    coast(tank)
+    assert end(outs).ended == "done"
+    assert -100.0 <= math.degrees(tank.at[2]) <= -85.0
+
+
+def spin_at_rate(deg: float, rate_dps: float, still_s: float = 0.0) -> list[tuple[float, SkillOut]]:
+    """SPIN deg (right), the heading turning at rate_dps after still_s; (turned, out) per tick to the end."""
+    m, snap = SpinMove(Planner(LIM), deg), open_snap()
+    outs: list[tuple[float, SkillOut]] = []
+    for i in range(60):
+        t = i * TICK
+        turned = max(0.0, t - still_s) * rate_dps
+        o = m.tick(t, make_input(at=(0.0, 0.0, -math.radians(turned)), snap=snap, map_ok=True))
+        outs.append((turned, o))
+        if o.result is not None:
+            break
+    return outs
+
+
+def test_spin_stops_early_by_its_coast() -> None:
+    """Turning at 80 deg/s it stops ~16 deg early (design-notes §283.5), not at 85 deg."""
+    turned, o = spin_at_rate(90.0, 80.0)[-1]
+    assert (o.ended, o.cmd) == ("done", STOP)
+    assert 70.0 <= turned <= 80.0
+
+
+def test_spin_not_cut_before_it_moves() -> None:
+    """Still for its first 0.3 s: it keeps turning, never ends at once."""
+    outs = spin_at_rate(30.0, 80.0, still_s=0.3)
+    assert all(o.result is None and o.cmd.w_dps < 0 for _, o in outs[1:4])
+    assert outs[-1][1].ended == "done"
 
 
 def test_spin_zero_is_done() -> None:
@@ -398,11 +514,12 @@ def test_check_found_on_two_close_pictures_remembered() -> None:
     o = end(outs)
     assert (o.result, o.ended, o.value) == (Result.DONE, "done", True)
     assert m.found == (0.46, 0.1)  # the serve remembers it (remember_found)
+    assert end(outs).found == (0.46, 0.1)  # on its last out: the serve needs no isinstance (review S-E7)
     assert (len(outs) - 1) * TICK <= 2.0 + 1e-6
 
 
 def test_remember_found_puts_it_in_memory() -> None:
-    from conqueror_ai.app.serve import remember_found
+    from conqueror_ai.app.words import remember_found
     from conqueror_ai.domain.memory import ThingMemory
 
     mem = ThingMemory([])

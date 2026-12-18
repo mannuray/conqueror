@@ -193,6 +193,24 @@ def test_looked_floor_marked_by_any_still_picture(tmp_path: Path) -> None:
     assert pose is not None and w.book.looked.has((pose.x_m + 0.6, pose.y_m))  # ahead of the lens
 
 
+def test_glimpses_between_words_not_handed_to_the_next_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review (2026-12-13): between a run's words the glimpses go to the book only; the next word starts with
+    none (they no longer pile up while the engine idles)."""
+    from conqueror_ai.domain.objects import Glimpse
+
+    w = world()
+    w.book.start(1)
+    w.book.look_for = "toy"
+    monkeypatch.setattr(w.map_run.p, "glimpses", lambda: [Glimpse("toy", (0.0, 0.0), 0.1, 0.2, 1)])
+    small = np.zeros((10, 10, 3), np.uint8)
+    for k in range(3):
+        w.on_picture(Frame(seq=k, cap_us=1_000_000 + k, recv_s=1.0, jpeg=GREY_JPEG), small, [])
+    w.start_word()
+    assert w.word_running and w.input(1.0, 1.0, True).glimpses == ()
+    w.on_picture(Frame(seq=9, cap_us=1_000_009, recv_s=1.0, jpeg=GREY_JPEG), small, [])
+    assert len(w.input(1.1, 1.1, True).glimpses) == 1  # while the word runs: gathered as before
+
+
 def test_glimpses_gathered_between_words(monkeypatch: pytest.MonkeyPatch) -> None:
     """After LOOKFOR, a turning picture's glimpse of the thing lands in the run's book, a maybe of it too
     (inside the play area only); another thing's not."""
@@ -217,3 +235,58 @@ def test_glimpses_gathered_between_words(monkeypatch: pytest.MonkeyPatch) -> Non
     assert w.book.glimpses_of("toy").glimpses == [shown[0]]
     assert [c.spot for c in w.book.maybes_of("toy").pending()] == [(1.0, 0.5)]
     assert "chair" not in w.book.glimpses and "chair" not in w.book.maybes
+
+
+def test_the_world_and_the_skill_server_import_no_tool() -> None:
+    """Review 2026-12-14 S-E5: the pure World does not pull in the cq-objects tool or any adapter, and
+    cq-drive serve does not import cq-drive (the hidden drive <-> serve cycle)."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; import conqueror_ai.app.world; "
+        "bad = [m for m in sys.modules if m == 'conqueror_ai.app.objects' or '.adapters.' in m]; "
+        "import conqueror_ai.app.serve; "
+        "bad += ['conqueror_ai.app.drive'] if 'conqueror_ai.app.drive' in sys.modules else []; print(bad)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
+def test_a_word_sets_its_thing_and_end_word_puts_the_runs_lookfor_back() -> None:
+    """Review 2026-12-14 S-E7: the World starts and ends a word (was done from the serve)."""
+    from conqueror_ai.domain.memory import ThingMemory
+    from conqueror_ai.domain.room_map import RoomMap
+
+    w = world()
+    w.book.look_for = "ball"
+    w.start_word("toy")
+    assert w.word_running and w.book.look_for == "toy"
+    w.end_word()
+    assert not w.word_running and w.book.look_for == "ball"
+    w.start_word(None)  # a word with no thing of its own keeps the run's
+    assert w.book.look_for == "ball"
+    w.book.look_for = "cup"  # LOOKFOR changed during it: kept
+    w.end_word()
+    assert w.book.look_for == "cup"
+    room, mem = RoomMap(), ThingMemory()
+    w.load_home(room, mem)
+    assert w.map_run.room is room and w.memory is mem
+    w.load_home(None, None)
+    assert w.map_run.room is room and w.memory is mem
+
+
+def test_the_skill_link_does_not_import_the_feed_server_and_seen_s_is_one() -> None:
+    """Review 2026-12-14 S-E9: the page protocol is its own constant; SEE?'s window is one number."""
+    import subprocess
+    import sys
+
+    from conqueror_ai.app import game_serve, questions
+
+    assert game_serve.SEEN_S is questions.SEEN_S
+    code = (
+        "import sys; import conqueror_ai.adapters.skill_link; "
+        "print('conqueror_ai.adapters.feed_server' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"

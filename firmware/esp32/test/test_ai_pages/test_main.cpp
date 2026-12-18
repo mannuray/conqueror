@@ -67,6 +67,15 @@ void test_url_gone_is_a_change() {
   TEST_ASSERT_FALSE(p.changed(""));
 }
 
+// /logo shows the AI feed's picture too (Plan C1, Tank Logo LLD §30): it hears ai_at like /ai.
+void test_wants_ai_at() {
+  TEST_ASSERT_TRUE(AiPages::wantsAiAt("ai-page"));
+  TEST_ASSERT_TRUE(AiPages::wantsAiAt("logo"));
+  TEST_ASSERT_FALSE(AiPages::wantsAiAt("drive"));
+  TEST_ASSERT_FALSE(AiPages::wantsAiAt(""));
+  TEST_ASSERT_FALSE(AiPages::wantsAiAt(nullptr));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_text_exact_with_url);
@@ -76,5 +85,6 @@ int main() {
   RUN_TEST(test_close_forgets);
   RUN_TEST(test_changed_only_on_a_new_url);
   RUN_TEST(test_url_gone_is_a_change);
+  RUN_TEST(test_wants_ai_at);
   return UNITY_END();
 }

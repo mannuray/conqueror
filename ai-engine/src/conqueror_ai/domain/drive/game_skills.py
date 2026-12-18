@@ -10,11 +10,12 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, ramp
+from conqueror_ai.domain.drive.clock import SkillClock
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner
-from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
+from conqueror_ai.domain.drive.route_follower import Phase, RouteFollower
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.objects import GATE_DPS
 from conqueror_ai.domain.person import CONFIRM_PICS, PersonEst
@@ -24,7 +25,10 @@ FACE_DONE_DEG = 10.0  # turned this near the person's direction: facing them
 FACE_LOOKS = 3  # FACE turns at most this many times on side-edge sightings, then ends done (LLD §28.12)
 FACE_LOOK_FROM_DEG = 30.0  # nobody in view, last seen beyond this: the camera looks that way first (§28.13)
 FACE_LOOK_PAN_DEG = 60.0  # ... this far at most (the camera then covers ~100 deg to that side)
-SWEEP_DWELL_S = 0.6  # nobody in view: the camera looks three ways, each this long (in the bridge's 3 s, §248)
+SWEEP_STILL_S = (
+    0.4  # nobody in view: the camera looks three ways, each this long once it is there (§248, §293)
+)
+CAM_PAN_DPS = 120.0  # the camera servo turns about this fast (floor 2026-12-16): a look can't start sooner
 BLIND_TURN_M = 0.30  # ... not found: the tank turns to look only when last seen this far (bridge R34.14) - or
 # seen in fewer than CONFIRM_PICS pictures (a lone close sighting, design-notes §273, bridge R34.19)
 FACE_STEP_LOOK_S = 1.0  # ... in TURN_STEP_DEG steps, looking this long after each, a full circle at most
@@ -38,7 +42,7 @@ FOLLOW_SPIN_FROM_DEG = (
     90.0  # FOLLOW curves up to this far off; behind it, a turn on the spot (design-notes §250)
 )
 FOLLOW_PAN_DEG = 60.0  # FOLLOW keeps the camera on the person up to this pan
-PAN_STEP_DEG = 3.0  # the camera is sent again only when it should move more than this
+PERSON_PAN_STEP_DEG = 3.0  # the camera on the person is sent again only when it should move more than this
 TURN_STEP_DEG = 30.0  # FACE's blind steps this big (design-notes §241, §248)
 ESCAPE_PAN_DEG = 90.0  # driving sideways away the person drifts behind the side: the servo's whole pan
 BACK_OFF_M = 0.30  # ESCAPE backs off this far at once, over any floor (owner, design-notes §254)
@@ -137,6 +141,12 @@ class Sight:
         return math.atan2(self.xy[1] - at[1], self.xy[0] - at[0])
 
 
+def area_of(inp: SkillInput) -> tuple[float | None, XY | None]:
+    """The run's play area (radius, centre) for a route a game skill drives (review 2026-12-14 B3, §28.3)."""
+    a = None if inp.costs is None else inp.costs.area
+    return (None, None) if a is None else (a[2], (a[0], a[1]))
+
+
 class _Base:
     """The ramp, the clock, the endings and a spin to a heading, shared by the three skills."""
 
@@ -145,16 +155,15 @@ class _Base:
         self.sight = Sight(self.lim)
         self.cmd = STOP
         self.state = "start"
-        self._last_s: float | None = None
+        self.clock = SkillClock(self.lim)  # the ramp by the real time between ticks (review 2026-12-14 B2)
         self._pan: float | None = None
 
     def _clock(self, now_s: float, inp: SkillInput) -> None:
-        dt = self.lim.dt_s if self._last_s is None else max(0.0, now_s - self._last_s)
-        self._last_s = now_s
-        self.sight.update(inp, dt, abs(self.cmd.w_dps) > GATE_DPS)
+        self.clock.tick(now_s)  # ticks come per picture: ramp by the real time, a stall as MAX_TICK_S ...
+        self.sight.update(inp, self.clock.gap_s, abs(self.cmd.w_dps) > GATE_DPS)  # ... unseen time all of it
 
     def _out(self, want: Command, cam: tuple[float, float] | None = None) -> SkillOut:
-        self.cmd = ramp(self.cmd, want, self.lim.dt_s, self.lim)
+        self.cmd = self.clock.ramp(self.cmd, want)
         return SkillOut(self.cmd, cam)
 
     def _halt(self, cam: tuple[float, float] | None = None) -> SkillOut:
@@ -167,7 +176,7 @@ class _Base:
         return SkillOut(STOP, cam, result, detail)
 
     def _cam_to(
-        self, at: XYTh, limit_deg: float, step_deg: float = PAN_STEP_DEG
+        self, at: XYTh, limit_deg: float, step_deg: float = PERSON_PAN_STEP_DEG
     ) -> tuple[float, float] | None:
         """The camera on the person (pan + = right), sent when it should move more than `step_deg`."""
         pan = max(-limit_deg, min(limit_deg, -self.sight.bearing(at)))
@@ -197,14 +206,18 @@ class FaceSkill(_Base):
     again on a newer sighting - at most FACE_LOOKS turns. done facing them, lost when not seen for 1 s. Nobody
     in view: the camera sweeps, then the tank turns in steps when last seen far enough (design-notes §248)."""
 
-    def __init__(self, lim: Limits) -> None:
+    def __init__(self, lim: Limits, pan_deg: float | None = None) -> None:
+        """pan_deg: where the camera is now (None: not known - the first look sends it)."""
         super().__init__(lim)
+        self._pan = pan_deg
         self._th: float | None = None
         self._looks = 0
         self._turned_at: int | None = None  # the sighting a turn ended on: decide again on a newer one
         self._look_s = 0.0  # when the camera's current look (or the last step's look) began
         self._sweep: list[float] | None = None  # the camera's pans, the side last seen first
         self._sweep_i = 0
+        self._there_s = 0.0  # the sweep's camera can be at its look from this time (its travel, §293)
+        self._still_s: float | None = None  # ... and has been still there since
         self._side = 1.0  # the steps' direction (+ left)
         self._step_th: float | None = None
         self._steps = 0
@@ -238,20 +251,21 @@ class FaceSkill(_Base):
 
     def _unseen(self, now_s: float, inp: SkillInput) -> SkillOut:
         """Nobody in view yet (§248): the camera sweeps - the side last seen first (§237), else ahead first
-        (§242) - SWEEP_DWELL_S each; not found, last seen at BLIND_TURN_M or more: turns in TURN_STEP_DEG
-        steps toward that side, a look after each, a full circle at most; else lost (no tank turn)."""
+        (§242) - SWEEP_STILL_S each, counted from when the camera is there (§293); not found, last seen at
+        BLIND_TURN_M or more: turns in TURN_STEP_DEG steps toward that side, a look after each, a full
+        circle at most; else lost (no tank turn)."""
         at, p = inp.at, inp.person
         if at is None:
             return self._halt()
         if self._sweep is None:
-            self._sweep, self._look_s = self._sweep_pans(p), now_s
-            return self._look(self._sweep[0])
+            self._sweep = self._sweep_pans(p)
+            return self._sweep_look(now_s, self._sweep[0])
         if self._sweep_i < len(self._sweep):
-            if now_s - self._look_s < SWEEP_DWELL_S - 1e-9:
+            if not self._looked(now_s, inp.cam_still):
                 return self._halt()
-            self._sweep_i, self._look_s = self._sweep_i + 1, now_s
+            self._sweep_i += 1
             if self._sweep_i < len(self._sweep):
-                return self._look(self._sweep[self._sweep_i])
+                return self._sweep_look(now_s, self._sweep[self._sweep_i])
             if p is None or p.d_m is None or (p.d_m < BLIND_TURN_M - 1e-9 and p.pics >= CONFIRM_PICS):
                 return self._end(Result.LOST, "the person is not in view")  # a lone close sighting: §273
             self._side = -1.0 if p.bearing_deg < 0 else 1.0
@@ -281,6 +295,22 @@ class FaceSkill(_Base):
             side = max(-FACE_LOOK_PAN_DEG, min(FACE_LOOK_PAN_DEG, -p.bearing_deg))
             return [side, 0.0, -side]
         return [0.0, -FACE_LOOK_PAN_DEG, FACE_LOOK_PAN_DEG]
+
+    def _sweep_look(self, now_s: float, pan: float) -> SkillOut:
+        """A sweep's look: the camera there no sooner than its travel at CAM_PAN_DPS (§293)."""
+        travel = 0.0 if self._pan is None else abs(pan - self._pan) / CAM_PAN_DPS
+        self._there_s, self._still_s = now_s + travel, None
+        return self._look(pan)
+
+    def _looked(self, now_s: float, cam_still: bool) -> bool:
+        """The look is done: the camera there and still (cam_moving off) for SWEEP_STILL_S - floor 2026-12-16,
+        a look counted from its command ended before the camera got there (design-notes §293)."""
+        if now_s < self._there_s - 1e-9 or not cam_still:
+            self._still_s = None
+            return False
+        if self._still_s is None:
+            self._still_s = now_s
+        return now_s - self._still_s >= SWEEP_STILL_S - 1e-9
 
     def _look(self, pan: float) -> SkillOut:
         self._pan = pan
@@ -343,7 +373,7 @@ class EscapeSkill(_Base):
         super().__init__(lim)
         self.run_m = run_m
         self._from: XYTh | None = None
-        self._run: RoamSkill | None = None
+        self._run: RouteFollower | None = None
         self._ran = False  # a run try counted (moved RUN_COUNTS_M)
         self._watch: FaceSkill | None = None
         self._spot: XY | None = None  # the try's spot
@@ -425,8 +455,7 @@ class EscapeSkill(_Base):
         if self._progress.stuck(now_s):  # a turn the bridge holds (R34.14): not for ever
             return self._end(Result.LOST, "could not turn to look")
         if self._watch is None:
-            self._watch = FaceSkill(self.lim)
-            self._watch._pan = self._pan  # pyright: ignore[reportPrivateUsage]  # the camera is where it is
+            self._watch = FaceSkill(self.lim, self._pan)  # the camera is where it is
         out = self._watch.tick(now_s, inp)
         if out.cam is not None:
             self._pan = out.cam[0]
@@ -472,13 +501,14 @@ class EscapeSkill(_Base):
         if out is not None:
             return SkillOut(out.cmd, cam)
         self._try_from, self._try_t0, self._try_s, self._try_fwd = at, now_s, now_s, False
-        self._run = RoamSkill(
+        self._run = RouteFollower(
             Planner(self.lim, spin_from_deg=RUN_SPIN_FROM_DEG, blind_spin=True, unknown_slows=False),
-            "point",
-            point=self._spot,
+            self._spot,
             stand_s=0.0,
             slow_at_point=False,
-            slow_untrusted=False,  # the camera looks back at the person; behind is always unknown (§263)
+            slow_untrusted=False,
+            area_m=area_of(inp)[0],
+            centre=area_of(inp)[1],  # the camera looks back at the person; behind is always unknown (§263)
         )
         self.state = "run"
         return self._running(now_s, at, inp, cam)
@@ -536,7 +566,7 @@ class EscapeSkill(_Base):
             self._ran = True
         late = self._fwd_used_s >= RUN_MAX_S - 1e-9
         ended = out.result is not None or self._progress.stuck(now_s)
-        recovering = getattr(self._run, "state", "") == "recover" or out.cmd.v_cms < 0
+        recovering = self._run.phase == Phase.RECOVER or out.cmd.v_cms < 0
         if late or (
             self._ran and (ended or recovering)
         ):  # never its route's recovery: it backs blind (C1, S4)
@@ -549,7 +579,7 @@ class EscapeSkill(_Base):
     def _dropped(self, now_s: float) -> bool:
         """A try that does not get going (LLD §28.25): in its route skill's stuck recovery, standing
         RUN_START_S since its start or its last move, or no forward move RUN_TURN_MAX_S after it began."""
-        if getattr(self._run, "state", "") == "recover":
+        if self._run is not None and self._run.phase == Phase.RECOVER:
             return True
         if now_s - self._try_s >= RUN_START_S - 1e-9:
             return True
@@ -598,7 +628,7 @@ class FollowSkill(_Base):
         self.seconds = seconds
         self.stop_m = max(FOLLOW_MIN_M, stop_m)
         self._t0: float | None = None
-        self._route: RoamSkill | None = None
+        self._route: RouteFollower | None = None
         self._goal: XY | None = None
         self._planner = Planner(
             replace(self.lim, slow_from_m=FOLLOW_SLOW_FROM_M), spin_from_deg=FOLLOW_SPIN_FROM_DEG
@@ -626,11 +656,23 @@ class FollowSkill(_Base):
                 "watch",
             )  # no curve reaches the spot: hold, the camera on them (§250)
             return self._halt(cam)
-        if self._route is None or self._goal is None or math.dist(goal, self._goal) > REPLAN_M:
-            self._route, self._goal = (
-                RoamSkill(self._planner, "point", point=goal, stand_s=0.0, slow_at_point=False),
+        if self._route is None:
+            area_m, centre = area_of(inp)
+            self._route = RouteFollower(
+                self._planner,
                 goal,
+                stand_s=0.0,
+                slow_at_point=False,
+                area_m=area_m,
+                centre=centre,
+                cmd=self.cmd,  # it is moving: the route starts from that (review 2026-12-14 B1, §247)
             )
+            self._goal = goal
+        elif self._goal is None or math.dist(goal, self._goal) > REPLAN_M:
+            # the spot moved: the same follower, its speed and progress watch kept - a wedged FOLLOW still
+            # finds a way out (B1)
+            self._route.retarget(goal, self.cmd)
+            self._goal = goal
         self.state = "follow"
         out = self._route.tick(now_s, inp)
         if out.result is not None:  # there, or no way for now: wait facing them and plan again

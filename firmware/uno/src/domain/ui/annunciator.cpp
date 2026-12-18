@@ -36,7 +36,9 @@ void Annunciator::update(const AnnState& s, uint32_t now_ms, LedSequencer& led, 
     m_last_siren_ms = now_ms;
     sound(proto::SoundId::kSafetyChirp, SoundSequencer::kPrioAlarm, now_ms, snd);
   }
+#if !defined(PROFILE_LITE)
   if (s.bump_seq != p.bump_seq) sound(proto::SoundId::kOuch, SoundSequencer::kPrioAlarm, now_ms, snd);
+#endif
   if (s.lifted && !p.lifted) sound(proto::SoundId::kBlip, SoundSequencer::kPrioEvent, now_ms, snd);
   if (s.batt_low && !p.batt_low) sound(proto::SoundId::kError, SoundSequencer::kPrioEvent, now_ms, snd);
   if (s.batt_crit && (!p.batt_crit || elapsed(now_ms, m_last_crit_ms, 30000))) {
@@ -45,20 +47,24 @@ void Annunciator::update(const AnnState& s, uint32_t now_ms, LedSequencer& led, 
   }
   if (s.blocked && !p.blocked) sound(proto::SoundId::kSafetyChirp, SoundSequencer::kPrioEvent, now_ms, snd);
   // Safety Override enter/exit: chirp at alarm priority (plays in Quiet) + toggle blinks (below).
+#if !defined(PROFILE_LITE)
   if (s.override_seq != p.override_seq) {
     sound(s.override_on ? proto::SoundId::kChirpUp : proto::SoundId::kChirpDown, SoundSequencer::kPrioAlarm, now_ms,
           snd);
   }
+#endif
   if (s.owner == proto::Owner::kIr && p.owner != proto::Owner::kIr) sound(proto::SoundId::kBlip, SoundSequencer::kPrioInfo, now_ms, snd);
   if (s.forward && !p.forward) sound(proto::SoundId::kChirpUp, SoundSequencer::kPrioInfo, now_ms, snd);
   if (s.reversing && !p.reversing) {
     sound(proto::SoundId::kChirpDown, SoundSequencer::kPrioInfo, now_ms, snd);
     m_last_beep_ms = now_ms;
   }
+#if !defined(PROFILE_LITE)
   if (s.reversing && s.parking_beeps && elapsed(now_ms, m_last_beep_ms, kParkingBeepMs)) {
     m_last_beep_ms = now_ms;
     sound(proto::SoundId::kTick, SoundSequencer::kPrioInfo, now_ms, snd);
   }
+#endif
 
   // LED layers (only re-set on change so blink phases stay steady). Any change of an alarm input re-picks the
   // pattern: e.g. lifted clears while batt_crit stays → the 1000 ms batt_crit blink takes over.
@@ -95,6 +101,7 @@ void Annunciator::update(const AnnState& s, uint32_t now_ms, LedSequencer& led, 
     // Override pulse must come back while its cause holds
     pickAttention(s, now_ms, led);
   }
+#if !defined(PROFILE_LITE)
   if (s.calibrating != p.calibrating) {
     if (s.calibrating) {
       led.set(LedLayer::kStatus, {proto::LedMode::kBlink, kColorCal, 500, 0}, now_ms);
@@ -102,6 +109,7 @@ void Annunciator::update(const AnnState& s, uint32_t now_ms, LedSequencer& led, 
       led.clear(LedLayer::kStatus);
     }
   }
+#endif
   if (s.owner != p.owner || s.hint != p.hint || s.synced != p.synced || !m_prev_base_set) {
     m_prev_base_set = true;
     LedPattern base{proto::LedMode::kSolid, kColorReady, 0, 0};

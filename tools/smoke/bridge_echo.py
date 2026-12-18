@@ -11,79 +11,61 @@ None of the checks moves the tank: the only drive messages are v=0, w=0.
 from __future__ import annotations
 
 import argparse
-import base64
+import contextlib
 import json
-import os
 import socket
-import struct
 import time
 from typing import Any
+
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
+from websockets.sync.client import connect
 
 OLD_BENCH_PORT = 3333  # removed from the bridge (design-notes §74); `no-tcp` checks it stays closed
 HTTP_PORT = 80
 
 
 class WsClient:
-    """Tiny RFC 6455 text-frame client (stdlib only) for the bridge's /ws."""
+    """The bridge's /ws as JSON messages, on the `websockets` library (sync client).
 
-    def __init__(self, host: str) -> None:
-        self.sock = socket.create_connection((host, HTTP_PORT), timeout=5.0)
-        key = base64.b64encode(os.urandom(16)).decode()
-        request = (
-            f"GET /ws HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n"
-            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
-            "Sec-WebSocket-Version: 13\r\n\r\n"
-        )
-        self.sock.sendall(request.encode())
-        head = b""
-        while b"\r\n\r\n" not in head:
-            chunk = self.sock.recv(1)
-            if not chunk:
-                raise ConnectionError("bridge closed the WebSocket upgrade")
-            head += chunk
-        if b" 101 " not in head.split(b"\r\n", 1)[0]:
-            raise ConnectionError(f"upgrade refused: {head[:40]!r}")
+    The library answers the bridge's pings and handles fragments and close; this client
+    sends no pings of its own and offers no compression (as the old hand-rolled client).
+    A closed socket raises ConnectionError.
+    """
+
+    def __init__(self, host: str, port: int = HTTP_PORT, path: str = "/ws") -> None:
+        self._stack = contextlib.ExitStack()  # the library's connections are context managers
+        try:
+            self._ws = self._stack.enter_context(
+                connect(
+                    f"ws://{host}:{port}{path}",
+                    open_timeout=5.0,
+                    close_timeout=1.0,  # a quiet bridge must not stall other clients (3 s reap)
+                    ping_interval=None,
+                    compression=None,
+                )
+            )
+        except (InvalidHandshake, InvalidURI) as e:
+            raise ConnectionError(f"upgrade refused: {e}") from e
 
     def send(self, obj: dict[str, Any]) -> None:
-        payload = json.dumps(obj, separators=(",", ":")).encode()
-        mask = os.urandom(4)
-        if len(payload) < 126:
-            header = struct.pack("!BB", 0x81, 0x80 | len(payload))
-        else:
-            header = struct.pack("!BBH", 0x81, 0x80 | 126, len(payload))
-        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-        self.sock.sendall(header + mask + masked)
-
-    def _exact(self, n: int) -> bytes:
-        data = b""
-        while len(data) < n:
-            chunk = self.sock.recv(n - len(data))
-            if not chunk:
-                raise ConnectionError("WebSocket closed")
-            data += chunk
-        return data
+        try:
+            self._ws.send(json.dumps(obj, separators=(",", ":")))
+        except ConnectionClosed as e:
+            raise ConnectionError("WebSocket closed") from e
 
     def recv(self, timeout: float) -> dict[str, Any] | None:
-        """Next JSON message, or None on timeout."""
-        self.sock.settimeout(timeout)
-        try:
-            b0, b1 = self._exact(2)
-        except TimeoutError:
-            return None
-        self.sock.settimeout(5.0)
-        length = b1 & 0x7F
-        if length == 126:
-            (length,) = struct.unpack("!H", self._exact(2))
-        elif length == 127:
-            (length,) = struct.unpack("!Q", self._exact(8))
-        payload = self._exact(length)
-        opcode = b0 & 0x0F
-        if opcode == 0x8:
-            raise ConnectionError("WebSocket closed by the bridge")
-        if opcode != 0x1:
-            return self.recv(timeout)
-        message: dict[str, Any] = json.loads(payload)
-        return message
+        """Next JSON text message, or None on timeout (binary messages are skipped)."""
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                data = self._ws.recv(timeout=max(0.0, end - time.monotonic()))
+            except TimeoutError:
+                return None
+            except ConnectionClosed as e:
+                raise ConnectionError("WebSocket closed by the bridge") from e
+            if isinstance(data, str):
+                message: dict[str, Any] = json.loads(data)
+                return message
 
     def wait_for(self, kind: str, seconds: float) -> dict[str, Any] | None:
         end = time.monotonic() + seconds
@@ -94,7 +76,7 @@ class WsClient:
         return None
 
     def close(self) -> None:
-        self.sock.close()
+        self._stack.close()
 
 
 def cmd_ws(host: str, seconds: float) -> int:

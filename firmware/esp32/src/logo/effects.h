@@ -61,6 +61,18 @@ struct Action {
   uint8_t area_m = 0;                  // kArea: the new radius (0 = none); the engine keeps it (skill_area)
 };
 
+// An engine word's number key as sent and written (Tank Logo LLD §29.10): s / cm / deg / pan / ms; 0 for the others.
+inline long wireNumber(const Action& a, gen::WireKey k) {
+  switch (k) {
+    case gen::WireKey::kS: return a.seconds;
+    case gen::WireKey::kCm: return a.cm;
+    case gen::WireKey::kDeg: return a.spin_deg;
+    case gen::WireKey::kPan: return a.pan_deg;
+    case gen::WireKey::kMs: return static_cast<long>(a.ms);
+    default: return 0;
+  }
+}
+
 struct MapState {
   uint8_t speed_pct = 40;  // SPEED (words.yaml default)
 };

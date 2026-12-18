@@ -6,7 +6,9 @@ used then). The map is fed with where the tank was (the trusted floor's 1.5 m), 
 
 from __future__ import annotations
 
+import itertools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -16,6 +18,7 @@ from conqueror_ai.domain.drive import game_skills
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.game_skills import (
     BACK_OFF_M,
+    CAM_PAN_DPS,
     ESCAPE_FROM_M,
     FACE_LOOK_PAN_DEG,
     FACE_MIN_S,
@@ -28,6 +31,7 @@ from conqueror_ai.domain.drive.game_skills import (
     RUN_TRIES,
     RUN_TURN_MAX_S,
     START_WAIT_S,
+    SWEEP_STILL_S,
     EscapeSkill,
     FaceSkill,
     FollowSkill,
@@ -35,8 +39,8 @@ from conqueror_ai.domain.drive.game_skills import (
     game_limits,
 )
 from conqueror_ai.domain.drive.limits import Limits
-from conqueror_ai.domain.drive.roam import POINT_DONE_M, RoamSkill
 from conqueror_ai.domain.drive.route import XY
+from conqueror_ai.domain.drive.route_follower import POINT_DONE_M, RouteFollower
 from conqueror_ai.domain.drive.sim import Box, SimRoom, SimTank
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, make_input
 from conqueror_ai.domain.objects import GATE_DPS
@@ -251,6 +255,44 @@ def test_face_never_seen_sweeps_the_camera_then_is_lost_without_moving() -> None
     assert p.result == Result.LOST and not p.moved
     assert [c[0] for c in p.cams] == [0.0, -FACE_LOOK_PAN_DEG, FACE_LOOK_PAN_DEG]  # ahead, left, right
     assert len(p.cmds) * LIM.dt_s <= 3.0  # inside the bridge's 3 s not-found sweep (R34.14)
+
+
+def sweep_cams(cam_still: Callable[[float], bool], limit_s: float = 6.0) -> list[tuple[float, float]]:
+    """FACE with nobody in view, the tank still: (time, pan) of each camera command; cam_still(t) per tick."""
+    f = FaceSkill(LIM, pan_deg=0.0)
+    sent: list[tuple[float, float]] = []
+    t = 0.0
+    while t < limit_s:
+        o = f.tick(t, make_input(at=(0.0, 0.0, 0.0), snap=None, map_ok=True, cam_still=cam_still(t)))
+        if o.cam is not None:
+            sent.append((t, o.cam[0]))
+        if o.result is not None:
+            sent.append((t, math.nan))  # the end
+            break
+        t = round(t + LIM.dt_s, 6)
+    return sent
+
+
+def test_face_sweep_looks_count_from_when_the_camera_can_be_there() -> None:
+    """Floor 2026-12-16: "look right" came 0.37 s after the camera reached left, and "ahead" before it got
+    there - each look counts its time from when the camera can have arrived (design-notes §293)."""
+    sent = sweep_cams(lambda t: True)
+    for (t0, _), (t1, _) in itertools.pairwise(sent):
+        assert t1 - t0 >= SWEEP_STILL_S - 1e-9
+    pans = [p for _, p in sent if not math.isnan(p)]
+    assert pans == [0.0, -FACE_LOOK_PAN_DEG, FACE_LOOK_PAN_DEG]
+    t_left = sent[1][0]
+    t_right = sent[2][0]
+    assert t_right - t_left >= FACE_LOOK_PAN_DEG / CAM_PAN_DPS + SWEEP_STILL_S - 1e-9
+    assert sent[-1][0] - t_right >= 2 * FACE_LOOK_PAN_DEG / CAM_PAN_DPS + SWEEP_STILL_S - 1e-9
+
+
+def test_face_sweep_waits_while_the_camera_moves() -> None:
+    """The camera still moving (cam_moving) holds the look: it counts from when it stops."""
+    sent = sweep_cams(lambda t: not (1.0 <= t < 2.5))  # the left look's camera moves until 2.5 s
+    t_left = next(t for t, p in sent if p == -FACE_LOOK_PAN_DEG)
+    t_right = next(t for t, p in sent if p == FACE_LOOK_PAN_DEG)
+    assert t_left < 2.5 and t_right >= 2.5 + SWEEP_STILL_S - 1e-9
 
 
 def test_face_after_a_long_turn_does_not_end_lost_on_arrival() -> None:
@@ -644,7 +686,7 @@ class _Still:
     """A run's route skill that never drives (the floor run's round 5); `moves` it sends first."""
 
     def __init__(self, state: str, moves: list[Command] | None = None) -> None:
-        self.state = state
+        self.phase = state
         self.moves = list(moves or [])
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
@@ -655,13 +697,13 @@ class _RanThenRecovers:
     """A run's route skill that drives away, then goes to its stuck recovery and backs (final review C1)."""
 
     def __init__(self, fwd_ticks: int) -> None:
-        self.state, self.fwd_ticks = "drive", fwd_ticks
+        self.phase, self.fwd_ticks = "drive", fwd_ticks
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.fwd_ticks > 0:
             self.fwd_ticks -= 1
             return SkillOut(Command(20.0, 0.0), None)
-        self.state = "recover"
+        self.phase = "recover"
         return SkillOut(Command(-18.0, 0.0), None)
 
 
@@ -673,11 +715,11 @@ def _roams(
 
     def make(*a: object, **k: object) -> object:
         real = len(made) >= still
-        r: object = RoamSkill(*a, **k) if real else _Still(state, moves)  # type: ignore[arg-type]
+        r: object = RouteFollower(*a, **k) if real else _Still(state, moves)  # type: ignore[arg-type]
         made.append(("still" if isinstance(r, _Still) else "real", r))
         return r
 
-    monkeypatch.setattr(game_skills, "RoamSkill", make)
+    monkeypatch.setattr(game_skills, "RouteFollower", make)
     return made
 
 
@@ -832,12 +874,12 @@ def test_escape_runs_at_the_cap_over_unknown_floor_and_untrusted_seeing(
 ) -> None:
     made: list[dict[str, object]] = []
 
-    class Seen(RoamSkill):
+    class Seen(RouteFollower):
         def __init__(self, *a: object, **k: object) -> None:
             made.append(dict(k))
             super().__init__(*a, **k)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(game_skills, "RoamSkill", Seen)
+    monkeypatch.setattr(game_skills, "RouteFollower", Seen)
     p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=40.0)
     assert max(c.v_cms for c, s in zip(p.cmds, p.states, strict=True) if s == "run") == pytest.approx(
         GAME_V_CAP_CMS
@@ -854,9 +896,49 @@ def test_escape_run_never_backs_in_its_route_recovery(monkeypatch: pytest.Monkey
         tries.append(_RanThenRecovers(fwd_ticks=round(1.0 / LIM.dt_s)))
         return tries[-1]
 
-    monkeypatch.setattr(game_skills, "RoamSkill", make)
+    monkeypatch.setattr(game_skills, "RouteFollower", make)
     p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=20.0)
     run = [k for k, st in enumerate(p.states) if st == "run"]
     assert run and any(p.cmds[k].v_cms > 0 for k in run)  # it ran
     assert all(p.cmds[k].v_cms >= 0 for k in run)  # never backed in the run
     assert "search" in p.states[run[-1] :]
+
+
+# ---- the 2026-12-14 review (docs/reviews/2026-12-14-solid-efficiency-review.md B1-B3)
+def test_follow_replan_keeps_its_speed() -> None:
+    """B1: a replan (the person walked on) does not start the route from STOP - no drop beyond the ramp."""
+    person = (1.6 + FRONT_M, 0.0)
+    p = play(FollowSkill(LIM, 12.0, 1.0), person, limit_s=14.0, walk=(0.25, 0.0))
+    step = game_skills.GAME_RAMP_CMS2 * LIM.dt_s
+    drops = [
+        a.v_cms - b.v_cms
+        for (a, b, sa, sb) in zip(p.cmds, p.cmds[1:], p.states, p.states[1:], strict=False)
+        if sa == sb == "follow" and a.v_cms > 0 and b.v_cms > 0
+    ]
+    assert drops and max(drops) <= step + 1e-6
+
+
+def test_game_ramp_uses_the_time_between_ticks() -> None:
+    """B2: ticks 50 ms apart ramp half as much per tick as 100 ms apart (25 cm/s per s, owner §263)."""
+    b = game_skills._Base(LIM)  # pyright: ignore[reportPrivateUsage]
+    want = Command(30.0, 0.0)
+    for i, t in enumerate((0.0, 0.05, 0.10)):
+        b._clock(t, make_input(at=None, snap=None, map_ok=True))  # pyright: ignore[reportPrivateUsage]
+        v0 = b.cmd.v_cms
+        b._out(want)  # pyright: ignore[reportPrivateUsage]
+        if i > 0:
+            assert b.cmd.v_cms - v0 <= game_skills.GAME_RAMP_CMS2 * 0.05 + 1e-6
+
+
+def test_follow_route_keeps_the_play_area() -> None:
+    """B3: FOLLOW's route drives on the run's cost map with its play area (LLD §28.3)."""
+    area = (0.0, 0.0, 1.5)
+    f = FollowSkill(LIM, 10.0, 0.5)
+    seen = PersonEst(True, 1.2, 0.0, 0, 0.5, 0)
+    from tests.test_drive_roam import open_snap
+
+    for k in range(3):
+        inp = make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, area=area, person=seen)
+        f.tick(T0_S + 0.1 * k, inp)
+    route = f._route  # pyright: ignore[reportPrivateUsage]
+    assert route is not None and route.area == area

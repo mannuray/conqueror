@@ -9,7 +9,8 @@ import pytest
 
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.depth import Marks
-from conqueror_ai.domain.room_map import RoomMap, map_image
+from conqueror_ai.domain.map_view import map_image
+from conqueror_ai.domain.room_map import RoomMap
 from conqueror_ai.domain.types import Pose
 
 NONE = np.zeros((0, 2))
@@ -247,7 +248,7 @@ def test_marks_3_cm_off_either_side_survive_drift(side: float, drift: float) -> 
 
 # ---- seeing what the engine thinks (Plan Z8, LLD §20.7)
 def test_the_overlay_paints_each_note() -> None:
-    from conqueror_ai.domain import room_map as rm
+    from conqueror_ai.domain import map_view as rm
 
     room = RoomMap()
     room.seen[:] = True
@@ -282,7 +283,7 @@ def test_the_overlay_paints_each_note() -> None:
 def test_seen_before_and_the_chase_target_are_shown() -> None:
     """Plan Z8 final review I3 / minor 5: what earlier runs saw is drawn (a dim blue-grey, never the seen
     grey), and the chase's target too."""
-    from conqueror_ai.domain import room_map as rm
+    from conqueror_ai.domain import map_view as rm
 
     room = RoomMap()
     room.seen_before[:, :] = True

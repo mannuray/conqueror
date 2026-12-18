@@ -4879,3 +4879,4 @@ image is main's code (only the build stamp differs).
    motion word in a sim program ends "not in the sim" (it ended 7044); the laptop runner wires the settings and
    self-test hooks as the tank does (a page's `calib` crashed it). Today's numbers stand (no program in the set
    uses them). Smaller findings are deferred (the comparison's records, the camera echo, the dice per picture).
+7. **Merged into main 2026-12-18** (owner: "review and then merge"), after a review of the fix commit found nothing new.

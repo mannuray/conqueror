@@ -4767,3 +4767,11 @@ Bridge `fece17c` OTA-flashed (Uno `cdc530bb` still synced); `/logo` 34 917 B, `/
 - `AREA 3 / FIND "ball` on the floor (a new unsaved program): done in 16 s; boxes drawn at width 4 (the ball) and 2
   (the rest) while it ran - pass;
 - the helper stopped: back to the tank stream at once (~0.1 s), AI greyed - pass.
+
+Plan C1 final review (2026-12-18): one Critical, fixed - `/logo` already had a `want` (the program-open token);
+the feed's word reused the name, so with the helper running a saved program never opened (the feed's `status`
+every 0.1 s overwrote the token). Renamed `aiWord`; `scripts/test_page_vars.py` now fails any page that declares a
+top-level name twice. Bridge `dc6517b` flashed; `follow_game` opened (editable) with the AI picture up. Deferred
+minors: a drawing error can freeze the AI picture until reload; a feed whose hello version differs from `ai_at`
+retries every 2 s; a silent (not closed) feed keeps its last picture; the old picture flashes when the feed comes
+back; two stale comments (`command_router.cpp`, `ai_pages.h`).

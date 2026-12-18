@@ -57,7 +57,7 @@ void fromHostLink(const std::string& line) {
   const uint32_t now = nowMs();
   if (f->kind == cq::host::Frame::Kind::kOpen) return cq::host::bridgeOpen(kEngine, now);
   if (f->kind == cq::host::Frame::Kind::kClose) return cq::host::bridgeClose(kEngine, now);
-  if (f->text.find("\"t\":\"sim_telem\"") != std::string::npos) return cq::host::bridgeBody().onSimTelem(f->text);
+  if (f->text.find("\"t\":\"sim_telem\"") != std::string::npos) return cq::host::bridgeBody().onSimTelem(f->text, now);
   cq::host::bridgeText(kEngine, f->text, now);
 }
 

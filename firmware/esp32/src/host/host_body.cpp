@@ -30,16 +30,26 @@ bool acked(proto::FrameType t) {  // the bridge's frames the Uno answers with an
 
 }  // namespace
 
-void HostBody::onSimTelem(const std::string& json) {
-  m_yaw_cdeg = field(json, "yaw_cdeg", m_yaw_cdeg);
+void HostBody::onSimTelem(const std::string& json, uint32_t now_ms) {
+  const int32_t yaw = field(json, "yaw_cdeg", m_yaw_cdeg);
   const int32_t d = field(json, "distance_mm", 0);
   m_dist_mm = d <= 0 ? 65535 : static_cast<uint16_t>(d > 65000 ? 65000 : d);
   const int32_t x = field(json, "x_mm", m_x_mm), y = field(json, "y_mm", m_y_mm);
-  if (m_have_pos) {  // the forward part of the move, along the heading: both tracks' counts
+  int32_t dyaw = (yaw - m_yaw_cdeg) % 36000;  // the turn since the last line, within ±180°
+  if (dyaw > 18000) dyaw -= 36000;
+  if (dyaw < -18000) dyaw += 36000;
+  const uint32_t dt = now_ms - m_telem_ms;
+  if (m_have_pos) {
     const double th = m_yaw_cdeg / 100.0 * M_PI / 180.0;
-    m_enc += static_cast<float>(((x - m_x_mm) * cos(th) + (y - m_y_mm) * sin(th)) * kCountsPerMm);
+    const double fwd_mm = (x - m_x_mm) * cos(th) + (y - m_y_mm) * sin(th);  // along the heading
+    const double turn_mm = dyaw / 100.0 * M_PI / 180.0 * kHalfTrackMm;     // a left turn: the left track back
+    m_enc_l += static_cast<float>((fwd_mm - turn_mm) * kCountsPerMm);
+    m_enc_r += static_cast<float>((fwd_mm + turn_mm) * kCountsPerMm);
+    m_rate_ddps = dt > 0 && dt < 500 ? static_cast<int16_t>(dyaw * 100 / static_cast<int32_t>(dt)) : 0;
   }
   m_have_pos = true;
+  m_telem_ms = now_ms;
+  m_yaw_cdeg = yaw;
   m_x_mm = x;
   m_y_mm = y;
 }
@@ -98,8 +108,9 @@ void HostBody::fast(uint32_t now_ms) {
   if (yaw < 0) yaw += 36000;
   t.yaw = static_cast<uint16_t>(yaw);
   t.dist_mm = m_dist_mm;
-  t.enc_l = static_cast<int32_t>(lroundf(m_enc));
-  t.enc_r = t.enc_l;
+  t.yaw_rate = m_rate_ddps;
+  t.enc_l = static_cast<int32_t>(lroundf(m_enc_l));
+  t.enc_r = static_cast<int32_t>(lroundf(m_enc_r));
   if (m_forward && m_dist_mm <= m_stop_mm) t.flags |= 1u << static_cast<unsigned>(proto::FastFlagBit::kBlocked);
   send(t, now_ms);
 }

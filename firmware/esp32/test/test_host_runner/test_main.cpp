@@ -76,7 +76,7 @@ void drive(int id, int v) {
 
 void telem(int dist_mm) {
   host::bridgeBody().onSimTelem("{\"t\":\"sim_telem\",\"yaw_cdeg\":0,\"distance_mm\":" + std::to_string(dist_mm) +
-                                ",\"x_mm\":0,\"y_mm\":0}");
+                                ",\"x_mm\":0,\"y_mm\":0}", g_t);
 }
 
 }  // namespace
@@ -150,6 +150,24 @@ void test_stop_distance_ends_the_drive_blocked() {
   TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":7024") != std::string::npos, ended().c_str());
 }
 
+// The bridge's turn-rate check (stalled: commanding a turn, measuring < 2 °/s for 1.5 s) reads the Uno's yaw_rate:
+// the laptop Uno reports the sim's own turn, so a spin is not a stall (found by the comparison: 7044).
+void test_a_spin_is_not_a_stall() {
+  engine();
+  run("FIND \"ball");
+  step(10);
+  const int id = skillId();
+  for (int i = 0; i < 30; ++i) {  // 3 s at 60 °/s left, the sim's heading following
+    host::bridgeText(kEngine,
+                     "{\"t\":\"skill_drive\",\"id\":" + std::to_string(id) + ",\"v\":0,\"yaw_rate\":60}", g_t);
+    host::bridgeBody().onSimTelem("{\"t\":\"sim_telem\",\"yaw_cdeg\":" + std::to_string(i * 600) +
+                                  ",\"distance_mm\":0,\"x_mm\":0,\"y_mm\":0}", g_t);
+    step(100);
+  }
+  TEST_ASSERT_TRUE_MESSAGE(host::bridgeRunning(), ended().c_str());
+  TEST_ASSERT_FALSE(sent(kEngine, "\"reason\":\"stalled\""));
+}
+
 void test_look_sends_the_camera_to_the_sim() {
   run("LOOK RIGHT");
   step(300);
@@ -174,6 +192,7 @@ int main(int, char**) {
   RUN_TEST(test_find_against_a_scripted_engine);
   RUN_TEST(test_a_silent_engine_ends_the_lease_7052);
   RUN_TEST(test_stop_distance_ends_the_drive_blocked);
+  RUN_TEST(test_a_spin_is_not_a_stall);
   RUN_TEST(test_look_sends_the_camera_to_the_sim);
   RUN_TEST(test_the_body_is_ready_after_the_uno_hello);
   return UNITY_END();

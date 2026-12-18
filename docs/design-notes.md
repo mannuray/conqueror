@@ -4752,3 +4752,4 @@ thing drawn thick; marks / depth / map stay on `/ai`; one shared `web/cam_feed.j
 has 310 B of its 32 KB budget left - the design asks the owner for 34 KB.
 
 Owner 2026-12-18: design approved, and the `/logo` budget raised from 32 KB to 34 KB for it.
+Owner 2026-12-18 (Plan C1 Task 3): `/ai` came to 34 877 B gzipped with the shared camera script, 61 B over 34 KB; the owner raised `/ai` to 35 KB.

@@ -3,9 +3,6 @@
    <!--CQ:AI_JS-->. */
 var AiCore = (function () {
   "use strict";
-  // the frame and box code is shared with /logo (cam_feed.js, Plan C1); AiCore keeps its names for its callers
-  var C = typeof CamFeed !== "undefined" ? CamFeed : require("./cam_feed.js");
-  var splitFrame = C.splitFrame, headText = C.headText, boxRect = C.boxRect;
 
   // the AI feed's version this page speaks (AI engine LLD §22.2)
   var PROTO = 1;
@@ -153,7 +150,7 @@ var AiCore = (function () {
   }
 
   return {
-    PROTO: PROTO, PROTO_TEXT: PROTO_TEXT, splitFrame: splitFrame, headText: headText, boxRect: boxRect, findLine: findLine,
+    PROTO: PROTO, PROTO_TEXT: PROTO_TEXT, findLine: findLine,
     wanderLine: wanderLine, exploreLine: exploreLine, typed: typed, unknownText: unknownText, teachCheck: teachCheck,
     Sayer: Sayer, cameraState: cameraState, protoOk: protoOk, sameFeed: sameFeed, squeeze: squeeze,
     pickVoice: pickVoice, isPerson: isPerson, marksColours: marksColours, unpackMarks: unpackMarks, drawsDepth: drawsDepth, pickLayer: pickLayer, layerHead: layerHead,

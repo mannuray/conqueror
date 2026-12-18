@@ -55,12 +55,12 @@ var cqRoomLib = (function () {
   };
 
   // A binary message from the feed: a map frame (header kind "map", then the PNG) or null for a camera frame.
-  // text: its header already decoded (AiCore.headText), so each message's header is decoded once
+  // text: its header already decoded (CamFeed.headText), so each message's header is decoded once
   function splitMap(buf, text) {
     if (buf.byteLength < 4) return null;
     var n = new DataView(buf).getUint32(0), head;
     if (text == null) try { text = new TextDecoder().decode(new Uint8Array(buf, 4, n)); } catch (e) { return null; }
-    // a camera frame: parsed once, by AiCore.splitFrame
+    // a camera frame: parsed once, by CamFeed.splitFrame
     if (text.indexOf('"kind":"map"') < 0) return null;
     try { head = JSON.parse(text); } catch (e) { return null; }
     if (!head || head.kind !== "map") return null;

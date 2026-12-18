@@ -5,6 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const zlib = require("node:zlib");
 const A = require("../ai.js");
+const C = require("../cam_feed.js");  // the frame code, shared with /logo since Plan C1
 
 // A frame as the engine builds it (AI engine LLD §22.2): 4-byte big-endian header length, header JSON, camera, depth.
 function frame(header, cam, depth) {
@@ -16,7 +17,7 @@ function frame(header, cam, depth) {
 }
 
 test("splitFrame reads the header, the camera and the depth", () => {
-  const f = A.splitFrame(frame({ seq: 3, t_ms: 1200, boxes: [["toy", 0.9, 100, 100, 100, 100]] }, [0xff, 0xd8, 1], [0xff, 0xd8]));
+  const f = C.splitFrame(frame({ seq: 3, t_ms: 1200, boxes: [["toy", 0.9, 100, 100, 100, 100]] }, [0xff, 0xd8, 1], [0xff, 0xd8]));
   assert.equal(f.header.seq, 3);
   assert.deepEqual(f.header.boxes[0], ["toy", 0.9, 100, 100, 100, 100]);
   assert.deepEqual(Array.from(f.cam), [0xff, 0xd8, 1]);
@@ -24,7 +25,7 @@ test("splitFrame reads the header, the camera and the depth", () => {
 });
 
 test("splitFrame without depth gives null", () => {
-  const f = A.splitFrame(frame({ seq: 4 }, [1, 2], null));
+  const f = C.splitFrame(frame({ seq: 4 }, [1, 2], null));
   assert.equal(f.depth, null);
   assert.equal(f.cam.length, 2);
 });
@@ -41,7 +42,7 @@ function marksFrame(header, cam, depth, w, h, marks) {
 }
 
 test("splitFrame finds the packed class picture after the depth; unpackMarks opens it", async () => {
-  const f = A.splitFrame(marksFrame({ seq: 5 }, [1, 2], [3], 2, 1, [2, 3]));
+  const f = C.splitFrame(marksFrame({ seq: 5 }, [1, 2], [3], 2, 1, [2, 3]));
   assert.deepEqual(Array.from(f.depth), [3]);
   assert.equal(f.marks.w, 2);
   assert.equal(f.marks.h, 1);
@@ -49,19 +50,19 @@ test("splitFrame finds the packed class picture after the depth; unpackMarks ope
 });
 
 test("splitFrame without marks gives null, a short class picture is refused", () => {
-  assert.equal(A.splitFrame(frame({ seq: 4 }, [1, 2], [3])).marks, null);
+  assert.equal(C.splitFrame(frame({ seq: 4 }, [1, 2], [3])).marks, null);
   const f = marksFrame({ seq: 5 }, [1, 2], [3], 2, 2, [2, 3, 1, 1]);
-  assert.throws(() => A.splitFrame(f.slice(0, f.byteLength - 1)));
+  assert.throws(() => C.splitFrame(f.slice(0, f.byteLength - 1)));
 });
 
 test("a class picture of a size no engine sends is dropped, the picture kept (final review M4)", async () => {
   for (const [w, h] of [[0, 3], [-2, 3], [1000, 1000]]) {
-    const f = A.splitFrame(marksFrame({ seq: 6 }, [1, 2], [3], w, h, [1, 1]));
+    const f = C.splitFrame(marksFrame({ seq: 6 }, [1, 2], [3], w, h, [1, 1]));
     assert.equal(f.marks, null);
     assert.equal(f.cam.length, 2);
   }
   // packed bytes that open to the wrong size: no marks
-  const f = A.splitFrame(marksFrame({ seq: 7 }, [1, 2], [3], 2, 2, [1, 1, 1]));
+  const f = C.splitFrame(marksFrame({ seq: 7 }, [1, 2], [3], 2, 2, [1, 1, 1]));
   assert.equal(await A.unpackMarks(f.marks), null);
 });
 
@@ -92,9 +93,9 @@ test("the VIEW B head line follows the layer; MARKS is the default", () => {
 });
 
 test("splitFrame refuses a short buffer", () => {
-  assert.throws(() => A.splitFrame(new ArrayBuffer(2)));
+  assert.throws(() => C.splitFrame(new ArrayBuffer(2)));
   const f = frame({ seq: 1 }, [1, 2, 3], null);
-  assert.throws(() => A.splitFrame(f.slice(0, f.byteLength - 1)));
+  assert.throws(() => C.splitFrame(f.slice(0, f.byteLength - 1)));
 });
 
 test("the buttons' one-line programs", () => {
@@ -175,7 +176,7 @@ test("protoOk: only version 1", () => {
 });
 
 test("boxRect: 0..1000 boxes to canvas pixels", () => {
-  assert.deepEqual(A.boxRect(["toy", 0.9, 100, 250, 500, 500], 320, 240), { word: "toy", score: 0.9, x: 32, y: 60, w: 160, h: 120 });
+  assert.deepEqual(C.boxRect(["toy", 0.9, 100, 250, 500, 500], 320, 240), { word: "toy", score: 0.9, x: 32, y: 60, w: 160, h: 120 });
 });
 
 // the battery rules moved to strip.test.js (bridge LLD R30)
@@ -237,14 +238,14 @@ test("babyLine: the follow distance stays beyond the back-off one even left empt
 // Review E-B5: a binary feed message's header is decoded once (headText), then handed to splitFrame / splitMap.
 test("headText reads the header; splitFrame takes it ready instead of decoding again", () => {
   const buf = frame({ seq: 7, boxes: [] }, [0xff, 0xd8], null);
-  const text = A.headText(buf);
+  const text = C.headText(buf);
   assert.equal(JSON.parse(text).seq, 7);
-  assert.deepEqual(A.splitFrame(buf, text).header, A.splitFrame(buf).header);
-  assert.equal(A.splitFrame(buf, '{"seq":9,"cam":2,"depth":0}').header.seq, 9);  // the given text is the one read
-  assert.equal(A.headText(new ArrayBuffer(2)), null);
+  assert.deepEqual(C.splitFrame(buf, text).header, C.splitFrame(buf).header);
+  assert.equal(C.splitFrame(buf, '{"seq":9,"cam":2,"depth":0}').header.seq, 9);  // the given text is the one read
+  assert.equal(C.headText(new ArrayBuffer(2)), null);
   const short = new ArrayBuffer(8);
   new DataView(short).setUint32(0, 100);
-  assert.equal(A.headText(short), null);
+  assert.equal(C.headText(short), null);
 });
 
 test("marksColours fills a kept array again: the old picture's colours cleared", () => {

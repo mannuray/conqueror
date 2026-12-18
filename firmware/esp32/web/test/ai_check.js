@@ -74,7 +74,7 @@ async (page) => {
     out.depth2[1] > out.view1[1] + 40 && out.depthHead === "VIEW B // DEPTH MAP" && out.savedLayer === "depth" &&
     Math.abs(out.stale2[0] - out.view1[0]) < 10;                        // true
   // Plan Sunny (R28): the box over the picture takes its colour from the CSS and is redrawn when the look flips.
-  const edge = () => q(() => { const r = AiCore.boxRect(["toy", 0.91, 100, 100, 300, 300], 320, 240);
+  const edge = () => q(() => { const r = CamFeed.boxRect(["toy", 0.91, 100, 100, 300, 300], 320, 240);
     const d = document.getElementById("v1").getContext("2d").getImageData(Math.round(r.x + r.w / 2), Math.round(r.y), 1, 1).data;
     return [d[0], d[1], d[2]]; });
   const edgeBefore = await edge();

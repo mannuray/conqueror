@@ -317,6 +317,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   </section>
 </main>
 <footer><span>CONQUEROR // <b>TAP STOP AT ANY TIME TO HALT THE TRACKS</b></span><span id="footFw"></span></footer>
+<!--CQ:CAMFEED-->
 <script>
 <!--CQ:AI_JS-->
 </script>
@@ -439,7 +440,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     feed = s;
     s.onmessage = function (e) {
       if (feed !== s) return;
-      if (typeof e.data !== "string") { var hd = A.headText(e.data), mp = cqRoom.splitMap(e.data, hd); if (mp) onMap(mp); else onFrame(e.data, hd); return; }
+      if (typeof e.data !== "string") { var hd = CamFeed.headText(e.data), mp = cqRoom.splitMap(e.data, hd); if (mp) onMap(mp); else onFrame(e.data, hd); return; }
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       onFeed(m);
     };
@@ -476,7 +477,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     if (decoding) { waiting = [buf, hd]; return; }
     var f, cam, dep, mk;
     try {  // a frame that throws here is skipped and never leaves `decoding` set
-      f = A.splitFrame(buf, hd);
+      f = CamFeed.splitFrame(buf, hd);
       cam = createImageBitmap(new Blob([f.cam], { type: "image/jpeg" }));
       dep = f.depth ? createImageBitmap(new Blob([f.depth], { type: "image/jpeg" })) : Promise.resolve(null);
       mk = f.marks ? A.unpackMarks(f.marks) : Promise.resolve(null);
@@ -517,14 +518,13 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   });
   // the box colours from the CSS (R28), read once per look
   var boxCol = null;
-  function boxCols() { var c = cqTheme.colour; return boxCol || (boxCol = [c("--g"), c("--amber"), c("--box-tag")]); }
+  function boxCols() { var c = cqTheme.colour; return boxCol || (boxCol = { thing: c("--g"), person: c("--amber"), tag: c("--box-tag") }); }
   function draw(pic, boxes) {
     var c1 = $("v1"), x1 = c1.getContext("2d"), c2 = $("v2"), x2 = c2.getContext("2d"), w = c1.width, h = c1.height;
     x1.drawImage(pic, 0, 0, w, h); x2.drawImage(pic, 0, 0, w, h);
     if (A.drawsDepth(layer, sawMarks) && lastDepth) { x2.globalAlpha = 0.6; x2.drawImage(lastDepth, 0, 0, w, h); x2.globalAlpha = 1; }
     if (layer === "marks" && lastMarks && Date.now() - marksAt < 500) drawMarks(x2, lastMarks, w, h);  // stale after 0.5 s
-    var bc = boxCols();
-    CamFeed.drawBoxes(x1, boxes, w, h, want, { thing: bc[0], person: bc[1], tag: bc[2] });
+    CamFeed.drawBoxes(x1, boxes, w, h, want, boxCols());
   }
   setInterval(function () {
     cqTank.fps(feedOpen ? frames : null); $("v1Fps").textContent = feedOpen ? "FPS: " + frames : ""; frames = 0;

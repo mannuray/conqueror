@@ -1,10 +1,8 @@
 /* The camera code /ai and /logo share (Tank Logo LLD §30, Plan C1): the AI feed's frames, the boxes on a picture
    and their labels. Plain functions, no DOM, so Node can test them (node --test firmware/esp32/web/test/
-   cam_feed.test.js). pack_web.py puts this file into both pages in place of <!--CQ:CAMFEED-->. */
+   cam_feed.test.js). pack_web.py puts this file into both pages at their CAMFEED marker. */
 var CamFeed = (function () {
   "use strict";
-
-  var MAX_MARKS = 65536;  // cells: 160 x 120 at VGA
 
   // One frame from the engine: a 4-byte big-endian header length, the header JSON, the camera JPEG, the depth JPEG,
   // then the class picture zlib-packed when the header has marks [w, h, n] (AI engine LLD §26.2, final review I1).
@@ -17,7 +15,7 @@ var CamFeed = (function () {
     var at = 4 + n, cam = header.cam | 0, depth = header.depth | 0, m = header.marks;
     var mz = m ? m[2] | 0 : 0, mw = m ? m[0] | 0 : 0, mh = m ? m[1] | 0 : 0;
     if (at + cam + depth + mz > buf.byteLength) throw new Error("short frame");
-    var marksOk = mz > 0 && mw > 0 && mh > 0 && mw * mh <= MAX_MARKS;  // a size no engine sends: no marks (M4)
+    var marksOk = mz > 0 && mw > 0 && mh > 0 && mw * mh <= 65536;  // 160 x 120 cells at VGA; a size no engine sends: no marks (M4)
     return {
       header: header,
       cam: new Uint8Array(buf, at, cam),
@@ -51,7 +49,7 @@ var CamFeed = (function () {
     if (!boxes || !boxes.length) return;
     ctx.font = "11px monospace";
     boxes.forEach(function (b) {
-      var r = boxRect(b, w, h), ink = r.word === "person" ? cols.person : cols.thing, tag = boxLabel(b), ty = labelY(r);
+      var r = boxRect(b, w, h), ink = cols[r.word === "person" ? "person" : "thing"], tag = boxLabel(b), ty = labelY(r);
       ctx.lineWidth = isWant(b, want) ? 4 : 2;
       ctx.strokeStyle = ink; ctx.strokeRect(r.x, r.y, r.w, r.h);
       ctx.fillStyle = cols.tag; ctx.fillRect(r.x, ty - 11, ctx.measureText(tag).width + 6, 14);
@@ -60,7 +58,7 @@ var CamFeed = (function () {
   }
 
   return {
-    MAX_MARKS: MAX_MARKS, splitFrame: splitFrame, headText: headText, boxRect: boxRect, boxLabel: boxLabel,
+    splitFrame: splitFrame, headText: headText, boxRect: boxRect, boxLabel: boxLabel,
     isWant: isWant, labelY: labelY, drawBoxes: drawBoxes
   };
 })();

@@ -5,7 +5,8 @@ No real runs here (the real ones need a quiet laptop - tools/sim/README.md)."""
 
 from __future__ import annotations
 
-import json
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -40,6 +41,15 @@ def test_case_list_counts() -> None:
     assert (walled.start, walled.expect) == (-1, [7024, 7050])
     wander = next(c for c in cases if c.word == "wander")
     assert "WANDER 60" in wander.program and wander.limit_s == 60
+
+
+def test_a_find_expects_what_the_area_allows() -> None:
+    """AREA is a radius round the start: a thing beyond it is outside (7054, or 7050 if never seen)."""
+    by = {c.name: c for c in compare.cases(compare.load_set(SET))}
+    assert by["open-find-s0-t0"].expect == [0]  # 1.79 m, AREA 2
+    assert by["open-find-s1-t0"].expect == [7054, 7050]  # 3.86 m
+    assert by["room2-find-s1-t0"].expect == [0]  # 1.87 m, AREA 2.5
+    assert by["room2-find-s3-t1"].expect == [7054, 7050]  # 4.37 m
 
 
 def test_table_from_results(tmp_path: Path) -> None:
@@ -83,23 +93,30 @@ def test_an_engine_that_never_connects_times_out(tmp_path: Path) -> None:
     assert left == []  # the link, the runner and the engine are all gone
 
 
-def test_a_7052_after_the_engine_paused_is_stalled(tmp_path: Path) -> None:
-    rec = tmp_path / "run.jsonl"
-    frames: list[dict[str, object]] = [
-        {"mono": 100.0 + 0.1 * i, "dir": "to_runner", "fd": 1, "text": '{"t":"sim_telem"}'} for i in range(20)
-    ]
-    for i in range(3):  # 0.4 s without a frame, then the engine again
-        frames.append({"mono": 102.3 + 0.1 * i, "dir": "to_runner", "fd": 1, "text": '{"t":"sim_telem"}'})
-    frames.append({"mono": 102.7, "dir": "from_runner", "fd": 0, "end": {"code": 7052}})
-    rec.write_text("\n".join(json.dumps(f) for f in frames) + "\n")
-    assert compare.engine_paused(rec)
-    # its telemetry kept coming to the end, only its drives stopped: a real 7052
-    steady: list[dict[str, object]] = [
-        {"mono": 100.0 + 0.1 * i, "dir": "to_runner", "fd": 1, "text": '{"t":"sim_telem"}'} for i in range(27)
-    ]
-    steady.append({"mono": 102.7, "dir": "from_runner", "fd": 0, "end": {"code": 7052}})
-    rec.write_text("\n".join(json.dumps(f) for f in steady) + "\n")
-    assert not compare.engine_paused(rec)
+def test_a_7052_is_stalled_only_when_the_canary_woke_late(tmp_path: Path) -> None:
+    """The engine's own frames cannot tell a starved laptop from a busy engine (a thread holding the GIL
+    stops them too): an independent canary process that woke > 100 ms late near the end can."""
+    log = tmp_path / "canary.log"
+    log.write_text("100.000 late 150\n101.900 late 180\n")
+    assert compare.laptop_late(log, end_mono=102.5)  # 0.6 s before the end
+    assert not compare.laptop_late(log, end_mono=104.0)  # 2.1 s before: not this end
+    log.write_text("")
+    assert not compare.laptop_late(log, end_mono=102.5)
+
+
+def test_the_canary_logs_a_late_wake(tmp_path: Path) -> None:
+    log = tmp_path / "canary.log"
+    p = compare.start_canary(log)
+    try:
+        time.sleep(0.3)
+        os.kill(p.pid, signal.SIGSTOP)  # the laptop takes it away for 0.4 s
+        time.sleep(0.4)
+        os.kill(p.pid, signal.SIGCONT)
+        time.sleep(0.3)
+    finally:
+        p.kill()
+        p.wait()
+    assert compare.laptop_late(log, end_mono=time.monotonic())
 
 
 @pytest.mark.parametrize("library", ["on", "both"])

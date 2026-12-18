@@ -4,16 +4,16 @@
 
 Each case: a free port, host_link.py (the runner), `cq-drive serve --sim ROOM`, a wall limit of the
 word's limit + 120 s (then `timeout`). Writes DIR/results.jsonl (one line per case and version) and
-DIR/table.md. Real time: run it on a quiet laptop (README.md) - a 7052 while the engine's own telemetry
-paused is marked `stalled`, not a result.
+DIR/table.md. Real time: run it on a quiet laptop (README.md) - a 7052 while the laptop starved a canary
+process (a wake > 100 ms late) is marked `stalled`, not a result.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import itertools
 import json
+import math
 import os
 import re
 import signal
@@ -31,10 +31,7 @@ HERE = Path(__file__).resolve().parent
 TOP = HERE.parents[1]
 ENGINE_DIR = TOP / "ai-engine"
 ROOMS = ENGINE_DIR / "sim" / "rooms"
-PAUSE_S = (
-    0.25  # the engine's sim_telem comes every 0.1 s: a gap this long is the laptop, not the engine's choice
-)
-PAUSE_WINDOW_S = 1.5  # ... looked for in this long before the end
+PAUSE_WINDOW_S = 1.5  # a late canary wake this long before a 7052 marks it stalled
 RESULT = re.compile(r"sim: word \S+ \S+ result (\S+) touches (\d+) visited (\d+) edges_left (\d+)")
 
 
@@ -77,7 +74,9 @@ def cases(s: dict[str, Any]) -> list[Case]:
         for k in range(len(room["starts"])):
             for j, t in enumerate(things):
                 prog = f'{area}FIND "{t["cls"]}\n'
-                out.append(Case(f"{name}-find-s{k}-t{j}", name, "find", k, j, prog, lim["find"], [0]))
+                inside = math.dist(room["starts"][k][:2], (t["x"], t["y"])) <= float(room["area_m"]) / 2
+                expect = [0] if inside else [7054, 7050]  # beyond AREA's radius: outside (or never seen)
+                out.append(Case(f"{name}-find-s{k}-t{j}", name, "find", k, j, prog, lim["find"], expect))
         find0 = f'{area}FIND "{things[0]["cls"]}\n'
         out.append(Case(f"{name}-outside", name, "outside", 0, -1, find0, lim["outside"], [7054]))
         out.append(Case(f"{name}-walled", name, "walled", -1, 0, find0, lim["walled"], [7024, 7050]))
@@ -116,16 +115,30 @@ def _stop(p: subprocess.Popen[Any]) -> None:
         p.wait()
 
 
-def engine_paused(record: Path) -> bool:
-    """True when the engine's frames (its 10 Hz sim_telem) stopped for more than PAUSE_S shortly before
-    the end: the laptop starved it, so the run's 7052 says nothing about the words."""
-    rows = [json.loads(ln) for ln in record.read_text().splitlines() if ln.strip()]
-    end = next((r["mono"] for r in rows if "end" in r), None)
-    if end is None:
+def start_canary(log: Path) -> subprocess.Popen[bytes]:
+    """canary.py beside the case: it logs the laptop's late wakes (> 100 ms)."""
+    return subprocess.Popen([sys.executable, str(HERE / "canary.py"), str(log)], start_new_session=True)
+
+
+def laptop_late(log: Path, end_mono: float) -> bool:
+    """The canary woke late in the PAUSE_WINDOW_S before the end: the laptop starved everyone, so a 7052
+    then says nothing about the words. The engine's own frames cannot tell this apart (a thread holding the
+    GIL stops them too)."""
+    if not log.exists():
         return False
-    times = [r["mono"] for r in rows if r.get("dir") == "to_runner" and "text" in r and r["mono"] <= end]
-    times = [t for t in times if t >= end - PAUSE_WINDOW_S] + [end]
-    return any(b - a > PAUSE_S for a, b in itertools.pairwise(times))
+    for ln in log.read_text().splitlines():
+        t = float(ln.split()[0])
+        if end_mono - PAUSE_WINDOW_S <= t <= end_mono:
+            return True
+    return False
+
+
+def _end_mono(record: Path) -> float | None:
+    for ln in record.read_text().splitlines():
+        r = json.loads(ln)
+        if "end" in r:
+            return float(r["mono"])
+    return None
 
 
 def _row(case: Case, version: str, seconds: float) -> dict[str, Any]:
@@ -163,6 +176,7 @@ def run_case(
     link_cmd += ["--library", version, "--record", str(folder)]
     log = folder / "engine.log"
     t0 = time.monotonic()
+    canary = start_canary(folder / "canary.log")
     link = subprocess.Popen(
         link_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True
     )
@@ -182,6 +196,7 @@ def run_case(
     finally:
         _stop(link)
         _stop(engine)
+        _stop(canary)
     row = _row(case, version, time.monotonic() - t0)
     _read_engine(log, row)
     if text is None:
@@ -196,7 +211,8 @@ def run_case(
     row["code"] = got["code"]
     row["seconds"] = got.get("s", row["seconds"])
     rec = folder / "run.jsonl"
-    if row["code"] == 7052 and rec.exists() and engine_paused(rec):
+    end_mono = _end_mono(rec) if rec.exists() else None
+    if row["code"] == 7052 and end_mono is not None and laptop_late(folder / "canary.log", end_mono):
         row["why"] = "stalled"
     elif row["code"] not in case.expect:
         row["why"] = f"expected {' / '.join(map(str, case.expect))}"

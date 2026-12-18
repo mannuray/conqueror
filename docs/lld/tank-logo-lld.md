@@ -2270,7 +2270,7 @@ classDiagram
 generated table for a few words and the refusals; `ai-engine/tests/test_words_wire.py`: the engine's `WORDS` agree with
 `words.yaml` on the skills, which carry a thing, a spot (`to` / `at`), a place name and a person.
 
-## 30. Revision C1 — the camera's AI layer on `/logo` (owner 2026-12-18, design-notes §298 — draft for approval)
+## 30. Revision C1 — the camera's AI layer on `/logo` (owner 2026-12-18, design-notes §298 — approved 2026-12-18, with the `/logo` budget raised to 34 KB)
 
 ### 30.1 What and why
 

@@ -4750,3 +4750,5 @@ approval): with the helper running both views use the engine feed's picture (box
 the switch only hides the drawing); without it the tank's `:81` stream and AI greyed out; the running word's
 thing drawn thick; marks / depth / map stay on `/ai`; one shared `web/cam_feed.js` for `/logo` and `/ai`. `/logo`
 has 310 B of its 32 KB budget left - the design asks the owner for 34 KB.
+
+Owner 2026-12-18: design approved, and the `/logo` budget raised from 32 KB to 34 KB for it.

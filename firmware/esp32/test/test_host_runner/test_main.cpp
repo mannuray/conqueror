@@ -1,0 +1,180 @@
+// cq-logo-run's pieces (bridge LLD R37.2, Plan S1): the JSON-lines link, and the bridge wired as on the tank with
+// the laptop's Uno - a program runs, the engine's lease and its deadman, the stop distance, LOOK reaching the sim.
+#include <stdlib.h>
+#include <string.h>
+#include <unity.h>
+
+#include <string>
+
+#include "fakes/fake_ports.h"
+#include "host/host_bridge.h"
+#include "host/stdio_link.h"
+
+using namespace cq;
+
+namespace {
+
+constexpr int kEngine = 1;
+constexpr int kPage = 2;
+uint32_t g_t = 1000;
+
+void step(uint32_t ms) {
+  for (uint32_t i = 0; i < ms; i += 2) {
+    g_t += 2;
+    host::bridgeStep(g_t);
+  }
+}
+
+bool sent(int fd, const char* needle) {
+  for (const auto& m : fakes::world().sent) {
+    if (m.fd == fd && m.json.find(needle) != std::string::npos) return true;
+  }
+  return false;
+}
+
+std::string lastTo(int fd, const char* needle) {
+  std::string out;
+  for (const auto& m : fakes::world().sent) {
+    if (m.fd == fd && m.json.find(needle) != std::string::npos) out = m.json;
+  }
+  return out;
+}
+
+int field(const std::string& json, const char* key) {
+  const std::string k = std::string("\"") + key + "\":";
+  const size_t at = json.find(k);
+  return at == std::string::npos ? -9999 : atoi(json.c_str() + at + k.size());
+}
+
+void engine() {
+  host::bridgeOpen(kEngine, g_t);
+  host::bridgeText(kEngine, "{\"t\":\"hello\",\"client\":\"ai-skills\",\"proto\":1,\"people\":false}", g_t);
+  host::bridgeText(kEngine,
+                   "{\"t\":\"skill_things\",\"part\":1,\"of\":1,\"things\":[{\"word\":\"ball\",\"names\":[\"ball\"]}]}",
+                   g_t);
+  step(10);
+}
+
+void run(const char* src) {
+  std::string why;
+  const uint32_t prog = host::bridgeCheck(src, why);
+  TEST_ASSERT_NOT_EQUAL_MESSAGE(0u, prog, why.c_str());
+  host::bridgeText(kPage, "{\"t\":\"logo_run\",\"id\":1,\"prog\":" + std::to_string(prog) + "}", g_t);
+}
+
+std::string ended() { return lastTo(kPage, "\"kind\":\"logo_ended\""); }
+
+// The skill the bridge asked the engine to run: its id.
+int skillId() { return field(lastTo(kEngine, "\"t\":\"skill_start\""), "id"); }
+
+void drive(int id, int v) {
+  host::bridgeText(kEngine,
+                   "{\"t\":\"skill_drive\",\"id\":" + std::to_string(id) + ",\"v\":" + std::to_string(v) +
+                       ",\"yaw_rate\":0}",
+                   g_t);
+}
+
+void telem(int dist_mm) {
+  host::bridgeBody().onSimTelem("{\"t\":\"sim_telem\",\"yaw_cdeg\":0,\"distance_mm\":" + std::to_string(dist_mm) +
+                                ",\"x_mm\":0,\"y_mm\":0}");
+}
+
+}  // namespace
+
+void setUp() {
+  g_t = 1000;
+  host::bridgeBegin(100, g_t);
+  host::bridgeOpen(kPage, g_t);
+  host::bridgeText(kPage, "{\"t\":\"hello\",\"client\":\"logo\",\"proto\":1}", g_t);
+  step(200);  // the Uno's hello, the first telemetry
+}
+void tearDown() {}
+
+void test_stdio_link_round_trip() {
+  const std::string line = host::StdioLink::format(1, "a\"b\n\\c");
+  const auto f = host::StdioLink::parse(line);
+  TEST_ASSERT_TRUE(f.has_value());
+  TEST_ASSERT_EQUAL(1, f->fd);
+  TEST_ASSERT_EQUAL_STRING("a\"b\n\\c", f->text.c_str());
+  TEST_ASSERT_TRUE(host::StdioLink::parse("{\"fd\":1,\"open\":true}")->kind == host::Frame::Kind::kOpen);
+  TEST_ASSERT_TRUE(host::StdioLink::parse("{\"fd\":1,\"close\":true}")->kind == host::Frame::Kind::kClose);
+  TEST_ASSERT_FALSE(host::StdioLink::parse("not ours").has_value());
+}
+
+void test_say_1_ends_the_run() {
+  run("SAY 1");
+  step(5000);  // SAY's pause while the words are read
+  TEST_ASSERT_TRUE(sent(kPage, "\"kind\":\"logo_line\""));
+  TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":\"finished\"") != std::string::npos, ended().c_str());
+  TEST_ASSERT_FALSE(host::bridgeRunning());
+}
+
+void test_find_against_a_scripted_engine() {
+  engine();
+  run("FIND \"ball");
+  step(10);
+  const int id = skillId();
+  TEST_ASSERT_TRUE(id > 0);
+  for (int i = 0; i < 10; ++i) {  // a second of driving, one skill_drive every 100 ms
+    drive(id, 20);
+    step(100);
+  }
+  TEST_ASSERT_TRUE(host::bridgeRunning());
+  host::bridgeText(kEngine, "{\"t\":\"skill_done\",\"id\":" + std::to_string(id) + "}", g_t);
+  step(50);
+  TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":\"finished\"") != std::string::npos, ended().c_str());
+}
+
+void test_a_silent_engine_ends_the_lease_7052() {
+  engine();
+  run("FIND \"ball");
+  step(10);
+  const int id = skillId();
+  drive(id, 20);
+  step(100);
+  step(400);  // no skill_drive for 400 ms: the deadman (300 ms) ends the lease
+  TEST_ASSERT_TRUE(sent(kEngine, "\"why\":\"deadman\""));
+  TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":7052") != std::string::npos, ended().c_str());
+}
+
+void test_stop_distance_ends_the_drive_blocked() {
+  engine();
+  run("FIND \"ball");
+  step(10);
+  const int id = skillId();
+  drive(id, 20);
+  step(100);
+  telem(90);  // 9 cm: inside the 10 cm stop distance, going forward
+  drive(id, 20);
+  step(100);
+  TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":7024") != std::string::npos, ended().c_str());
+}
+
+void test_look_sends_the_camera_to_the_sim() {
+  run("LOOK RIGHT");
+  step(300);
+  float pan = 0, tilt = 0;
+  TEST_ASSERT_TRUE(host::bridgeBody().camChanged(pan, tilt));
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 60.0f, pan);  // + right
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 0.0f, tilt);
+  TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":\"finished\"") != std::string::npos, ended().c_str());
+}
+
+void test_the_body_is_ready_after_the_uno_hello() {
+  host::bridgeBegin(100, g_t);
+  TEST_ASSERT_FALSE(host::bridgeBodyReady());
+  step(100);
+  TEST_ASSERT_TRUE(host::bridgeBodyReady());
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_stdio_link_round_trip);
+  RUN_TEST(test_say_1_ends_the_run);
+  RUN_TEST(test_find_against_a_scripted_engine);
+  RUN_TEST(test_a_silent_engine_ends_the_lease_7052);
+  RUN_TEST(test_stop_distance_ends_the_drive_blocked);
+  RUN_TEST(test_look_sends_the_camera_to_the_sim);
+  RUN_TEST(test_the_body_is_ready_after_the_uno_hello);
+  return UNITY_END();
+}

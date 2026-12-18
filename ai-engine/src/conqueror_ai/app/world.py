@@ -24,6 +24,7 @@ from conqueror_ai.domain.objects import Glimpse, Located, ObjectPipeline
 from conqueror_ai.domain.person import PersonWatch
 from conqueror_ai.domain.room_map import MapSnapshot, RoomMap
 from conqueror_ai.domain.see import DepthFn, depth_due, see
+from conqueror_ai.domain.sim_world import SimPicture
 from conqueror_ai.domain.sonar_model import SonarModel
 from conqueror_ai.domain.telemetry import parse_td
 from conqueror_ai.domain.types import Detection, Frame, ObjectEstimate, Pose, TelemSample
@@ -293,24 +294,11 @@ class World:
         used it, else why it was skipped. Seeing here when `inv` is given, or with `with_depth` when depth is
         due (a replay); live, Perception sees off the event loop (`see`, then `apply`)."""
         used = self.map_run.gate(f, rgb, dets, cam)
-        self._fresh = self._fresh or self.map_run.p.fresh()
         t = self.map_run.p.gate.capture_us(
             f.cap_us
         )  # the readout's middle, as the tracker's times (review m3)
-        if self._sightings and t < self._sightings[-1][0]:
-            self._sightings.clear()  # the bridge restarted: the old times are from another clock (review m1)
-        if self.map_run.p.fresh():
-            self._sightings.append((t, list(self.map_run.p.maybes())))
-        while self._sightings and t - self._sightings[0][0] > SIGHTINGS_KEEP_US:
-            self._sightings.popleft()
-        goal = self.goal
-        between = self.book.run is not None and not self.word_running
-        if goal is not None and not between:  # between a run's words they go to the book only (review)
-            self._glimpses += [g for g in self.map_run.p.glimpses() if goal.kind(g.cls)]
-        if between and goal is not None and self.book.look_for is not None:
-            self._into_book(self.book.look_for, goal)
         self.last_frame = f
-        self._cam_still = used != "camera moving"
+        self._after_gate(t, used, self.map_run.camera_pan_left_deg())
         if isinstance(used, str):
             self._by_size = {}
             if used == "turning":  # owner, design-notes §229: the gyro places the person; the map skips it
@@ -328,10 +316,6 @@ class World:
                     )
                     self._person_us = t
             return used
-        self._used = True
-        if between and self._cam_still:  # a still picture: the floor it looked at (LLD §29.6)
-            left = self.map_run.camera_pan_left_deg()
-            self.book.looked.mark(taken_at(used), 0.0 if left is None else -left, self.lim.cam_x_m)
         self.person.update([d.box for d in dets if d.cls == "person"], used, self.sonar_m, t, taken_at(used))
         self._person_us = t
         self._by_size = size_positions(dets, self.sizes, used)
@@ -341,6 +325,59 @@ class World:
         if inv is not None:
             self.apply(self.see(used, inv, f.cap_us), f.cap_us)
         return used
+
+    def _after_gate(self, t: int, used: CameraModel | str, pan_left_deg: float | None) -> None:
+        """After the gate, for a real picture or a simulated one (one rule in one place, Plan S1): the
+        sightings of the last 0.5 s, the goal's glimpses, the run book between words, the camera still, and a
+        used still picture's looked-at floor (LLD §29.6)."""
+        p = self.map_run.p
+        self._fresh = self._fresh or p.fresh()
+        if self._sightings and t < self._sightings[-1][0]:
+            self._sightings.clear()  # the bridge restarted: the old times are from another clock (review m1)
+        if p.fresh():
+            self._sightings.append((t, list(p.maybes())))
+        while self._sightings and t - self._sightings[0][0] > SIGHTINGS_KEEP_US:
+            self._sightings.popleft()
+        goal = self.goal
+        between = self.book.run is not None and not self.word_running
+        if goal is not None and not between:  # between a run's words they go to the book only (review)
+            self._glimpses += [g for g in p.glimpses() if goal.kind(g.cls)]
+        if between and goal is not None and self.book.look_for is not None:
+            self._into_book(self.book.look_for, goal)
+        self._cam_still = used != "camera moving"
+        if isinstance(used, str):
+            return
+        self._used = True
+        if between and self._cam_still:  # a still picture: the floor it looked at (LLD §29.6)
+            left = pan_left_deg
+            self.book.looked.mark(taken_at(used), 0.0 if left is None else -left, self.lim.cam_x_m)
+
+    def on_sim(self, pic: SimPicture) -> None:
+        """A simulated picture (AI engine LLD §31.4): the sonar, the body's floor and the marks onto the map,
+        the pose, then the same after-gate work as a real picture. No person in the sim."""
+        x, y, th = pic.at
+        pose = Pose(pic.t_us, x, y, th, 0.0, 0.0)
+        run = self.map_run
+        used = run.p.on_sim(
+            pose, pic.kind, pic.sure, pic.unsure, pic.glimpses, -pic.pan_left_deg, pic.tilt_deg
+        )
+        run.pan_servo_deg = 90.0 + pic.pan_left_deg  # from_servo's inverse: right = 90 - servo
+        if run.sonar.update(run.room, pose, pic.sonar_m, pic.t_us):
+            run.echoes += 1
+        lim = self.lim
+        run.room.body_over(pose, lim.body_front_m, lim.body_rear_m, lim.body_half_w_m, pic.t_us)
+        self.sonar_m = pic.sonar_m
+        self.book.on_pose(pose)
+        if not isinstance(used, str):
+            run.used += 1
+            if pic.marks is not None:
+                run.room.update_picture(pic.marks, pic.t_us, (x, y))
+                run.marked += 1
+        self._after_gate(pic.t_us, used, pic.pan_left_deg)
+        self._by_size = {}
+        if not isinstance(used, str):
+            self.person.update([], used, self.sonar_m, pic.t_us, taken_at(used))
+            self._person_us = pic.t_us
 
     def _into_book(self, word: str, goal: Goal) -> None:
         """Between words: this picture's glimpses of the thing sought, and its maybes inside the play area

@@ -431,6 +431,7 @@ class ObjectPipeline:
         self._skips: Counter[str] = Counter()
         self.last_camera: CameraModel | None = None
         self._last_cap_us: int | None = None
+        self._sim_pose: Pose | None = None  # the sim's pose (Plan S1): pose() reports it
 
     def floor_classes(self) -> frozenset[str]:
         return self._locator.floor_classes
@@ -490,6 +491,33 @@ class ObjectPipeline:
         self.last_camera = cam
         return cam
 
+    def on_sim(
+        self,
+        pose: Pose,
+        kind: str,
+        sure: list[Located],
+        unsure: list[Located],
+        glimpses: list[Glimpse],
+        pan_right_deg: float = 0.0,
+        tilt_deg: float = 0.0,
+    ) -> CameraModel | str:
+        """A simulated picture (AI engine LLD §31.4): below the detector, as on_frame leaves things - the
+        pose, the maybes (used or turning), the glimpses (camera moving), the tracker fed the sure ones."""
+        self._sim_pose = pose
+        self._maybes, self._fresh, self._glimpses, self._near = [], False, [], []
+        if kind == "camera moving":
+            self._skips[kind] += 1
+            self._glimpses = list(glimpses)
+            return kind
+        self._maybes, self._fresh = sure + unsure, True
+        if kind != "used":
+            self._skips[kind] += 1
+            return kind
+        cam = CameraModel(self.cal).for_frame(pose, pan_right_deg, tilt_deg)
+        self.tracker.update(sure, cam, pose.t_us)
+        self.last_camera = cam
+        return cam
+
     def objects(self) -> list[ObjectEstimate]:
         return self.tracker.objects()
 
@@ -532,4 +560,4 @@ class ObjectPipeline:
         return dict(self._skips)
 
     def pose(self) -> Pose | None:
-        return self._pose.pose()
+        return self._sim_pose if self._sim_pose is not None else self._pose.pose()

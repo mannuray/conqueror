@@ -177,6 +177,7 @@ class SimPicture:
     sure: list[Located]
     unsure: list[Located]
     glimpses: list[Glimpse]
+    tilt_deg: float = 0.0  # up + (from_servo), the newest cam_set
 
 
 @dataclass
@@ -294,7 +295,9 @@ class SimWorld:
         g = self.goal
         if g is not None and seen(self.room.boxes, at, pan, (g.x, g.y)):
             lx, ly = self.local(g.x, g.y)
-            if kind != "used":
+            if kind == "turning":  # a turning picture's sightings are maybes only (LLD §25 A1)
+                unsure.append(Located(g.cls, lx, ly, SIGMA_M, (0.0, 0.0, 0.0, 0.0)))
+            elif kind == "camera moving":  # glimpses: bearings only (§25 A2)
                 here = self._local_at(at)
                 b = math.atan2(ly - here[1], lx - here[0])
                 h = math.radians(GLIMPSE_HALF_DEG)

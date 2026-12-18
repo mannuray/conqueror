@@ -1,0 +1,53 @@
+"""The sim feeds the real World below the detector (AI engine LLD §31.4, Plan S1 Task 2): the map, the pose,
+FIND's fix and the run book's maybes come from SimPictures as from real ones."""
+
+from __future__ import annotations
+
+import math
+
+from conqueror_ai.app.world import World
+from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.sim import Box
+from conqueror_ai.domain.sim_world import RoomSpec, SimWorld, Start, Thing
+from tests.test_map_app import CFG, FloorDepth
+from tests.test_objects import CAL
+
+
+def world() -> World:
+    return World(CAL, CFG, FloorDepth(), frozenset(), {}, Limits(), None)  # type: ignore[arg-type]
+
+
+def sim(boxes: list[Box] | None = None, ball: tuple[float, float] = (1.2, 0.0)) -> SimWorld:
+    spec = RoomSpec(
+        "t", boxes or [], (-2.5, -2.5, 2.5, 2.5), [Thing("ball", *ball)], [Start(0.0, 0.0, 0.0)], None
+    )
+    return SimWorld(spec, 0, 0, seed=0)
+
+
+def test_on_sim_marks_the_map() -> None:
+    w, s = world(), sim(boxes=[Box(0.8, -0.3, 1.0, 0.3, 0.0, 0.08)], ball=(-2.0, 2.0))
+    pic = s.step(0.1)
+    w.on_sim(pic)
+    room = w.map_run.room
+    i, j = (int((v + room.half_m) / room.cell_m) for v in (0.8, 0.0))  # the box's face ahead
+    assert room.low[i - 1 : i + 2, j - 1 : j + 2].max() > 0
+    assert w.pose_at() == (pic.at[0], pic.at[1], pic.at[2])
+
+
+def test_on_sim_gives_find_its_fix() -> None:
+    w, s = world(), sim()
+    w.book.look_for = "ball"
+    for k in range(3):
+        w.on_sim(s.step(0.1 * (k + 1)))
+    inp = w.input(0.3, 0.3, True)
+    assert inp.fix is not None
+    assert math.dist((inp.fix.x_m, inp.fix.y_m), (1.2, 0.0)) <= 0.1
+
+
+def test_on_sim_between_words_fills_the_book() -> None:
+    w, s = world(), sim()
+    w.book.start(1)
+    w.book.look_for = "ball"
+    w.on_sim(s.step(0.1))
+    spots = [(c.x_m, c.y_m) for c in w.book.maybes_of("ball").all()]
+    assert any(math.dist(p, (1.2, 0.0)) <= 0.1 for p in spots)

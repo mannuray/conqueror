@@ -2385,3 +2385,16 @@ feed's socket and the frame decoding into `cam_feed.js` (`open`, `shut`, `decode
 - Tank check: helper off → the tank stream, AI greyed; helper on → AI boxes on the ball and a person with their
   numbers; `FIND "ball` → the ball's box thick; CLEAN / AI switch with no flicker; kill the helper → back to the
   tank stream within ~2 s.
+
+### 30.8 As built (2026-12-18)
+
+- `web/cam_feed.js` (`CamFeed`): `splitFrame`, `headText`, `boxRect` (moved from `ai.js`; its callers use `CamFeed`
+  directly), `boxLabel`, `isWant`, `labelY`, `drawBoxes`, `PROTO` / `protoOk`, `camSource`, `feedWanted`, `viewFrom`,
+  and - to keep `logo.html` within its 780 lines - `open` (the feed socket), `shut` and `decoder` (one decoding at a
+  time, the newest waiting, map frames skipped). `/ai` uses `drawBoxes` and `PROTO`; it keeps its own socket code
+  (it also reads map frames).
+- `/logo`'s box colours are its own `--ui` (things), `--warn` (a person) and `--cam-label` (label background), so
+  both looks colour them without new variables. The `:81` stream keeps running until the feed says hello.
+- The bridge sends `ai_at` to `logo` clients (`AiPages::wantsAiAt`); game events stay `/ai`'s.
+- Sizes: `/logo` 34 917 B of 35 KB, `/ai` 35 332 B of 35 KB (both raised by the owner 2026-12-18). Tank checks:
+  design-notes §299.

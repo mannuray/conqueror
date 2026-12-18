@@ -4754,3 +4754,16 @@ has 310 B of its 32 KB budget left - the design asks the owner for 34 KB.
 Owner 2026-12-18: design approved, and the `/logo` budget raised from 32 KB to 34 KB for it.
 Owner 2026-12-18 (Plan C1 Task 3): `/ai` came to 34 877 B gzipped with the shared camera script, 61 B over 34 KB; the owner raised `/ai` to 35 KB.
 Owner 2026-12-18 (Plan C1 Task 4): `/logo` came to 34 917 B with the AI layer; the owner raised `/logo` to 35 KB. Its 780-line budget kept by moving the feed socket and frame decoding into `cam_feed.js`.
+
+## 299. Plan C1 tank checks: the camera's AI layer on `/logo` (2026-12-18)
+
+Bridge `fece17c` OTA-flashed (Uno `cdc530bb` still synced); `/logo` 34 917 B, `/ai` 35 332 B gzipped. On `/logo`
+(laptop width, Playwright):
+- helper off: the tank's `:81` stream, AI greyed out, title "start the AI helper on the laptop" - pass;
+- `cq-drive serve` started: the page switched to the feed's picture by itself, AI on; boxes with their numbers
+  ("ball 55 %" on the ball by the mat, a box on the furniture at the left) - pass;
+- CLEAN: the same picture, no boxes; the choice kept over a reload (`logo.camview`) - pass;
+- HIDE: the feed socket closed (0 connections to 8770); SHOW: one again - pass;
+- `AREA 3 / FIND "ball` on the floor (a new unsaved program): done in 16 s; boxes drawn at width 4 (the ball) and 2
+  (the rest) while it ran - pass;
+- the helper stopped: back to the tank stream at once (~0.1 s), AI greyed - pass.

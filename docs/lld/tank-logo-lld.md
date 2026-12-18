@@ -2285,6 +2285,8 @@ the thing its word is after (`FIND "ball`, `FOLLOW "person`) is drawn thicker. S
   **feed's** picture (AI engine LLD §22.2, the same frame `/ai` shows) in both views. The boxes then belong to that
   very picture - never a box on a newer or older picture - and CLEAN only hides the drawing: no flicker, no
   reconnect when switching. The tank's own `:81` stream is closed meanwhile (one stream less on the tank's WiFi).
+- **The bridge tells `/logo` where the feed is** (`ai_at`, today sent only to `ai-page` clients): `logo` clients get
+  it too (bridge LLD R27.1, Plan C1 Task 1).
 - **No helper** (no `ai_at`, the feed closed, or a feed version this page does not speak): the tank's `:81` stream,
   as today. The AI choice is greyed out, its title "start the AI helper on the laptop".
 - The feed closing mid-run falls back to `:81` within its retry (2 s), and back to the feed when it opens again.

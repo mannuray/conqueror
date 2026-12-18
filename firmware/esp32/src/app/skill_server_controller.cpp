@@ -18,9 +18,9 @@ bool SkillServerController::onHello(int fd, const core::WsCommand& c) {
 }
 
 void SkillServerController::onPageHello(int fd, const core::WsCommand& c) {
-  if (strcmp(c.client, "ai-page") != 0) return;
+  if (!core::AiPages::wantsAiAt(c.client)) return;
   if (m_pages != nullptr && m_pages->onHello(fd)) sendAiAt(fd);
-  if (m_game.on_page != nullptr) m_game.on_page(fd);
+  if (strcmp(c.client, "ai-page") == 0 && m_game.on_page != nullptr) m_game.on_page(fd);  // game events: /ai only
 }
 
 void SkillServerController::sendAiAt(int fd) {

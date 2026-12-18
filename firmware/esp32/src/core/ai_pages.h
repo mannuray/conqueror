@@ -11,6 +11,8 @@ namespace core {
 class AiPages {
  public:
   static constexpr uint8_t kMax = 4;  // the /ws client table holds four
+  // The /ws clients told where the feed is: /ai ("ai-page") and /logo ("logo", Plan C1, Tank Logo LLD §30).
+  static bool wantsAiAt(const char* client);
   bool onHello(int fd);               // false: already four pages
   void onClose(int fd);
   bool contains(int fd) const;

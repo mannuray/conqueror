@@ -46,10 +46,11 @@ def test_case_list_counts() -> None:
 def test_a_find_expects_what_the_area_allows() -> None:
     """AREA is a radius round the start: a thing beyond it is outside (7054, or 7050 if never seen)."""
     by = {c.name: c for c in compare.cases(compare.load_set(SET))}
-    assert by["open-find-s0-t0"].expect == [0]  # 1.79 m, AREA 2
+    assert by["open-find-s3-t1"].expect == [0]  # 1.20 m, AREA 2
     assert by["open-find-s1-t0"].expect == [7054, 7050]  # 3.86 m
     assert by["room2-find-s1-t0"].expect == [0]  # 1.87 m, AREA 2.5
     assert by["room2-find-s3-t1"].expect == [7054, 7050]  # 4.37 m
+    assert by["room2-find-s0-t0"].expect == [0, 7054, 7050]  # 2.69 m: within EDGE_M of AREA 2.5, either
 
 
 def test_table_from_results(tmp_path: Path) -> None:

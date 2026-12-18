@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 TOP = HERE.parents[1]
 ENGINE_DIR = TOP / "ai-engine"
 ROOMS = ENGINE_DIR / "sim" / "rooms"
+EDGE_M = 0.25  # a thing this near the area's edge may be located either side (play tolerance)
 PAUSE_WINDOW_S = 1.5  # a late canary wake this long before a 7052 marks it stalled
 RESULT = re.compile(r"sim: word \S+ \S+ result (\S+) touches (\d+) visited (\d+) edges_left (\d+)")
 
@@ -74,8 +75,9 @@ def cases(s: dict[str, Any]) -> list[Case]:
         for k in range(len(room["starts"])):
             for j, t in enumerate(things):
                 prog = f'{area}FIND "{t["cls"]}\n'
-                inside = math.dist(room["starts"][k][:2], (t["x"], t["y"])) <= float(room["area_m"]) / 2
-                expect = [0] if inside else [7054, 7050]  # beyond AREA's radius: outside (or never seen)
+                d = math.dist(room["starts"][k][:2], (t["x"], t["y"])) - float(room["area_m"]) / 2
+                # beyond AREA's radius: outside (or never seen); near the edge the located spot decides
+                expect = [0] if d <= -EDGE_M else [7054, 7050] if d > EDGE_M else [0, 7054, 7050]
                 out.append(Case(f"{name}-find-s{k}-t{j}", name, "find", k, j, prog, lim["find"], expect))
         find0 = f'{area}FIND "{things[0]["cls"]}\n'
         out.append(Case(f"{name}-outside", name, "outside", 0, -1, find0, lim["outside"], [7054]))

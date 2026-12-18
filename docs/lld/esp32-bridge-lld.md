@@ -4567,6 +4567,79 @@ classDiagram
 
 - `RunnerMain::loop` ticks every 2 ms, as the link task.
 
+#### R37.2.1 As built (Plan S1, 2026-12-18)
+- **Real, not faked:** `src/host/host_bridge.cpp` builds the link task's own controllers - `BodyLink`, `UnoChannel`,
+  `MotionController`, `DriveController`, `SettingsController`, `TankAppController`, `UnoEventRouter`,
+  `TelemetryPublisher`, `GameController`, `ClientLifecycle`, `SkillHub`, `LogoController`, `CommandRouter` - wired
+  with the same hooks as `net/link_task.cpp` (one `Parts` object per bridge; a test makes a fresh one). Only the
+  ports are the host's: the recording `fakes/` for the sockets and the flash, a `CheckBox` checked in place for the
+  Logo worker (the engine's things in `Caps`, as on the tank). The test wiring stayed where it was (no shared
+  `HostWiring`): two wirings to keep in step with `link_task.cpp`, the tank's and the laptop's.
+- **`HostBody`, the laptop Uno (as the Uno Lite):** answers `HELLO_REQ` with the Lite's caps (encoders, audio / LED -
+  so the bridge does TURN / MOVE / skill drives itself, as on the tank) and ACKs every acked frame; sends
+  `TELEM_FAST` every 20 ms from the newest `sim_telem`: the heading, `yaw_rate` from successive headings (0.1 °/s,
+  + left), both tracks' counts (7.514 counts / mm, 95 mm half track: a turn moves them apart), the sonar
+  (`distance_mm` 0 = no echo → 65535) and the **blocked flag while the newest DRIVE / DRIVE_RATE goes forward with
+  the sonar at or under the stop distance** - the Uno's brake, so a lease's drive ends `kBlocked` (7024) through the
+  bridge's own path. `CAM_SET` (servo 0.1°, 900 centre, right / up the smaller) goes back to degrees for `sim_cam`.
+  A TURN / MOVE frame ends the run "not in the sim".
+- **`cq-logo-run`** (`src/host/runner_main.cpp`, `env:host_runner`; the `bridge` image excludes `src/host/` and is
+  byte-identical): fd 1 = the engine, fd 2 = its own page (hello, `logo_run`, a ping each second). It checks and
+  starts the program once the engine's hello and things are in (or `--wait-engine-s`, default 10) **and the laptop
+  Uno is online** (a run before is refused BODY_OFFLINE); a refused `logo_run` ends it. Its last line:
+  `{"fd":0,"end":{"code":N,"s":S,"line":L}}` (code 0 = finished). Loop: 2 ms, as the link task.
+- **`tools/sim/host_link.py`**: starts the runner, serves `ws://127.0.0.1:PORT/ws` to one engine (`open` / `close`
+  reach the runner as lines), keeps `run.jsonl` (every frame with its monotonic time), prints the end line (exit 0)
+  or `runner_failed` (exit 3), and closes the engine's socket either way. `tools/sim/build_runner.sh` builds the
+  runner into `tools/sim/bin/` (git-ignored); `tools/sim/README.md` says how to run it.
+- **Real time:** the runner's lease deadman is the tank's 300 ms. A laptop that starves the engine ends a word 7052,
+  as on the tank (design-notes §302); the comparison marks such a run `stalled`.
+
+```mermaid
+classDiagram
+  class RunnerMain {
+    +main(argc, argv) int
+    -start(src, now) uint32
+    -flush(s)
+  }
+  class StdioLink {
+    +parse(line)$ Frame
+    +format(fd, text)$ string
+  }
+  class HostBridge {
+    +bridgeBegin(stop_mm, now)
+    +bridgeText(fd, text, now)
+    +bridgeStep(now)
+    +bridgeCheck(src, why) uint32
+    +bridgeBodyReady() bool
+  }
+  class Parts {
+    +link: BodyLink
+    +motion: MotionController
+    +skills: SkillHub
+    +logo: LogoController
+    +router: CommandRouter
+    +body: HostBody
+  }
+  class HostBody {
+    +onSimTelem(json, now_ms)
+    +tick(now_ms)
+    +camChanged(pan, tilt) bool
+    +motionWord() bool
+  }
+  class HostLinkPy {
+    <<tools/sim/host_link.py>>
+    +serve_engine(ws)
+    +from_runner()
+  }
+  RunnerMain --> StdioLink
+  RunnerMain --> HostBridge
+  HostBridge *-- Parts
+  Parts *-- HostBody
+  HostBody --> BodyLink : frames as the Uno
+  HostLinkPy --> RunnerMain : stdin / stdout lines
+```
+
 ### R37.3 Safety
 - On the tank nothing changes in the brake, the deadman, link loss, STOP, the play area or game mode. With the switch
   on, a sonar stop still ends a FIND 7024 (owner §279.3); the stop itself is the Uno's, as today.

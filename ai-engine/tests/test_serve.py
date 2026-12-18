@@ -215,8 +215,9 @@ def test_a_find_resolves_its_name_and_takes_the_runs_area() -> None:
 
 
 def test_a_find_right_after_an_area_with_no_pose_yet_keeps_the_area() -> None:
-    """Plan S1 (found by the sim): AREA before any pose waits for the next pose (final review M4); a FIND that
-    starts before that pose still stays in the area - round its own first pose (centre None), never anywhere."""
+    """Plan S1 (found by the sim): AREA before any pose waits for the next pose (final review M4); a FIND
+    that starts before that pose still stays in the area - round its own first pose (centre None), never
+    anywhere."""
     b = book_at(None)
     b.ask_area(2.0, None)
     c = skill_call(start("find", thing="ball"), b, NAMES)

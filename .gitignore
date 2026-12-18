@@ -37,3 +37,6 @@ tools/smoke/*.csv
 
 # the laptop Logo runner (tools/sim/build_runner.sh)
 tools/sim/bin/
+
+# the sim comparison: keep results.jsonl and table.md, not the per-case recordings
+ai-engine/sim/results/*/*/

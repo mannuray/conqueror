@@ -4847,3 +4847,29 @@ fixes: AI engine LLD §30, bridge LLD R36; Plan C1: Tank Logo LLD §30). Main me
 sections are now **Tank Logo LLD §31, AI engine LLD §31, bridge LLD R37**, with every reference in §278, §280-§282
 and Plan S1 changed to match. No design change. The finished worktrees and their local branches were removed (all
 on main; the Spec 12 stall spike's code thrown away, its results are §296).
+
+## 302. Plan S1 built: the sim, and today's numbers (2026-12-18)
+Plan S1 (Spec 11 Part 3 phase 1) is built on `plan-s1-sim`: `cq-drive serve --sim ROOM` (AI engine LLD §31.4.1),
+the tank's own Logo runner on the laptop `cq-logo-run` with `tools/sim/host_link.py` (bridge LLD R37.2.1), and
+`tools/sim/compare.py` with today's 42-case set (AI engine LLD §31.6.1). Nothing in it talks to a tank; the bridge
+image is byte-identical.
+
+1. **Today's numbers** (commit `a09e772`, load 1.2-1.7, 44 min): 40 of 42 as expected, **0 touches**. FIND with
+   the ball inside the area 6 / 6 found (median 10.9 s), near the edge 7 of 8; outside the area 7054 (or 7050 when
+   never seen); walled in 7024 / 7050; WANDER 60 visits 48-75 cells; EXPLORE ends with 0 edges left 5 times. The
+   two misses are the engine's own `blocked` (7024) in the boxes room, standing clear of everything.
+2. **Found by the sim, fixed in the engine:** a word started while `AREA` waited for a first pose ran with no play
+   area (a FIND chased a ball 2.86 m out under `AREA 2`). The waiting radius now goes with the word, centred on its
+   own first pose (`0a3a536`). On the tank it needs a run starting before the engine's first pose.
+3. **Found in the sim's own parts, fixed:** the laptop Uno reported no turn rate (every long turn ended 7044); the
+   comparison expected "found" for balls outside the start's `AREA` radius; a run started before the laptop Uno was
+   online waited for ever.
+4. **The real-time lesson:** the sim runs against the real 300 ms lease deadman (never raised). At load 2.4-3.8 a
+   full run ended 13 of 42 cases 7052 (drive gaps 0.45-0.65 s); at load 1.2-1.7, none. So the sim needs an idle
+   laptop (load under 2, not "under 8" as the plan said), and a 7052 is called `stalled` only when a canary process
+   beside the case woke > 100 ms late. Open: a few 270-340 ms drive gaps also happened at low load with no slow
+   step found - the same class as the helper stalls Spec 12 is about.
+5. **Plan-time calls the owner can check** (Plan S1's list): the seam is below the detector (no pictures or depth
+   rendered); no driver factory (`SimLink` sees the frames); `--sim-start` / `--sim-thing` pick a room's start and
+   thing; a motion word in a sim program ends it "not in the sim". The real-time FIND test is opt-in
+   (`CQ_SIM_E2E=1`).

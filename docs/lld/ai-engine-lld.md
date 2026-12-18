@@ -4975,6 +4975,76 @@ classDiagram
   RoomFile ..> SimWorld
 ```
 
+#### 31.4.1 As built (Plan S1, 2026-12-18)
+- **The seam is below the detector.** `SimWorld.step(now)` (`domain/sim_world.py`) gives a `SimPicture` - the pose in
+  the start's frame, the picture's kind (`used` / `turning` / `camera moving`), the map marks, the sonar, the sure and
+  unsure sightings, glimpses (±3°) and seeded false maybes - and `World.on_sim` puts it in through
+  `ObjectPipeline.on_sim` (the pose overrides the filter's) and the same after-gate tail as a real picture
+  (`World._after_gate`). Not exercised in the sim: the pose filter, the frame gate, the locator, the person watch;
+  pictures and depth are not rendered (`_no_depth` stands in).
+- **No driver factory.** `SimLink(SkillLink)` (`app/sim_serve.py`) sees every `skill_drive` and `cam_set` on its way
+  out and steps the `SimWorld` with it; `done` / `failed` / the bridge's `skill_end` stop the simulated tank; it takes
+  `sim_cam` itself and sends `sim_telem` each tick. `LeaseDriver` and `ServeApp` are unchanged: the 300 ms deadman is
+  the runner's real one.
+- **`SimPerception`** ticks every 0.1 s from the app's start (`asyncio`, the World under the same lock as
+  `Perception`); `next_picture` returns the camera, the picture's kind, or None.
+- **Arguments:** `--sim ROOM --sim-start K --sim-thing J --seed N` (K = -1: the room's walled-in start; J = -1: its
+  thing outside the area); `--sim` refuses a non-loopback host and `--home`; the page feed is off in sim
+  (`--page-port` defaults to 0). Each word's end prints `sim: word <id> <skill> result <r> touches <n> visited <k>
+  edges_left <e>` (and `sim_result.json` under `--record`).
+- **Rooms** (`ai-engine/sim/rooms/open.yaml`, `boxes.yaml`, `room2.yaml`): walls as a rectangle, boxes
+  `[x0, y0, x1, y1, z0, z1]`, 4 starts, 2 things, `area_m` (the square's side: the words' `AREA` is half of it),
+  `outside` (a thing beyond the area from start 0) and `walled_in` (a start in a 10 cm-walled pen).
+- **Found by the sim, fixed in the engine (design-notes §302):** a word started while `AREA` waited for a first pose
+  (final review M4) ran with no play area - the outside case chased the ball 2.86 m from the start. The waiting
+  radius now goes with the word, centred on its own first pose (`RunBook.area_waiting_m`, `skill_call`).
+
+```mermaid
+classDiagram
+  class SimWorld {
+    +spec: RoomSpec
+    +touches: int
+    +visited: set
+    +set_cmd(cmd, now_s)
+    +set_cam(pan_right_deg, tilt_deg, now_s)
+    +step(now_s) SimPicture
+    +telem() dict
+  }
+  class SimPicture {
+    +t_us
+    +at
+    +kind
+    +marks
+    +sonar_m
+    +sure
+    +unsure
+    +glimpses
+  }
+  class SimLink {
+    <<SkillLink>>
+    +drive(id, cmd)
+    +cam(pan, tilt)
+    +sim_telem(t)
+    +events()
+  }
+  class SimPerception {
+    <<ServePerception>>
+    +start(stop)
+    +next_picture(timeout_s)
+  }
+  class World {
+    +on_sim(pic)
+  }
+  class ObjectPipeline {
+    +on_sim(pose, kind, sure, unsure, glimpses, pan, tilt)
+  }
+  SimPerception --> SimWorld : step each 0.1 s
+  SimPerception --> World : on_sim
+  World --> ObjectPipeline
+  SimLink --> SimWorld : drive / cam / stop
+  SimWorld ..> SimPicture
+```
+
 ### 31.5 The replacement (after the owner accepts the floor checks)
 - Deleted: `RoamSkill`'s `find` / `wander` / `explore` modes, `serve.SKILLS` find / wander / explore, `cq-drive`'s
   standalone `find` / `wander` / `explore` actions and `domain/thinking.py`'s uses of them (the `/ai` page then shows
@@ -4989,6 +5059,27 @@ classDiagram
   EXPLORE from 2 starts per room. Up to ~5 h in real time, unattended.
 - `tools/sim/compare.py` runs the set through the laptop runner both ways and writes a table: result, seconds,
   touches, cells visited (WANDER), edges left at the end (EXPLORE). Pass: Tank Logo LLD §31.9.
+
+#### 31.6.1 Today's numbers (Plan S1, 2026-12-18; design-notes §302)
+- **How:** `tools/sim/compare.py tools/sim/sets/today.yaml --library off` at commit `a09e772`, 42 cases one after
+  another in 44 min on the 8-core laptop at load 1.2-1.7; `ai-engine/sim/results/2026-12-18-today/` keeps
+  `results.jsonl` and `table.md` (the per-case recordings stay on the laptop).
+- **Expectations from the geometry:** `AREA` is the room's `area_m` / 2 round each start, so a FIND's thing is
+  inside (expect found), outside (expect 7054, or 7050 when never seen) or within 0.25 m of the edge (either - the
+  located spot decides). Each case also has a wall limit of its word's limit + 120 s.
+- **Results:** 40 of 42 as expected; **0 touches** in all 42.
+  - FIND with the ball inside: 6 / 6 found, median 10.9 s; near the edge: 7 of 8 found, one 7054.
+  - FIND with the ball outside the area: 10 cases - 7 × 7054, 2 × 7050 (never seen), 1 × 7024 (the engine's own
+    `blocked` in `boxes-find-s2-t0`, the same in both runs); median 87 s. The three `outside` cases: 7054 in
+    114-149 s.
+  - Walled in: 7024 (open, the sonar stop at once) and 7050 (boxes, room2, ~13-16 s).
+  - WANDER 60: 48-75 cells visited (20 cm cells), all 0. EXPLORE: 5 × done with 0 edges left in 18-139 s, 1 × the
+    engine's `blocked` (7024, `boxes-explore-s1`).
+- **Real time and the laptop:** an earlier full run at load 2.4-3.8 ended 13 cases 7052 (drive gaps of 0.45-0.65 s,
+  several in a word's first second); this run at load 1.2-1.7 had none, and three of those cases passed alone with
+  no step over 40 ms. A 7052 is marked `stalled` only when a canary process beside the case woke > 100 ms late
+  (the engine's own frames cannot tell a starved laptop from a thread holding the GIL). Run the set on an idle
+  laptop: load under 2, not under 8.
 
 ### 31.7 Tests
 - Memory: a `GOTO` across the floor records visits and a following `WANDERSPOT` avoids them; a `GOTO` to an `EDGES`

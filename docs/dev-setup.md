@@ -47,6 +47,15 @@ Retired 2026-10-18 (design-notes §74); the laptop tools are `tools/smoke/` (`mo
 - Recordings show the home: they stay in `ai-engine/recordings/` (git-ignored) on the laptop.
 - Tests: `uv run pytest -q && uv run pyright` (a stand-in bridge, no tank needed).
 
+## 4c. The sim: the tank's Logo against the engine, no tank (Plan S1)
+- Build the laptop Logo runner once (and after bridge changes): `./tools/sim/build_runner.sh` (PlatformIO,
+  `env:host_runner`; it lands in `tools/sim/bin/cq-logo-run`, git-ignored).
+- One run, the comparison set, and what the results mean: `tools/sim/README.md`. Everything stays on `127.0.0.1`;
+  `cq-drive serve --sim` refuses any other host.
+- It runs in real time against the 300 ms lease deadman: close heavy apps first (a starved engine ends a word 7052,
+  marked `stalled` in the comparison). The real-time test is opt-in: `CQ_SIM_E2E=1 uv run pytest
+  tests/test_sim_host_link.py`.
+
 ## 5. Firewall
 The laptop connects **out** to the bridge on HTTP 80 / 81 and OTA 3232; no inbound ports are needed. If a strict firewall blocks mDNS, allow UDP 5353 on the local network or connect by IP.
 

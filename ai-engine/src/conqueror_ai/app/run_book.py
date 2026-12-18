@@ -50,7 +50,8 @@ class RunBook:
 
     @property
     def area_waiting_m(self) -> float | None:
-        """An AREA asked before any pose, not yet centred (a word started now centres it on its own first pose)."""
+        """An AREA asked before any pose, not yet centred (a word started now centres it on its own first
+        pose)."""
         return self._area_r
 
     def set_area(self, r_m: float, pose: Pose) -> None:

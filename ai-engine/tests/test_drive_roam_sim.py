@@ -28,10 +28,10 @@ from conqueror_ai.domain.drive.skill import make_input
 from conqueror_ai.domain.objects import GATE_DPS
 from conqueror_ai.domain.reach import CHECK_CLOSE_M
 from conqueror_ai.domain.room_map import RoomMap
+from conqueror_ai.domain.sim_world import DIM_SURE_M, seen
 from conqueror_ai.domain.sonar_model import SonarModel
 from conqueror_ai.domain.types import Pose
 
-DIM_SURE_M = 1.1  # a dim thing is recognised for sure only this near, standing still (§179)
 NEAREST_M = 0.12  # the tank's centre never nearer than this to anything (half-width 11.5 cm + a little)
 BODY_M = 0.005  # and its body (front, back and sides, turning included) never touches anything (review C1)
 LIM = Limits()
@@ -112,13 +112,7 @@ def roam(
         fix, maybe = None, None
         if ball is not None:
             d = math.dist(ball, at[:2])
-            in_view = abs(bearing_deg(at, ball) + pan) <= 41.0 and d <= 4.0 and not turning  # pan + = right
-            if in_view and not any(
-                b.z0 < 0.02
-                and (h := b.ray(at[0], at[1], (ball[0] - at[0]) / d, (ball[1] - at[1]) / d)) is not None
-                and h < d
-                for b in sim.boxes
-            ):
+            if not turning and seen(sim.boxes, at, pan, ball):  # one rule with the sim (Plan S1)
                 if not dim or (d <= DIM_SURE_M and still):
                     last_seen = t
                 else:

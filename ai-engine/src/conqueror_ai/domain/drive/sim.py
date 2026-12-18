@@ -68,15 +68,20 @@ class Box:
 
 
 class SimRoom:
-    """Boxes (some overhanging) inside square walls at +-walls_m: what the camera's height marks and the sonar
-    would give from a pose, and how close the tank comes to anything."""
+    """Boxes (some overhanging) inside walls - square at +-walls_m, or a rectangle (x0, y0, x1, y1) (Plan S1):
+    what the camera's height marks and the sonar would give from a pose, and how close the tank comes to
+    anything."""
 
-    def __init__(self, boxes: list[Box], walls_m: float = 3.0) -> None:
+    def __init__(self, boxes: list[Box], walls_m: float | tuple[float, float, float, float] = 3.0) -> None:
         self.boxes = boxes
         self.walls_m = walls_m
-        w, t = walls_m, 1.0
-        self.walls = [Box(w, -w - t, w + t, w + t, 0.0, 1.0), Box(-w - t, -w - t, -w, w + t, 0.0, 1.0),
-                      Box(-w, w, w, w + t, 0.0, 1.0), Box(-w, -w - t, w, -w, 0.0, 1.0)]  # fmt: skip
+        x0, y0, x1, y1 = (
+            (-walls_m, -walls_m, walls_m, walls_m) if isinstance(walls_m, (int, float)) else walls_m
+        )
+        self.rect = (x0, y0, x1, y1)
+        t = 1.0
+        self.walls = [Box(x1, y0 - t, x1 + t, y1 + t, 0.0, 1.0), Box(x0 - t, y0 - t, x0, y1 + t, 0.0, 1.0),
+                      Box(x0, y1, x1, y1 + t, 0.0, 1.0), Box(x0, y0 - t, x1, y0, 0.0, 1.0)]  # fmt: skip
 
     def _all(self) -> list[Box]:
         return self.boxes + self.walls
@@ -175,8 +180,10 @@ class SimRoom:
     def _reachable(self, room: RoomMap) -> NDArray[np.bool_]:
         c = (np.arange(room.n) + 0.5) * room.cell_m - room.half_m
         xs, ys = np.meshgrid(c, c, indexing="ij")
-        inside = self.walls_m - REACH_M
-        ok = (np.abs(xs) <= inside) & (np.abs(ys) <= inside)  # inside the walls
+        x0, y0, x1, y1 = self.rect
+        ok = (
+            (xs >= x0 + REACH_M) & (xs <= x1 - REACH_M) & (ys >= y0 + REACH_M) & (ys <= y1 - REACH_M)
+        )  # inside
         for b in self._all():
             if b.z0 < TANK_TOP_M:
                 gx = np.maximum(np.maximum(b.x0 - xs, 0.0), xs - b.x1)

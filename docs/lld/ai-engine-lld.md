@@ -4815,3 +4815,277 @@ stateDiagram-v2
     NextLook --> Lost: last look done, nothing far
 ```
 
+## 31. The library's engine side: the memory the words keep, `OUTSIDE?`, the sim mode (Spec 11 Part 3; design-notes §277-§282; Tank Logo LLD §31, bridge LLD R37 — approved 2026-12-08)
+
+### 31.1 What changes
+- **The engine keeps the memory, Logo the decisions** (Spec 11 §4.1, owner §277.4): the gaps between the engine words
+  and today's FIND / WANDER / EXPLORE are closed in the engine (§31.2).
+- **A new question, `OUTSIDE? "thing`** (owner §279.3): `q: "outside?"`, answered `true` / `false` (§31.2).
+- **A sim mode of `cq-drive serve`** (§31.4): the simulator's rooms become what the engine sees and drives, so the
+  tank's own Logo runner built for the laptop (bridge LLD R37.2) can run today's FIND and the library's from the same
+  starts (owner §277.2, real time §279.3).
+- After the replacement, the find / wander / explore modes of `RoamSkill` go (§31.5).
+- Fixed on `plan-s11-engine-words` before this revision (§277.1 / §277.4): `CHECK` counts pictures with the lens
+  within `CHECK_LENS_M` 0.50 m; `MISSED`'s third try rules the maybe out.
+
+### 31.2 The memory the moves keep
+All words already share one clock (`SkillRunner` ticks on `now - perception.t0`, one `t0` per process; `WANDERSPOT`
+reads the same) - no new clock.
+
+| Gap (today) | Change | Where |
+|---|---|---|
+| No move writes visits (only `WanderGoal.destination`; the World's "the pose every second", §29.3, was never built): `WANDERSPOT` keeps choosing the same spots | every move's `_observe` records a visit at the tank (`now_s`, the visit cell); the World records one between words | `moves._Move._observe`, `world.World`, `search_book.VisitLog.visit(at, t)` |
+| Reached edges are written only by `SearchGoal.commit`; under `GOTO` nothing marks them, so `EDGES` keeps offering them | the floor at the tank is marked looked at and reached each tick (`SearchGoal`'s rule, one function shared); a move whose target is a frontier cell marks it reached when it ends `"done`, `"no_route`, `"blocked` or `"outside_area` (no question has a side effect: the move knows its own target); the frontier is found once per map snapshot (cv2, the whole map), not per tick | `goals.reach_rule(at, looked, reached)`, `goals.frontier(snap)`, `moves.GotoMove._end` |
+| `SPIN` is built with `look_for` off: sightings while turning are lost | `SpinMove` records maybes and glimpses of the run's `LOOKFOR` thing like the other moves; it ends `"done`, `"no_room` or `"blocked` | `moves.SpinMove` |
+| `APPROACH` chases only the tracker's fix: after `CHECK` confirmed a dim thing (maybes only) it sweeps ~10 s and ends `"lost` | `CHECK` TRUE leaves `SearchBook.confirmed = (word, spot, now_s)` (the moves see the `SearchBook`, which the decisions log head keeps); `APPROACH` with no tracker fix and a confirmation of its thing younger than `CONFIRMED_S` 5 s chases a fix built from the fresh maybes within `SAME_SPOT_M` of it - today's `RoamSkill._maybe_fix` (roam.py) moved to one new function `maybe_fix(maybes, spot)`, used by both | `search_book.SearchBook`, `moves.CheckMove`, `moves.ApproachMove`, `domain/drive/maybe_fix.py` |
+| A move ends `"glimpse` on every new glimpse (today: one second look per `SECOND_LOOK_GAP_S` 3 s) | the run's memory keeps when a move last ended `"glimpse`; a move ends `"glimpse` only 3 s after the last such end | `SearchBook.last_glimpse_s`, `moves.GotoMove` |
+| Each move first sends the camera ahead (`_first_pan` 0), then `LOOKSTILL` / `CHECK` swing it to their pan: settle time and "camera moving" glimpses every word | `LOOKSTILL` and `CHECK` send their own pan first, no camera-ahead | `serve._first_pan` |
+| Nothing remembers a sighting outside the play area (maybes outside are dropped, `APPROACH` strips such fixes) | `RunBook.outside[word]`: set when the World or a move sees the thing (a fix or a maybe) outside the area; `OUTSIDE? "thing` = it is set and the thing has not been confirmed inside since (`CHECK` TRUE or an `APPROACH` `"done` clears it) | `run_book.RunBook`, `world.World._into_book`, `moves`, `word_questions` |
+
+- After a lost `APPROACH` that followed `CHECK` TRUE, the library `RULEOUT`s the spot (Tank Logo LLD §31.2); the
+  engine's reopening rule (at most twice) bounds the loop as today.
+
+```mermaid
+classDiagram
+  class RunBook {
+    +run: int
+    +visited: VisitLog
+    +edges_reached: set~Cell~
+    +outside: dict~str, float~
+    +search_book(word) SearchBook
+    +saw_outside(word, now_s)
+    +confirmed_inside(word)
+  }
+  class SearchBook {
+    +looked: LookedFloor
+    +edges_reached: set~Cell~
+    +candidates: Candidates
+    +glimpses: GlimpseBook
+    +visited: VisitLog
+    +confirmed: Confirmed|None
+    +last_glimpse_s: float
+  }
+  class Confirmed {
+    +word: str
+    +spot: XY
+    +at_s: float
+  }
+  class _Move {
+    #_observe(now_s, inp)
+  }
+  class GotoMove {
+    -target_edge: Cell|None
+  }
+  class SpinMove
+  class ApproachMove
+  class CheckMove
+  class maybe_fix {
+    <<function>>
+    +maybe_fix(maybes, spot) TargetFix|None
+  }
+  _Move <|-- GotoMove
+  _Move <|-- SpinMove
+  _Move <|-- ApproachMove
+  _Move <|-- CheckMove
+  _Move ..> SearchBook : visits, reached floor, sightings
+  CheckMove ..> SearchBook : confirmed
+  ApproachMove ..> maybe_fix
+  RunBook ..> SearchBook : hands out
+  SearchBook *-- Confirmed
+```
+
+### 31.3 What stays a program's decision (Logo, Tank Logo LLD §31.2)
+- When to give up (`MAYBES`, `UNSEEN`, `EDGES` empty twice; glimpses not counted, as today), the look round's pans
+  and times, which glimpse to look at and how, what to do on each `ENDED`. `GLIMPSES` keeps its rule (looked at
+  again from where it was taken).
+- Not reproduced, measured as known differences: a check's own time cap (15 s + 10 s/m) - `GOTO.NEAR`'s route
+  ends `"no_route` when there is no progress (stuck 3 s), which covers it in practice; `SPIN` `"no_room` where
+  today's turn curves round.
+
+### 31.4 The sim mode
+- **`cq-drive serve --sim ROOM --host 127.0.0.1:PORT [--seed N]`**:
+  - `--sim` refuses any host but loopback, and never builds a link to a real tank (a simulated world must not
+    answer a real bridge).
+  - **A fake `ServePerception` feeds the real `World`** (everything else - the questions, the moves, `World`,
+    `RunBook` - is the real code): it builds each picture's map marks from `SimRoom.marks()`, a depth stand-in
+    (so `NEEDS_DEPTH` lets today's FIND run), the pose from the `SimTank`, the sonar, the sightings, and the pan.
+  - **Rooms** are files, `ai-engine/sim/rooms/<name>.yaml`: the floor, boxes and walls (low / high, any position;
+    today's square walls first), the things (a ball's spot, size, class), the starts (x, y, heading), the play area.
+    The first rooms: the drive tests' (`tests/test_drive_roam_sim.py`), one with a ball behind a box, one laid out
+    by hand from the owner's taped `room2`.
+  - **New in the sim** (the test harness has none of these): a settle time after each camera move (pictures are
+    "still" only after it), glimpses (a thing seen in a moving picture, as `World` makes them), dim and false
+    maybes at seeded rates (`--seed`, default 0), sightings outside the area.
+  - **Touches:** the harness's rule (the body's nearest gap to a box or wall; a touch below 5 mm), counted and logged.
+  - **Driving:** `ServeApp` takes a driver factory. In sim the driver is `LeaseDriver` (it still sends `skill_drive`
+    every 0.1 s, so the runner's real lease and its 300 ms deadman are exercised - never turned off) **and** steps
+    the `SimTank` from the same command. The `SimTank` stops at the bridge's sonar stop distance (as the Uno's brake
+    does), and the sonar the runner sees comes from the same room (below).
+  - **The camera:** the engine's own `cam_set` (to the bridge, as on the tank) sets the sim's pan too; a program's
+    `LOOK` reaches the sim from the runner as `sim_cam {pan, tilt}` (sim only, both sides).
+  - **Telemetry to the runner:** each tick the sim sends the runner `sim_telem {yaw_cdeg, distance_mm, x_mm, y_mm}`
+    (sim only): the runner's `HEADING`, sonar stop and `/logo` path come from it (bridge LLD R37.2).
+  - **Clock:** real time; runs are compared by result, time and touches (§279.3). `--seed` fixes the room's random
+    draws and each word's seed (`serve` seeds words from it in sim).
+
+```mermaid
+sequenceDiagram
+  participant H as laptop Logo runner (C++ + host_link.py)
+  participant S as cq-drive serve --sim room1
+  participant W as SimWorld (room, SimTank)
+  S->>H: connect (as to the bridge), hello ai-skills
+  H->>S: skill_run 1, skill_start find / the library's words
+  loop each tick (10 Hz)
+    W-->>S: picture: marks, depth stand-in, sightings, pose, sonar
+    S->>H: skill_drive (lease kept alive)
+    S->>W: the same command - SimTank step, touch check, brake at the stop distance
+    S->>H: sim_telem yaw, distance, x, y
+  end
+  S-->>H: skill_done / skill_answer
+  H->>H: the run's end, seconds, touches -> results.jsonl
+```
+
+```mermaid
+classDiagram
+  class SimWorld {
+    +room: SimRoom
+    +tank: SimTank
+    +pan_deg: float
+    +settle_until_s: float
+    +step(cmd, dt)
+    +picture(now_s) SimPicture
+    +touches: int
+  }
+  class SimPerception {
+    <<ServePerception>>
+    +next_picture(timeout_s)
+    +bridge_now_s()
+  }
+  class SimDriver {
+    +lease: LeaseDriver
+    +world: SimWorld
+    +drive(cmd)
+    +cam(pan, tilt)
+  }
+  class RoomFile {
+    +load(path) SimRoom
+  }
+  SimPerception --> SimWorld
+  SimDriver --> SimWorld
+  RoomFile ..> SimWorld
+```
+
+#### 31.4.1 As built (Plan S1, 2026-12-18)
+- **The seam is below the detector.** `SimWorld.step(now)` (`domain/sim_world.py`) gives a `SimPicture` - the pose in
+  the start's frame, the picture's kind (`used` / `turning` / `camera moving`), the map marks, the sonar, the sure and
+  unsure sightings, glimpses (±3°) and seeded false maybes - and `World.on_sim` puts it in through
+  `ObjectPipeline.on_sim` (the pose overrides the filter's) and the same after-gate tail as a real picture
+  (`World._after_gate`). Not exercised in the sim: the pose filter, the frame gate, the locator, the person watch;
+  pictures and depth are not rendered (`_no_depth` stands in).
+- **No driver factory.** `SimLink(SkillLink)` (`app/sim_serve.py`) sees every `skill_drive` and `cam_set` on its way
+  out and steps the `SimWorld` with it; `done` / `failed` / the bridge's `skill_end` stop the simulated tank; it takes
+  `sim_cam` itself and sends `sim_telem` each tick. `LeaseDriver` and `ServeApp` are unchanged: the 300 ms deadman is
+  the runner's real one.
+- **`SimPerception`** ticks every 0.1 s from the app's start (`asyncio`, the World under the same lock as
+  `Perception`); `next_picture` returns the camera, the picture's kind, or None.
+- **Arguments:** `--sim ROOM --sim-start K --sim-thing J --seed N` (K = -1: the room's walled-in start; J = -1: its
+  thing outside the area); `--sim` refuses a non-loopback host and `--home`; the page feed is off in sim
+  (`--page-port` defaults to 0). Each word's end prints `sim: word <id> <skill> result <r> touches <n> visited <k>
+  edges_left <e>` (and `sim_result.json` under `--record`).
+- **Rooms** (`ai-engine/sim/rooms/open.yaml`, `boxes.yaml`, `room2.yaml`): walls as a rectangle, boxes
+  `[x0, y0, x1, y1, z0, z1]`, 4 starts, 2 things, `area_m` (the square's side: the words' `AREA` is half of it),
+  `outside` (a thing beyond the area from start 0) and `walled_in` (a start in a 10 cm-walled pen).
+- **Found by the sim, fixed in the engine (design-notes §302):** a word started while `AREA` waited for a first pose
+  (final review M4) ran with no play area - the outside case chased the ball 2.86 m from the start. The waiting
+  radius now goes with the word, centred on its own first pose (`RunBook.area_waiting_m`, `skill_call`).
+
+```mermaid
+classDiagram
+  class SimWorld {
+    +spec: RoomSpec
+    +touches: int
+    +visited: set
+    +set_cmd(cmd, now_s)
+    +set_cam(pan_right_deg, tilt_deg, now_s)
+    +step(now_s) SimPicture
+    +telem() dict
+  }
+  class SimPicture {
+    +t_us
+    +at
+    +kind
+    +marks
+    +sonar_m
+    +sure
+    +unsure
+    +glimpses
+  }
+  class SimLink {
+    <<SkillLink>>
+    +drive(id, cmd)
+    +cam(pan, tilt)
+    +sim_telem(t)
+    +events()
+  }
+  class SimPerception {
+    <<ServePerception>>
+    +start(stop)
+    +next_picture(timeout_s)
+  }
+  class World {
+    +on_sim(pic)
+  }
+  class ObjectPipeline {
+    +on_sim(pose, kind, sure, unsure, glimpses, pan, tilt)
+  }
+  SimPerception --> SimWorld : step each 0.1 s
+  SimPerception --> World : on_sim
+  World --> ObjectPipeline
+  SimLink --> SimWorld : drive / cam / stop
+  SimWorld ..> SimPicture
+```
+
+### 31.5 The replacement (after the owner accepts the floor checks)
+- Deleted: `RoamSkill`'s `find` / `wander` / `explore` modes, `serve.SKILLS` find / wander / explore, `cq-drive`'s
+  standalone `find` / `wander` / `explore` actions and `domain/thinking.py`'s uses of them (the `/ai` page then shows
+  the library's moves by name). Kept (the words use them): `RoamSkill`'s `point` mode (GOTO, SETXY), `ChaseSkill`
+  (APPROACH), `SearchGoal` / `ExploreGoal` / `WanderGoal` (the questions), the check constants, `nearer_candidate`.
+- `NEEDS_DEPTH` (find / explore refused without depth): the owner decides then whether the library words keep a
+  depth refusal (Tank Logo LLD §31.10).
+
+### 31.6 The comparison set
+- 3 rooms (open floor, boxes with a ball behind one, the room2 layout) × 4 starts × the ball in 2 places = 24 FIND runs
+  per version, plus a start with the ball outside the area (7054) and one walled in (7024 / 7050); WANDER 60 and
+  EXPLORE from 2 starts per room. Up to ~5 h in real time, unattended.
+- `tools/sim/compare.py` runs the set through the laptop runner both ways and writes a table: result, seconds,
+  touches, cells visited (WANDER), edges left at the end (EXPLORE). Pass: Tank Logo LLD §31.9.
+
+#### 31.6.1 Today's numbers (Plan S1, 2026-12-18; design-notes §302)
+- **How:** `tools/sim/compare.py tools/sim/sets/today.yaml --library off` at commit `a09e772`, 42 cases one after
+  another in 44 min on the 8-core laptop at load 1.2-1.7; `ai-engine/sim/results/2026-12-18-today/` keeps
+  `results.jsonl` and `table.md` (the per-case recordings stay on the laptop).
+- **Expectations from the geometry:** `AREA` is the room's `area_m` / 2 round each start, so a FIND's thing is
+  inside (expect found), outside (expect 7054, or 7050 when never seen) or within 0.25 m of the edge (either - the
+  located spot decides). Each case also has a wall limit of its word's limit + 120 s.
+- **Results:** 40 of 42 as expected; **0 touches** in all 42.
+  - FIND with the ball inside: 6 / 6 found, median 10.9 s; near the edge: 7 of 8 found, one 7054.
+  - FIND with the ball outside the area: 10 cases - 7 × 7054, 2 × 7050 (never seen), 1 × 7024 (the engine's own
+    `blocked` in `boxes-find-s2-t0`, the same in both runs); median 87 s. The three `outside` cases: 7054 in
+    114-149 s.
+  - Walled in: 7024 (open, the sonar stop at once) and 7050 (boxes, room2, ~13-16 s).
+  - WANDER 60: 48-75 cells visited (20 cm cells), all 0. EXPLORE: 5 × done with 0 edges left in 18-139 s, 1 × the
+    engine's `blocked` (7024, `boxes-explore-s1`).
+- **Real time and the laptop:** an earlier full run at load 2.4-3.8 ended 13 cases 7052 (drive gaps of 0.45-0.65 s,
+  several in a word's first second); this run at load 1.2-1.7 had none, and three of those cases passed alone with
+  no step over 40 ms. A 7052 is marked `stalled` only when a canary process beside the case woke > 100 ms late
+  (the engine's own frames cannot tell a starved laptop from a thread holding the GIL). Run the set on an idle
+  laptop: load under 2, not under 8.
+
+### 31.7 Tests
+- Memory: a `GOTO` across the floor records visits and a following `WANDERSPOT` avoids them; a `GOTO` to an `EDGES`
+  spot that ends `"done` / `"no_route` removes it from the next `EDGES`; a `SPIN` past a ball leaves a maybe; `CHECK`
+  TRUE on a dim ball (maybes only) then `APPROACH` ends `"done` near it; a glimpse ends a move at most once per 3 s;
+  `OUTSIDE?` TRUE after a sighting outside the area, FALSE after it was confirmed inside.
+- Sim: a room file loads; `--sim` refuses a non-loopback host; a FIND in the open room ends found; the lease is kept
+  alive (no 7052); a box on the route is never touched and the brake stops the tank at the stop distance; the same
+  seed gives the same room and the same false maybes.

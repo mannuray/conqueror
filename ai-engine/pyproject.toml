@@ -55,4 +55,5 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 include = ["src", "tests"]
+extraPaths = ["../tools/sim"]  # the sim tools the tests import (Plan S1)
 reportMissingTypeStubs = false

@@ -1,0 +1,18 @@
+# Open floor, square walls at +-2.5 m (AI engine LLD §31.4). Boxes: [x0, y0, x1, y1, z0, z1] in metres.
+# starts: [x, y, heading deg (+ = left of +x)]; things: the goal's places, one at a time.
+name: open
+walls: [-2.5, -2.5, 2.5, 2.5]
+boxes:
+  - [-2.5, -1.9, -1.9, -1.8, 0.0, 0.40]   # the pen's sides for the walled-in start
+  - [-2.0, -2.5, -1.9, -1.9, 0.0, 0.40]
+starts:
+  - [0.0, 0.0, 0]
+  - [-1.5, -1.5, 45]
+  - [1.5, -1.0, 180]
+  - [0.0, 1.5, -90]
+things:
+  - {cls: ball, x: 1.6, y: 0.8}
+  - {cls: ball, x: -1.2, y: 1.4}
+area_m: 4.0
+outside: {cls: ball, x: 2.3, y: -2.3}    # outside AREA 2 from start 0
+walled_in: [-2.2, -2.2, 0]

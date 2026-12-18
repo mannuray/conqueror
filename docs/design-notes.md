@@ -4562,6 +4562,15 @@ Reading the words for the library (Part 3) showed two N11 words breaking their o
    test that failed first. The suite ran at load ~50: three speed tests failed (the known load-timed ones); they are
    re-run on a quiet laptop before the merge.
 
+## 278. Spec 11 Part 3 LLD drafts (2026-12-08)
+Drafts: Tank Logo LLD §31 (the library: its source and reader rules, compiled once at boot and kept beside the
+child's program with the child's own limits, the preview, `FAIL` / `FIND?`, listed on `/logo`), AI engine LLD §31
+(the memory the moves keep on one run clock, the sim mode and the comparison set), bridge LLD R37 (the developer
+switch, the Logo runner on the laptop). A builder check comes next, then the owner's review.
+My calls in them (the owner may object): `FAIL` in a child's program is its own error 7069, not 7008; `FIND?` needs
+the switch until the replacement (7070); the library hands a reason word back through `OUTPUT` (no globals); "seen
+only outside the area" is decided by the library from `WHERE` / `INAREA?` at a failed edge check; the sim runs in
+real time; the laptop runner talks JSON lines and a small Python helper serves its WebSocket.
 ## 279. The tank's source archive leaves out the tests (owner 2026-12-08)
 1. **Found by the Part 3 builder check:** the archive was already **49 KB over** its partition (2 015 429 B against
    1 966 016 B, measured as `pack_source.py` does: `git archive --format=tar HEAD`, `gzip.compress(level 9,
@@ -4577,6 +4586,47 @@ Reading the words for the library (Part 3) showed two N11 words breaking their o
      play area; the engine remembers it (the engine keeps the memory). The library ends 7054 with it.
    - **The sim runs in real time** ("Real time, ~5 h"): a full comparison takes up to ~5 h unattended; runs are
      compared by result, time and touches, not step by step.
+
+## 280. Spec 11 Part 3: the builder check, taken in (2026-12-08)
+1. **Builder check (Opus): 5 critical, 20 important, 15 minor** - all taken into Tank Logo LLD §31, AI engine LLD §31,
+   bridge LLD R37. The critical ones:
+   - the sim would have ended every move 7052: the engine there kept no `skill_drive` going, and the runner's real
+     lease has a 300 ms deadman - now the sim driver sends the frames as on the tank *and* steps the simulated tank
+     (the deadman stays on);
+   - the library as a program prefix would have started every run on the library's own `HALT` - now the library has
+     no main program and the child's program starts at `main_entry`;
+   - seeding the parser with the library's procedures would have broken the parser and the checker - now a child's
+     program is read and checked alone, as today, and only the compiler adds the library (offsetting the child's
+     procedure numbers);
+   - the give-up rule waited for `GLIMPSES` to empty, which it never does - now it is today's (glimpses not
+     counted);
+   - "seen only outside the area" could not be told - now `OUTSIDE?` (owner §279.3).
+2. Other changes from it: the library is compiled without line marks (the `/logo` marker, STEP and errors stay on the
+   child's FIND line); `FAIL` is its own effect carrying the thing; `FAIL 7024` keeps today's `BLOCKED?` rule; a
+   library word restores `ENDED` and `LOOKFOR`; every loop is a tail call; a lost chase is ruled out, never 7051
+   (today's FIND never ends 7051 - Spec 11 §5's "7051" was wrong); after a `LOOKSTILL` TRUE the library asks `WHERE`
+   before chasing; the switch goes through `calib`; the laptop runner reuses the tests' wiring and talks JSON lines
+   with an fd; the sim sends the runner its heading, sonar and position, and brakes at the stop distance; `--sim`
+   refuses a non-loopback host; the engine fixes use the clock the words already share (no new clock), mark edges
+   from the move's own target, pace glimpse ends to one per 3 s and skip the camera-ahead before `LOOKSTILL` /
+   `CHECK`.
+3. **My calls (the owner may object):** no button confirm for the developer switch; 7069 / 7070 as in §278; the
+   check's own time cap (15 s + 10 s/m) is not reproduced (the route's 3 s stuck rule covers it); `SPIN` `"no_room`
+   skips the turn where today's curves round - both measured in the sim.
+4. **For the owner at the replacement:** whether the library words keep today's "no depth, no FIND / EXPLORE" refusal.
+
+## 281. The sim is built, for later too (owner 2026-12-08)
+Asked what the sim is for (the side-by-side test of today's FIND and the Logo FIND: the replay cannot judge a
+search that drives differently, and the floor alone is slow and hard to repeat) and whether to drop it for floor
+checks only: **owner: "no develop the sim it will be useful later".** The sim (AI engine LLD §31.4, bridge LLD R37.2)
+is built as designed; besides the comparison it is meant for later work without the tank (a child's own `MYFIND`,
+changes to the library, "talk to it" programs). It does not replace the floor checks.
+
+## 282. Spec 11 Part 3 LLDs approved; the sim's plan first (owner 2026-12-08, "yes")
+Tank Logo LLD §31, AI engine LLD §31 and bridge LLD R37 are approved. Two plans, the sim first: (1) the sim - the
+tank's Logo runner built for the laptop, the engine's sim mode with room files, the comparison tool, checked with
+today's FIND; (2) the library - the engine's memory fixes and `OUTSIDE?`, the library compiled beside the child's
+program, the developer switch, tuning the Logo FIND in the sim until it passes.
 
 ## 283. N11 tank check: SPIN over unseen floor, GOTO's finish within 5 cm (owner 2026-12-13, "1 a, 2a")
 Found on the floor (§276.5): a fresh `SPIN 90` ended `no_room` at once, and `GOTO` stopped ~12 cm short.
@@ -4790,3 +4840,43 @@ The five deferred minors of §299, fixed on `fix-logo-cam-minors`, each test-fir
 `/logo` 35 138 B of 35 KB; `logo.html` still 780 lines (the fixes sit in `cam_feed.js`).
 Tank check (bridge `9dc188b`): the helper process frozen (its sockets open but silent, as a laptop gone from WiFi)
 - `/logo` back to the tank stream ~3 s later, AI greyed; the helper resumed - the AI picture back ~2 s later.
+
+## 301. Spec 11 Part 3 brought up to main; its sections renumbered (owner 2026-12-18: "yes")
+The Part 3 branches were made on 2026-12-08; main has since used the same numbers for other work (the review
+fixes: AI engine LLD §30, bridge LLD R36; Plan C1: Tank Logo LLD §30). Main merged into `plan-s1-sim`; the library's
+sections are now **Tank Logo LLD §31, AI engine LLD §31, bridge LLD R37**, with every reference in §278, §280-§282
+and Plan S1 changed to match. No design change. The finished worktrees and their local branches were removed (all
+on main; the Spec 12 stall spike's code thrown away, its results are §296).
+
+## 302. Plan S1 built: the sim, and today's numbers (2026-12-18)
+Plan S1 (Spec 11 Part 3 phase 1) is built on `plan-s1-sim`: `cq-drive serve --sim ROOM` (AI engine LLD §31.4.1),
+the tank's own Logo runner on the laptop `cq-logo-run` with `tools/sim/host_link.py` (bridge LLD R37.2.1), and
+`tools/sim/compare.py` with today's 42-case set (AI engine LLD §31.6.1). Nothing in it talks to a tank; the bridge
+image is main's code (only the build stamp differs).
+
+1. **Today's numbers** (commit `a09e772`, load 1.2-1.7, 44 min): 40 of 42 as expected, **0 touches**. FIND with
+   the ball inside the area 6 / 6 found (median 10.9 s), near the edge 7 of 8; outside the area 7054 (or 7050 when
+   never seen); walled in 7024 / 7050; WANDER 60 visits 48-75 cells; EXPLORE ends with 0 edges left 5 times. The
+   two misses are the engine's own `blocked` (7024) in the boxes room, standing clear of everything.
+2. **Found by the sim, fixed in the engine:** a word started while `AREA` waited for a first pose ran with no play
+   area (a FIND chased a ball 2.86 m out under `AREA 2`). The waiting radius now goes with the word, centred on its
+   own first pose (`0a3a536`). On the tank it needs a run starting before the engine's first pose.
+3. **Found in the sim's own parts, fixed:** the laptop Uno reported no turn rate (every long turn ended 7044); the
+   comparison expected "found" for balls outside the start's `AREA` radius; a run started before the laptop Uno was
+   online waited for ever.
+4. **The real-time lesson:** the sim runs against the real 300 ms lease deadman (never raised). At load 2.4-3.8 a
+   full run ended 13 of 42 cases 7052 (drive gaps 0.45-0.65 s); at load 1.2-1.7, none. So the sim needs an idle
+   laptop (load under 2, not "under 8" as the plan said), and a 7052 is called `stalled` only when a canary process
+   beside the case woke > 100 ms late. Open: a few 270-340 ms drive gaps also happened at low load with no slow
+   step found - the same class as the helper stalls Spec 12 is about.
+5. **Plan-time calls the owner can check** (Plan S1's list): the seam is below the detector (no pictures or depth
+   rendered); no driver factory (`SimLink` sees the frames); `--sim-start` / `--sim-thing` pick a room's start and
+   thing; a motion word in a sim program ends it "not in the sim". The real-time FIND test is opt-in
+   (`CQ_SIM_E2E=1`).
+6. **The final review (2026-12-18)** asked for four fixes, all made with a test that failed first: `--sim`'s
+   loopback check is judged on the parsed URL (`127.0.0.1:80@tank.lan` was let through); a room file with a start
+   or thing beyond the walls, the walls the wrong way round or a thing's field missing is refused naming the line; a
+   motion word in a sim program ends "not in the sim" (it ended 7044); the laptop runner wires the settings and
+   self-test hooks as the tank does (a page's `calib` crashed it). Today's numbers stand (no program in the set
+   uses them). Smaller findings are deferred (the comparison's records, the camera echo, the dice per picture).
+7. **Merged into main 2026-12-18** (owner: "review and then merge"), after a review of the fix commit found nothing new.

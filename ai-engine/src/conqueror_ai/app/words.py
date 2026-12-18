@@ -237,7 +237,7 @@ def skill_call(ev: Start, book: RunBook, names: Names, places: PlaceSpot | None 
     point = _point_of(spec, ev, book, places)
     if isinstance(point, str):
         return point
-    area_m, centre = (None, None) if book.area is None else (book.area[2], book.area[:2])
+    area_m, centre = (book.area_waiting_m, None) if book.area is None else (book.area[2], book.area[:2])
     cm_m = None if ev.cm is None else ev.cm / 100
     return SkillCall(
         skill=ev.skill,

@@ -1,0 +1,25 @@
+# The owner's taped room2 (design-notes §195), laid out by hand from its saved home map (ai-engine/homes/room2,
+# 20 cm blocks): an approximation - the big clusters as boxes, rectangular walls round the floor seen. The home
+# mark is 0, 0. The two balls are placed by hand (the home remembers none).
+name: room2
+walls: [-3.6, -3.4, 3.0, 2.2]
+boxes:
+  - [-1.6, -1.6, 0.6, -0.6, 0.0, 0.40]   # the bed and sofa
+  - [-1.6, -0.6, -1.2, 0.2, 0.0, 0.40]   # the box beside it
+  - [0.8, -1.0, 1.6, -0.6, 0.0, 0.40]
+  - [1.0, 0.8, 1.6, 1.2, 0.0, 0.40]
+  - [-3.4, -2.6, -2.0, -1.6, 0.0, 0.45]  # the chairs
+  - [-2.8, -1.6, -2.4, 0.6, 0.0, 0.40]
+  - [2.45, 1.55, 3.0, 1.65, 0.0, 0.40]   # the pen's sides for the walled-in start
+  - [2.45, 1.65, 2.55, 2.2, 0.0, 0.40]
+starts:
+  - [0.0, 0.0, 0]
+  - [1.5, 0.0, 90]
+  - [-1.0, 1.4, 0]
+  - [2.2, -2.2, 135]
+things:
+  - {cls: ball, x: 2.0, y: 1.8}
+  - {cls: ball, x: -2.0, y: -1.0}
+area_m: 5.0
+outside: {cls: ball, x: -3.3, y: 1.9}
+walled_in: [2.75, 1.9, 90]

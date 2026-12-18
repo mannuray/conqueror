@@ -214,6 +214,17 @@ def test_a_find_resolves_its_name_and_takes_the_runs_area() -> None:
     assert (c.skill, c.word, c.area_m, c.centre) == ("find", "toy", 2.0, (1.0, 2.5))
 
 
+def test_a_find_right_after_an_area_with_no_pose_yet_keeps_the_area() -> None:
+    """Plan S1 (found by the sim): AREA before any pose waits for the next pose (final review M4); a FIND
+    that starts before that pose still stays in the area - round its own first pose (centre None), never
+    anywhere."""
+    b = book_at(None)
+    b.ask_area(2.0, None)
+    c = skill_call(start("find", thing="ball"), b, NAMES)
+    assert isinstance(c, SkillCall)
+    assert (c.area_m, c.centre) == (2.0, None)
+
+
 def test_setxy_lands_where_it_did() -> None:
     """LLD §29.2: `to: [x, y]` in the run frame lands where the old `fwd` / `left` from the same pose did."""
     origin = Pose(0, 0.5, 0.2, math.pi / 2, 0.0, 0.0)

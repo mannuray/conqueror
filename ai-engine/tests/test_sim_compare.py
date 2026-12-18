@@ -1,0 +1,138 @@
+"""tools/sim/compare.py (AI engine LLD §31.6, Plan S1): today's comparison set, its table, a case that
+never ends.
+
+No real runs here (the real ones need a quiet laptop - tools/sim/README.md)."""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "sim"))
+
+import compare  # noqa: E402
+
+SET = ROOT / "tools" / "sim" / "sets" / "today.yaml"
+
+
+def test_case_list_counts() -> None:
+    cases = compare.cases(compare.load_set(SET))
+    words = [c.word for c in cases]
+    assert len(cases) == 42
+    assert words.count("find") == 24
+    assert words.count("outside") == 3
+    assert words.count("walled") == 3
+    assert words.count("wander") == 6
+    assert words.count("explore") == 6
+    assert len({c.name for c in cases}) == 42
+    first = next(c for c in cases if c.name == "open-find-s0-t0")
+    assert first.program == 'AREA 2\nFIND "ball\n'
+    assert (first.start, first.thing) == (0, 0)
+    outside = next(c for c in cases if c.name == "open-outside")
+    assert (outside.start, outside.thing, outside.expect) == (0, -1, [7054])
+    walled = next(c for c in cases if c.name == "open-walled")
+    assert (walled.start, walled.expect) == (-1, [7024, 7050])
+    wander = next(c for c in cases if c.word == "wander")
+    assert "WANDER 60" in wander.program and wander.limit_s == 60
+
+
+def test_a_find_expects_what_the_area_allows() -> None:
+    """AREA is a radius round the start: a thing beyond it is outside (7054, or 7050 if never seen)."""
+    by = {c.name: c for c in compare.cases(compare.load_set(SET))}
+    assert by["open-find-s3-t1"].expect == [0]  # 1.20 m, AREA 2
+    assert by["open-find-s1-t0"].expect == [7054, 7050]  # 3.86 m
+    assert by["room2-find-s1-t0"].expect == [0]  # 1.87 m, AREA 2.5
+    assert by["room2-find-s3-t1"].expect == [7054, 7050]  # 4.37 m
+    assert by["room2-find-s0-t0"].expect == [0, 7054, 7050]  # 2.69 m: within EDGE_M of AREA 2.5, either
+
+
+def test_table_from_results(tmp_path: Path) -> None:
+    rows = [
+        {
+            "case": "open-find-s0-t0",
+            "version": "off",
+            "code": 0,
+            "seconds": 7.1,
+            "touches": 0,
+            "visited": 12,
+            "edges_left": 3,
+            "why": "",
+        },
+        {
+            "case": "open-find-s0-t0",
+            "version": "on",
+            "code": 7050,
+            "seconds": 40.2,
+            "touches": 1,
+            "visited": 30,
+            "edges_left": 0,
+            "why": "",
+        },
+    ]
+    table = compare.table(rows)
+    lines = table.splitlines()
+    assert "off" in lines[0] and "on" in lines[0]
+    row = next(ln for ln in lines if ln.startswith("| open-find-s0-t0"))
+    assert row.index("0 · 7.1 s") < row.index("7050 · 40.2 s")
+    assert "touches 1" in row
+
+
+def test_an_engine_that_never_connects_times_out(tmp_path: Path) -> None:
+    case = compare.cases(compare.load_set(SET))[0]
+    t0 = time.monotonic()
+    row = compare.run_case(case, "off", tmp_path, wall_s=5.0, engine_cmd=["sleep", "999"])
+    assert time.monotonic() - t0 < 15
+    assert row["code"] is None and row["why"] == "timeout"
+    left = subprocess.run(["pgrep", "-f", str(tmp_path)], capture_output=True, text=True).stdout.split()
+    assert left == []  # the link, the runner and the engine are all gone
+
+
+def test_a_7052_is_stalled_only_when_the_canary_woke_late(tmp_path: Path) -> None:
+    """The engine's own frames cannot tell a starved laptop from a busy engine (a thread holding the GIL
+    stops them too): an independent canary process that woke > 100 ms late near the end can."""
+    log = tmp_path / "canary.log"
+    log.write_text("100.000 late 150\n101.900 late 180\n")
+    assert compare.laptop_late(log, end_mono=102.5)  # 0.6 s before the end
+    assert not compare.laptop_late(log, end_mono=104.0)  # 2.1 s before: not this end
+    log.write_text("")
+    assert not compare.laptop_late(log, end_mono=102.5)
+
+
+def test_the_canary_logs_a_late_wake(tmp_path: Path) -> None:
+    log = tmp_path / "canary.log"
+    p = compare.start_canary(log)
+    try:
+        time.sleep(0.3)
+        os.kill(p.pid, signal.SIGSTOP)  # the laptop takes it away for 0.4 s
+        time.sleep(0.4)
+        os.kill(p.pid, signal.SIGCONT)
+        time.sleep(0.3)
+    finally:
+        p.kill()
+        p.wait()
+    assert compare.laptop_late(log, end_mono=time.monotonic())
+
+
+@pytest.mark.parametrize("library", ["on", "both"])
+def test_the_library_is_refused_until_plan_2(library: str, tmp_path: Path) -> None:
+    out = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "sim" / "compare.py"),
+            str(SET),
+            "--library",
+            library,
+            "--out",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode != 0 and "no library yet" in out.stderr

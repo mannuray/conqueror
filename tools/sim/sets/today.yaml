@@ -1,0 +1,10 @@
+# Today's comparison set (AI engine LLD §31.6, Plan S1): the AI words as the engine runs them today, per room.
+# Each room: every start x each of its 2 things for FIND, one start with the thing outside the area (7054), the
+# walled-in start (7024 / 7050), WANDER 60 and EXPLORE from starts 0 and 1. A case's wall limit is its word's
+# limit + 120 s. AREA is the room's area_m / 2 (a radius from the start).
+rooms: [open, boxes, room2]
+seed: 0
+roam_starts: [0, 1]
+wander_s: 60
+limit_s: {find: 300, outside: 300, walled: 300, wander: 60, explore: 600}
+extra_s: 120

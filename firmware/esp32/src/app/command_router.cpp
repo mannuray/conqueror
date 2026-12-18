@@ -66,7 +66,7 @@ const CommandRouter::Route CommandRouter::kRoutes[] = {
 };
 
 // hello: "ai-skills" registers the one skill server (another fd's gets BUSY, no welcome); everyone gets a welcome;
-// an "ai-page" also gets where the engine's AI feed is (Plan Z2b-1, R27.1).
+// an "ai-page" (/ai) and a "logo" (/logo, Plan C1) also get where the engine's AI feed is (Plan Z2b-1, R27.1).
 void CommandRouter::onHello(int fd, const core::WsCommand& c) {
   if (!m_skill.onHello(fd, c)) return;
   m_tel.hello(fd, m_fw, m_sensor ? m_sensor() : "none");

@@ -70,20 +70,31 @@ var CamFeed = (function () {
   function feedWanted(seen, url, proto) { return seen && !!url && protoOk(proto); }
   function viewFrom(saved) { return saved === "clean" ? "clean" : "ai"; }
 
-  // The AI feed's socket (AI engine LLD §22): on = {hello, status, frame, close}, each optional. A hello in another
-  // version closes it. WS: the WebSocket class (a stand-in in the tests).
-  function open(url, on, WS) {
+  // The AI feed's socket (AI engine LLD §22): on = {hello, bad, status, frame, close}, each optional. A hello in
+  // another version shuts it and calls bad (not close: no reconnecting to it). WS: the WebSocket class and now: the
+  // clock (stand-ins in the tests).
+  var SILENT_MS = 3000;  // the engine sends status every 0.1 s: this long without a message is a dead link
+  function open(url, on, WS, now) {
     var s = new (WS || WebSocket)(url);
     s.binaryType = "arraybuffer";
+    s.cqOn = on; s.cqNow = now || Date.now; s.cqAt = s.cqNow();
     s.onmessage = function (e) {
+      s.cqAt = s.cqNow();
       if (typeof e.data !== "string") { if (on.frame) on.frame(e.data); return; }
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (m.t === "hello") { if (!protoOk(m.proto)) s.close(); else if (on.hello) on.hello(m); }
+      if (m.t === "hello") { if (!protoOk(m.proto)) { shut(s); if (on.bad) on.bad(m); } else if (on.hello) on.hello(m); }
       else if (m.t === "status" && on.status) on.status(m);
     };
     s.onclose = function () { if (on.close) on.close(); };
     s.onerror = function () { s.close(); };
     return s;
+  }
+  // A feed silent for SILENT_MS (a laptop gone from WiFi without closing) is shut and the page told it closed.
+  function watch(s, t) {
+    if (!s || t - s.cqAt <= SILENT_MS) return false;
+    shut(s);
+    if (s.cqOn.close) s.cqOn.close();
+    return true;
   }
   // Closed by the page itself: its handlers go first, so the close tells nobody.
   function shut(s) {
@@ -102,14 +113,15 @@ var CamFeed = (function () {
       if (busy) { waiting = buf; return; }
       try { f = splitFrame(buf, hd); } catch (x) { return; }
       busy = true;
-      decode(f.cam).then(function (pic) { show(pic, f.header.boxes || []); }, function () { /* not a picture */ })
+      // a picture that does not decode, or whose drawing throws, is skipped - never leaves `busy` set
+      decode(f.cam).then(function (pic) { show(pic, f.header.boxes || []); }).catch(function () { /* skipped */ })
         .then(function () { busy = false; var w = waiting; waiting = null; if (w) take(w); });
     }
     return take;
   }
 
   return {
-    open: open, shut: shut, decoder: decoder,
+    open: open, shut: shut, watch: watch, decoder: decoder,
     PROTO: PROTO, protoOk: protoOk, camSource: camSource, feedWanted: feedWanted, viewFrom: viewFrom, splitFrame: splitFrame, headText: headText, boxRect: boxRect, boxLabel: boxLabel,
     isWant: isWant, labelY: labelY, drawBoxes: drawBoxes
   };

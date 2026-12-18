@@ -4775,3 +4775,18 @@ top-level name twice. Bridge `dc6517b` flashed; `follow_game` opened (editable) 
 minors: a drawing error can freeze the AI picture until reload; a feed whose hello version differs from `ai_at`
 retries every 2 s; a silent (not closed) feed keeps its last picture; the old picture flashes when the feed comes
 back; two stale comments (`command_router.cpp`, `ai_pages.h`).
+
+## 300. The `/logo` camera's small fixes (Plan C1 review minors, 2026-12-18)
+
+The five deferred minors of §299, fixed on `fix-logo-cam-minors`, each test-first in `web/test/cam_feed.test.js`:
+- M1: a picture whose drawing throws no longer leaves the decoder busy (the AI picture froze until a reload).
+- M2: a feed hello in another version than `ai_at` said shuts the socket and tells the page (`on.bad`): the page
+  keeps that version, so `feedWanted` is false - no more reconnecting every 2 s.
+- M3: `CamFeed.watch`: a feed silent for 3 s (the engine sends status every 0.1 s) is shut and treated as closed -
+  back to the tank stream, retrying in 2 s. Checked on each tank `tf`.
+- M4: the old picture no longer flashes: the canvas is cleared on the feed's hello and the last picture dropped
+  when the feed closes.
+- M5: the comments in `command_router.cpp` and `ai_pages.h` now say `/logo` gets `ai_at` too.
+`/logo` 35 138 B of 35 KB; `logo.html` still 780 lines (the fixes sit in `cam_feed.js`).
+Tank check (bridge `9dc188b`): the helper process frozen (its sockets open but silent, as a laptop gone from WiFi)
+- `/logo` back to the tank stream ~3 s later, AI greyed; the helper resumed - the AI picture back ~2 s later.

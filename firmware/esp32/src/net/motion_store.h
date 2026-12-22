@@ -16,6 +16,8 @@ uint16_t motionStoreLoadGyroScale();    // bridge LLD R19: gyro scale (1e-4), de
 bool motionStoreSaveGyroScale(uint16_t scale_e4);
 uint8_t motionStoreLoadGameCap();       // bridge LLD R34: the game's speed cap (track %), 0 = not measured
 bool motionStoreSaveGameCap(uint8_t pct);
+bool motionStoreLoadLogoLib();  // bridge LLD R37.1: the developer switch, NVS "logo_lib" (default off)
+bool motionStoreSaveLogoLib(bool on);
 
 }  // namespace net
 }  // namespace cq

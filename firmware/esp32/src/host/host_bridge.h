@@ -20,6 +20,7 @@ void bridgeStep(uint32_t now);  // one 2 ms link loop, the Uno's answers and tel
 // Checks a program as the Logo worker does (the engine's things when it is connected): its number for logo_run,
 // 0 when it cannot run (`why` says).
 uint32_t bridgeCheck(const std::string& src, std::string& why);
+bool bridgeSetLibrary(bool on);  // the developer switch (R37.1): false when the library's image does not build
 bool bridgeEngineReady();  // the engine's hello came and its things list is in
 bool bridgeBodyReady();  // the Uno said hello and its telemetry flows (a run before is refused BODY_OFFLINE)
 bool bridgeRunning();

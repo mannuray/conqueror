@@ -92,6 +92,12 @@ bool saveGameCap(uint8_t pct) {
   world().game_cap = pct;
   return true;
 }
+bool loadLogoLib() { return world().logo_lib; }
+bool saveLogoLib(bool on) {
+  if (!world().save_ok) return false;
+  world().logo_lib = on;
+  return true;
+}
 bool wifiPost(const core::WifiRequest& r) {
   if (!world().wifi_post_ok) return false;
   world().wifi_posted.push_back(r);

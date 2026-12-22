@@ -28,6 +28,8 @@
 #include "fakes/fake_ports.h"
 #include "logo/check_box.h"
 #include "logo/check_job.h"
+#include "logo/generated/library.h"
+#include "logo/library_image.h"
 #include "ports/motion_store.h"
 
 namespace cq {
@@ -70,6 +72,8 @@ struct Parts {
   logo::CheckSpace space;
   logo::ThingNames things;
   logo::CheckBox box{checked};
+  logo::LibraryImage lib;  // the built-in library (Tank Logo LLD §31.3), built when the switch is first turned on
+  bool lib_on = false;     // the developer switch (bridge LLD R37.1)
   app::LogoController logo{out, log, link, tel, running, vm, launched};
   app::CommandRouter router{drive, motion, settings, tank, logo, tel, out};
   HostBody body;
@@ -167,6 +171,9 @@ void wireSettingsAndTank() {
   s.reset_roll = [] { P->motion.resetRoll(); };
   s.set_gyro_scale = [](uint16_t v) { return P->motion.setGyroScale(v); };
   s.set_game_cap = [](uint8_t p) { P->game.setCap(p); };
+  s.set_logo_lib = [](bool on) { return bridgeSetLibrary(on); };  // R37.1, as the tank's link task
+  s.logo_running = [] { return P->logo.running(); };
+  P->motion.setLogoLibSource([] { return P->lib_on; });
   P->settings.setHooks(s);
   P->tank.setSelfTestHooks({[] { return !P->link.synced(); }, [] { return !standingStill(); }, queueSelfTest});
 }
@@ -319,13 +326,23 @@ uint32_t bridgeCheck(const std::string& src, std::string& why) {
   caps.ai = core::copyForCheck(P->skills, P->things, thingsLock());
   if (caps.ai) caps.things = &P->things;
   caps.ai_learning = P->skills.learning();
-  const bool runnable = logo::checkProgram(src.c_str(), static_cast<uint16_t>(src.size()), caps, P->space);
+  caps.library = P->lib_on;
+  const bool runnable = logo::checkProgram(src.c_str(), static_cast<uint16_t>(src.size()), caps, P->space, &P->lib);
   if (!runnable) {
     why = P->space.diags.count() > 0 ? std::to_string(P->space.diags.at(0).code) + " " + P->space.diags.at(0).msg
                                      : "not runnable";
     return 0;
   }
   return P->box.put(&P->space.program, "sim");
+}
+
+// The developer switch (bridge LLD R37.1): the library's image is built at its first use; a library that does not
+// build keeps the switch off. The check box is emptied, as on the tank.
+bool bridgeSetLibrary(bool on) {
+  if (on && !P->lib.ok && !P->lib.build(logo::gen::kLibrarySource, logo::gen::kLibrarySourceLen, P->space)) return false;
+  P->lib_on = on;
+  P->box.clear();
+  return true;
 }
 
 bool bridgeEngineReady() { return P->skills.server() >= 0 && P->skills.things().size() > 0; }

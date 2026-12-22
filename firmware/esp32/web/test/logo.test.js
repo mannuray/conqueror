@@ -490,6 +490,17 @@ test("programSections orders saved, lessons, examples", () => {
   ]);
 });
 
+test("the tank's own library is its own read-only section, last", () => {  // Plan S2 (Tank Logo LLD §31.6)
+  const progs = [
+    { name: "first_square", example: true, lesson: false },
+    { name: "library", example: true, lesson: false, library: true },
+  ];
+  assert.deepEqual(L.programSections(progs).slice(1), [
+    { title: "[ EXAMPLES ]", items: [{ name: "first_square", label: "first_square" }] },
+    { title: "[ THE TANK'S OWN ]", items: [{ name: "library", label: "library" }] },
+  ]);
+});
+
 test("an older tank without lessons shows no lessons section", () => {
   const progs = [{ name: "first_square", example: true }, { name: "my_sq", example: false }];
   assert.deepEqual(L.programSections(progs).map((s) => s.title), ["SAVED ON THE TANK", "[ EXAMPLES ]"]);

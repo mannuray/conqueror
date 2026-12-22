@@ -35,6 +35,28 @@ void test_numbers_go_up_and_only_the_current_ok_program_runs() {
   TEST_ASSERT_EQUAL(CheckBox::Take::kCheckAgain, g_box.take(0, g_running, name, sizeof name));
 }
 
+// Plan S2 (Review Focus 3): the developer switch changed between a check and RUN - the box is emptied, RUN asks
+// for a new check.
+void test_clear_makes_the_last_check_check_again() {
+  g_compiled.clear();
+  g_compiled.ok = true;
+  const uint32_t a = g_box.put(&g_compiled, "square");
+  g_box.clear();
+  char name[CheckBox::kNameCap];
+  TEST_ASSERT_EQUAL(CheckBox::Take::kCheckAgain, g_box.take(a, g_running, name, sizeof name));
+  const uint32_t b = g_box.put(&g_compiled, "square");
+  TEST_ASSERT_TRUE(b > a + 1);  // numbers never repeat
+  TEST_ASSERT_EQUAL(CheckBox::Take::kOk, g_box.take(b, g_running, name, sizeof name));
+}
+
+void test_the_library_is_a_read_only_built_in() {
+  const Example* lib = findExample("library");
+  TEST_ASSERT_NOT_NULL(lib);
+  TEST_ASSERT_TRUE(lib->library);
+  TEST_ASSERT_FALSE(lib->lesson);
+  TEST_ASSERT_NOT_NULL(strstr(lib->src, "TO FIND :thing"));
+}
+
 void test_a_check_with_errors_gets_a_number_but_never_runs() {
   const uint32_t n = g_box.put(nullptr, "");
   char name[CheckBox::kNameCap];
@@ -70,8 +92,9 @@ Caps withAiHelper(ThingNames& t) {
 void test_every_built_in_checks_ok_with_the_ai_helper() {
   static const char* const kNames[] = {"back_to_start",       "where_is_my_ball", "treasure_hunt",
                                        "hot_and_cold",        "hot_and_cold_hunt", "chase_with_the_baby",
-                                       "first_square",        "avoid_walls",      "look_around"};
-  TEST_ASSERT_EQUAL(9, kBuiltInCount);
+                                       "first_square",        "avoid_walls",      "look_around",
+                                       "library"};
+  TEST_ASSERT_EQUAL(10, kBuiltInCount);
   TEST_ASSERT_EQUAL(kBuiltInCount, exampleCount());
   ThingNames things;
   const Caps caps = withAiHelper(things);
@@ -88,6 +111,7 @@ void test_every_built_in_checks_ok_with_the_ai_helper() {
     char lower[25];
     TEST_ASSERT_TRUE_MESSAGE(programName(e.name, lower, sizeof lower), e.name);
     TEST_ASSERT_EQUAL_PTR_MESSAGE(&e, findExample(lower), e.name);  // read-only: save / remove refuse it
+    if (e.library) continue;  // the tank's own text: read in library mode only (test_logo_library builds it)
     const bool ok = checkProgram(e.src, static_cast<uint16_t>(strlen(e.src)), caps, g_space);
     char why[64];
     const Diag* d = g_space.diags.first();
@@ -114,6 +138,8 @@ void test_lesson_6_is_the_baby_game() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_numbers_go_up_and_only_the_current_ok_program_runs);
+  RUN_TEST(test_clear_makes_the_last_check_check_again);
+  RUN_TEST(test_the_library_is_a_read_only_built_in);
   RUN_TEST(test_a_check_with_errors_gets_a_number_but_never_runs);
   RUN_TEST(test_program_names);
   RUN_TEST(test_every_built_in_checks_ok_with_the_ai_helper);

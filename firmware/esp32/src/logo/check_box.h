@@ -21,6 +21,11 @@ class CheckBox {
   uint32_t put(const Program* compiled, const char* name);
   Take take(uint32_t prog, Program& out, char* name, size_t cap) const;
   uint32_t current() const { return m_prog; }
+  // Nothing checked runs (the developer switch changed, bridge LLD R37.1): the next RUN asks for a new check.
+  void clear() {
+    m_ok = false;
+    ++m_prog;
+  }
 
  private:
   Program& m_p;

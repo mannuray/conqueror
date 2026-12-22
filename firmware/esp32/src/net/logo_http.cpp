@@ -93,9 +93,10 @@ void doList(httpd_req_t* req, const char*) {
       httpd_resp_send_chunk(req, out, static_cast<ssize_t>(used));
       used = 0;
     }
-    const int k = snprintf(out + used, kItemMax, "%s{\"name\":\"%.24s\",\"bytes\":%u,\"example\":%s,\"lesson\":%s}",
-                           i > 0 ? "," : "", list[i].name, list[i].bytes, list[i].example ? "true" : "false",
-                           list[i].lesson ? "true" : "false");
+    const int k = snprintf(out + used, kItemMax,
+                           "%s{\"name\":\"%.24s\",\"bytes\":%u,\"example\":%s,\"lesson\":%s%s}", i > 0 ? "," : "",
+                           list[i].name, list[i].bytes, list[i].example ? "true" : "false",
+                           list[i].lesson ? "true" : "false", list[i].library ? ",\"library\":true" : "");
     if (k > 0) used += static_cast<size_t>(k) < kItemMax ? static_cast<size_t>(k) : kItemMax - 1;
   }
   httpd_resp_send_chunk(req, out, static_cast<ssize_t>(used));

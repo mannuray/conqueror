@@ -134,6 +134,8 @@ struct WsCommand {
   uint16_t person_age_ms = 0;
   bool has_game_cap = false;  // calib (R34): set the game's speed cap
   uint8_t game_cap = 0;       // track %, 1..100
+  bool has_logo_lib = false;  // calib (R37.1): the developer switch - FIND / WANDER / EXPLORE in Logo
+  bool logo_lib = false;
 };
 
 WsCommand parseWsCommand(const char* text, size_t len);

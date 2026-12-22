@@ -72,6 +72,7 @@ class MotionController {
   void resetRoll();  // the roll-on and the turn coast (R18.2) back to their defaults, saved (logged if not)
   bool setGyroScale(uint16_t scale_e4);  // R19: saved, then the heading correction from the next frame
   void sendCalib(int fd);
+  void setLogoLibSource(bool (*on)()) { m_logo_lib = on; }  // R37.1: calib's "logo_lib" (the developer switch)
   core::PrimitiveView view() const;
 
  private:
@@ -101,6 +102,7 @@ class MotionController {
   int32_t m_roll_last = -1;  // diagnostics in the calib reply: last reading (mm, -1 none) ...
   uint16_t m_roll_begun = 0;  // ... moves watched
   uint16_t m_roll_read = 0;   // ... readings taken
+  bool (*m_logo_lib)() = nullptr;
 };
 
 }  // namespace app

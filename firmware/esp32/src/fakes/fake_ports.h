@@ -27,6 +27,7 @@ struct World {
   uint16_t coast = 60;
   uint16_t gyro = 10000;
   uint8_t game_cap = 0;
+  bool logo_lib = false;  // NVS "logo_lib" (bridge LLD R37.1)
   bool save_ok = true;
   std::vector<uint16_t> saved_cpm;
   std::vector<uint16_t> saved_roll;

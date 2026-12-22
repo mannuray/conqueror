@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "logo/generated/library.h"
+
 namespace cq {
 namespace logo {
 namespace {
@@ -81,6 +83,8 @@ constexpr Example kExamples[] = {
      false},
     {"look_around", "; Look around, then say so\nLOOK LEFT WAIT 1\nLOOK RIGHT WAIT 1\nLOOK HOME\nSAY [ all clear ]\n",
      false},
+    // The tank's own FIND, FIND?, WANDER and EXPLORE (Tank Logo LLD §31.6): read-only, copied to edit.
+    {"library", gen::kLibrarySource, false, true},
 };
 static_assert(sizeof kExamples / sizeof kExamples[0] == kBuiltInCount, "kBuiltInCount must match the table");
 

@@ -27,6 +27,7 @@ int g_calib_sent = 0;
 std::vector<core::AckedOp> g_ops;
 size_t g_free = 8;  // free request slots the fake queue reports
 uint16_t g_cpm = 7514, g_roll = 27, g_coast = 80, g_gyro = 0;
+bool g_logo_running = false, g_have_image = true, g_logo_lib = false;  // Plan S2 (bridge LLD R37.1)
 
 core::WsCommand P(const char* s) { return core::parseWsCommand(s, strlen(s)); }
 bool has(int fd, const char* needle) { return fakes::countTo(fd, needle) > 0; }
@@ -78,9 +79,54 @@ void setUp() {
     g_gyro = v;
     return true;
   };
+  g_logo_running = false;
+  g_have_image = true;
+  g_logo_lib = false;
+  h.logo_running = [] { return g_logo_running; };
+  h.set_logo_lib = [](bool on) {
+    if (on && !g_have_image) return false;
+    g_logo_lib = on;
+    return true;
+  };
   sc->setHooks(h);
 }
 void tearDown() {}
+
+// Plan S2 (bridge LLD R37.1, R37.4): the developer switch - the driver only, not while a program runs, never without
+// the library's image; no button confirm; the reply is the calib message.
+void test_logo_lib_from_a_non_driver_is_not_owner() {
+  g_driver = 4;
+  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  TEST_ASSERT_TRUE(has(3, "NOT_OWNER"));
+  TEST_ASSERT_FALSE(g_logo_lib);
+}
+
+void test_logo_lib_while_a_program_runs_is_busy() {
+  g_driver = 3;
+  g_logo_running = true;
+  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  TEST_ASSERT_TRUE(has(3, "BUSY"));
+  TEST_ASSERT_FALSE(g_logo_lib);
+}
+
+void test_logo_lib_without_the_image_is_unavailable() {
+  g_driver = 3;
+  g_have_image = false;
+  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  TEST_ASSERT_TRUE(has(3, "UNAVAILABLE"));
+  TEST_ASSERT_FALSE(g_logo_lib);
+}
+
+void test_logo_lib_is_set_at_once_and_confirmed() {
+  g_driver = 3;
+  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  TEST_ASSERT_TRUE(g_logo_lib);  // no button press
+  TEST_ASSERT_FALSE(has(3, "\"t\":\"confirm\""));
+  TEST_ASSERT_TRUE(has(3, "\"confirmed\""));
+  TEST_ASSERT_EQUAL(1, g_calib_sent);
+  sc->onCalib(3, 3, P("{\"t\":\"calib\",\"logo_lib\":false,\"id\":3}"), 1100);
+  TEST_ASSERT_FALSE(g_logo_lib);
+}
 
 void test_change_waits_for_the_button_then_posts_wifi_with_feedback() {
   sc->onCommand(3, 1, P("{\"t\":\"wifi_mode\",\"mode\":\"ap\",\"id\":1}"), 1000);
@@ -312,5 +358,9 @@ int main() {
   RUN_TEST(test_camera_trim_try_follows_the_camera_rule);
   RUN_TEST(test_camera_trim_save_waits_for_the_button_and_reads);
   RUN_TEST(test_calib_game_cap_after_the_button);
+  RUN_TEST(test_logo_lib_from_a_non_driver_is_not_owner);
+  RUN_TEST(test_logo_lib_while_a_program_runs_is_busy);
+  RUN_TEST(test_logo_lib_without_the_image_is_unavailable);
+  RUN_TEST(test_logo_lib_is_set_at_once_and_confirmed);
   return UNITY_END();
 }

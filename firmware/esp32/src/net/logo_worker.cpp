@@ -6,10 +6,14 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 
+#include <atomic>
 #include <new>
 
 #include "cq_protocol.h"
 #include "logo/check_box.h"
+#include "logo/generated/library.h"
+#include "logo/library_image.h"
+#include "ports/motion_store.h"
 #include "net/link_task.h"
 #include "net/log.h"
 
@@ -43,6 +47,8 @@ SemaphoreHandle_t g_box_mx = nullptr;  // the CheckBox: worker (put) and link ta
 SemaphoreHandle_t g_things_mx = nullptr;  // the SkillHub's things list: link task (replaces it) and worker (copies it)
 const core::SkillHub* g_hub = nullptr;
 QueueHandle_t g_jobs = nullptr;
+logo::LibraryImage* g_lib = nullptr;  // the built-in library, compiled once at boot (Tank Logo LLD §31.3)
+std::atomic<bool> g_lib_on{false};    // the developer switch (bridge LLD R37.1): link task sets, worker reads
 
 template <class T>
 T* make(uint32_t caps) {
@@ -59,6 +65,7 @@ logo::Caps caps() {
   c.ai = g_hub != nullptr && core::copyForCheck(*g_hub, g->things, logoThingsLock());
   if (c.ai) c.things = &g->things;
   c.ai_learning = g_hub != nullptr && g_hub->learning();  // Plan Z2b-1: a teach is running (7056)
+  c.library = g_lib_on.load();
   return c;
 }
 
@@ -94,6 +101,14 @@ bool logoWorkerBegin() {
   }
   static logo::CheckBox box(g->checked);
   g_box = &box;
+  g_lib = make<logo::LibraryImage>(MALLOC_CAP_SPIRAM);
+  if (g_lib != nullptr && g_lib->build(logo::gen::kLibrarySource, logo::gen::kLibrarySourceLen, g->space)) {
+    logf("logo: library %u steps, %u words", static_cast<unsigned>(g_lib->n_code), static_cast<unsigned>(g_lib->n_procs));
+  } else if (g_lib != nullptr) {
+    logf("logo: library %u line %u - the tank's Logo FIND stays off", static_cast<unsigned>(g_lib->err),
+         static_cast<unsigned>(g_lib->err_line));
+  }
+  g_lib_on = ports::loadLogoLib() && g_lib != nullptr && g_lib->ok;
   g_busy = xSemaphoreCreateBinary();
   xSemaphoreGive(g_busy);
   g_box_mx = xSemaphoreCreateMutex();
@@ -118,9 +133,12 @@ const logo::CheckSpace& logoSpace() { return g->space; }
 
 uint32_t logoCheck(uint16_t len, const char* name, bool& runnable) {
   const uint32_t t0 = millis();
-  runnable = logo::checkProgram(g->inbox, len, caps(), g->space);
+  const logo::Caps c = caps();
+  runnable = logo::checkProgram(g->inbox, len, c, g->space, g_lib);
   xSemaphoreTake(g_box_mx, portMAX_DELAY);
-  const uint32_t prog = g_box->put(runnable ? &g->space.program : nullptr, name);
+  // Review Focus 3: a switch changed during the check - this program is for the other setting, never run
+  const bool same = g_lib_on.load() == c.library;
+  const uint32_t prog = g_box->put(runnable && same ? &g->space.program : nullptr, name);
   xSemaphoreGive(g_box_mx);
   logf("logo: check %u: %u bytes in %lu ms%s", static_cast<unsigned>(prog), static_cast<unsigned>(len),
        static_cast<unsigned long>(millis() - t0), runnable ? "" : " (not runnable)");
@@ -135,6 +153,21 @@ app::LogoController::Took logoTake(uint32_t prog, logo::Program& out, char* name
 }
 
 void logoBindSkillHub(const core::SkillHub* hub) { g_hub = hub; }
+
+bool logoLibraryOn() { return g_lib_on.load(); }
+
+// Link task (settings, R37.1): saved, then the switch, then the box emptied (a check of the old setting never runs).
+bool logoLibrarySet(bool on) {
+  if (on && (g_lib == nullptr || !g_lib->ok)) return false;
+  if (g_box == nullptr || xSemaphoreTake(g_box_mx, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+  const bool saved = ports::saveLogoLib(on);
+  if (saved) {
+    g_lib_on = on;
+    g_box->clear();
+  }
+  xSemaphoreGive(g_box_mx);
+  return saved;
+}
 
 const core::LockPort& logoThingsLock() {
   static const core::LockPort port{

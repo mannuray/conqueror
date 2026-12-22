@@ -58,7 +58,7 @@ struct World {
   uint32_t now = 1000;
   uint8_t motion = 0;
   bool going = false;  // a GO drives on (Tank Logo LLD §22): it counts as one motion
-  char trace[2048] = "";
+  char trace[16384] = "";  // the library cases' traces are long (30 lost / seen cycles)
 };
 
 void note(World& w, const RunOut& o) {

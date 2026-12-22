@@ -88,8 +88,10 @@ TO $SAW :thing
   OUTPUT $SAW.AT :thing WHERE :thing
 END
 
+; seen outside the play area: never chased (as today's FIND, §196) - its edge comes from MAYBES (sim round 1)
 TO $SAW.AT :thing :spot
-  IFELSE EMPTY? :spot [OUTPUT $SEARCH :thing] [OUTPUT $CLOSEIN :thing :spot]
+  IFELSE EMPTY? :spot [OUTPUT $SEARCH :thing] [
+    IFELSE INAREA? :spot [OUTPUT $CLOSEIN :thing :spot] [OUTPUT $SEARCH :thing]]
 END
 
 ; every move's other ends: seen -> close in, blocked -> stop, the rest (glimpse, nearer, lost, no_room) -> search
@@ -122,14 +124,19 @@ TO $NEAR.CHECK :thing :spot
   IFELSE CHECK :thing :spot [OUTPUT $CLOSEIN :thing :spot] [RULEOUT :spot  OUTPUT $SEARCH :thing]
 END
 
+; where the tank is: asked once per look at the glimpses (each ask waits 100 ms - sim round 1: 178 POS a FIND)
 TO $SEARCH.GLIMPSE :thing :gs
-  IFELSE EMPTY? :gs [OUTPUT $SEARCH.FLOOR :thing UNSEEN] [
-    IFELSE $HERE? FIRST FIRST :gs [OUTPUT $GLIMPSE :thing FIRST :gs] [
-      OUTPUT $SEARCH.GLIMPSE :thing BUTFIRST :gs]]
+  IFELSE EMPTY? :gs [OUTPUT $SEARCH.FLOOR :thing UNSEEN] [OUTPUT $GLIMPSE.FROM :thing :gs POS]
 END
 
-TO $HERE? :spot
-  OUTPUT (((ABS (FIRST :spot) - (FIRST POS)) < 30) AND ((ABS (LAST :spot) - (LAST POS)) < 30))
+TO $GLIMPSE.FROM :thing :gs :at
+  IFELSE EMPTY? :gs [OUTPUT $SEARCH.FLOOR :thing UNSEEN] [
+    IFELSE $HERE? FIRST FIRST :gs :at [OUTPUT $GLIMPSE :thing FIRST :gs] [
+      OUTPUT $GLIMPSE.FROM :thing BUTFIRST :gs :at]]
+END
+
+TO $HERE? :spot :at
+  OUTPUT (((ABS (FIRST :spot) - (FIRST :at)) < 30) AND ((ABS (LAST :spot) - (LAST :at)) < 30))
 END
 
 ; a glimpse [[x y] lo hi]: turn toward it when it is beyond the camera's 90, look at its middle or, when wider
@@ -228,7 +235,8 @@ TO $FOR :s
   IFELSE :s > 6 [OUTPUT 6] [IFELSE :s < 1 [OUTPUT 1] [OUTPUT :s]]
 END
 
-; ---- EXPLORE: the edges of the unseen floor until none is left
+; ---- EXPLORE: the edges of the unseen floor until none is left; an edge is reached from about 40 cm, as
+; today's EXPLORE (sim round 1: driving onto each edge's exact spot took 1.2-1.6x the time)
 TO $EXPLORE.START
   LOOKFOR "
   OUTPUT $EXPLORE.TO EDGES
@@ -236,7 +244,7 @@ END
 
 TO $EXPLORE.TO :edges
   IFELSE EMPTY? :edges [OUTPUT "done] [
-    GOTO FIRST :edges
+    GOTO.NEAR FIRST :edges 35
     IFELSE ENDED = "blocked [OUTPUT "blocked] [
       IFELSE ENDED = "person [WAIT 1  OUTPUT $EXPLORE.TO :edges] [OUTPUT $EXPLORE.TO EDGES]]]
 END

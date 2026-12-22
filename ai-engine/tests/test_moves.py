@@ -843,3 +843,14 @@ def test_a_wide_glimpse_looked_at_both_ends_is_looked_at_again() -> None:
     assert not book.glimpses.looked_again(g)
     book.glimpses.looks.append(((0.3, 0.0), math.radians(60), 2.0))
     assert book.glimpses.looked_again(g)
+
+
+# ---- Plan S2 follow-up tuning: a GOTO.NEAR that ends done looked at its spot from near
+def test_a_goto_near_done_marks_its_spot_looked_at() -> None:
+    """The lens ends near the spot with the camera on it: UNSEEN moves on (the library's floor search reaches a
+    spot from ~40 cm, as today's FIND)."""
+    book = SearchBook()
+    spot = (1.2, 0.6)
+    outs, _ = drive(goto(spot, near_m=0.35, book=book), open_snap(), 30.0)
+    assert end(outs).ended == "done"
+    assert looked_key(spot) in book.looked.cells

@@ -182,8 +182,9 @@ TO $SEARCH.FLOOR :thing :spot
   IFELSE EMPTY? :spot [OUTPUT $GIVEUP :thing 1] [OUTPUT $FLOOR.GO :thing :spot]
 END
 
+; a floor spot is reached from ~40 cm, as today's FIND (sim round 3: giving up took 1.4-2.8x the time)
 TO $FLOOR.GO :thing :spot
-  GOTO :spot
+  GOTO.NEAR :spot 35
   OUTPUT $FLOOR.ENDED :thing :spot ENDED
 END
 

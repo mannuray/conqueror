@@ -122,14 +122,13 @@ bool RunController::due(uint32_t now_ms, RunOut& out) {
   return true;
 }
 
-// The value the kResume after the question pushes: SEE? / INAREA? / FREE? a boolean, HOWFAR a number of cm, a list
+// The value the kResume after the question pushes: SEE? / INAREA? / FREE? / OUTSIDE? a boolean, HOWFAR a number of cm, a list
 // question [] (its list comes through answerList); RULEOUT / MISSED have no kResume (an acknowledgement).
 void RunController::answer(int32_t value) {
   constexpr int32_t kMaxCm = 1000000;  // far beyond any room; keeps value * 1000 in range
   Part& p = cur();
   value = value > kMaxCm ? kMaxCm : (value < -kMaxCm ? -kMaxCm : value);
-  const bool yes_no = p.ask_q == AskQ::kSee || p.ask_q == AskQ::kInarea || p.ask_q == AskQ::kFree;
-  if (yes_no) p.vm->resume(Value{VTag::kBool, value != 0 ? 1 : 0});
+  if (isYesNo(p.ask_q)) p.vm->resume(Value{VTag::kBool, value != 0 ? 1 : 0});
   else if (p.ask_q == AskQ::kHowfar) p.vm->resume(Value{VTag::kNum, value * 1000});
   else p.vm->resume(kEmptyList);
   p.state = RunState::kRunning;

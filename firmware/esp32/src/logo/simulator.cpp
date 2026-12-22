@@ -123,7 +123,7 @@ uint32_t Simulator::skillMs(const Action& a) {
 
 // The preview's answer to a question: FALSE for the yes / no ones, -1 for HOWFAR, [] for the rest (no spot known).
 Value Simulator::answer(AskQ q) {
-  if (q == AskQ::kSee || q == AskQ::kInarea || q == AskQ::kFree) return Value{VTag::kBool, 0};
+  if (isYesNo(q)) return Value{VTag::kBool, 0};
   if (q == AskQ::kHowfar) return Value{VTag::kNum, -1000};
   return kEmptyList;  // RULEOUT / MISSED: nothing pushes it
 }

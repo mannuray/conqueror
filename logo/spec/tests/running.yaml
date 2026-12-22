@@ -793,3 +793,129 @@
   world: {skill_ends: [stop]}
   does: [GOTO 10 0]
   ends: {error: 7040, line: 1}
+
+# ---- Plan S2: the built-in library (Tank Logo LLD §31.2, §31.11) - FIND, FIND?, WANDER and EXPLORE as Tank Logo,
+# with the developer switch on (library: on). `does` lists every question and move the library makes, in order.
+
+- name: library FIND found from memory
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[100, 50]], "skill_ends": [{"ended": "done"}, {"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "GOTO.NEAR 100 50 45 LOOKFOR ball", "CHECK ball 100 50 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "LOOKFOR", "BEEP"]
+  ends: finished
+
+- name: library FIND tries the second remembered spot
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[100, 50], true, [-50, 80]], "skill_ends": [{"ended": "done"}, {"value": false}, {"ended": "done"}, {"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "GOTO.NEAR 100 50 45 LOOKFOR ball", "CHECK ball 100 50 LOOKFOR ball", "RULEOUT 100 50", "REMEMBER ball", "GOTO.NEAR -50 80 45 LOOKFOR ball", "CHECK ball -50 80 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "LOOKFOR", "BEEP"]
+  ends: finished
+
+- name: library FIND found after the look round
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [20, 100]], "skill_ends": [{"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "WHERE ball", "APPROACH ball 30 LOOKFOR ball", "LOOKFOR", "BEEP"]
+  ends: finished
+
+- name: library FIND rules out a maybe that is not it
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [[30, 120]], [], [[30, 120]], true, [], [], [], [], [], [], [], [], [], false], "skill_ends": [{"value": false}, {"ended": "done"}, {"value": false}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GOTO.NEAR 30 120 45 LOOKFOR ball", "CHECK ball 30 120 LOOKFOR ball", "RULEOUT 30 120", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball"]
+  ends: {error: 7050, line: 1}
+  message_has: "I couldn't find the ball."
+
+- name: library FIND gives a maybe up after three missed tries
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [[30, 120]], [], [[30, 120]], true, [[30, 120]], true, [[30, 120]], true, [], [], [], [], [], [], [], [], [], false], "skill_ends": [{"value": false}, {"ended": "no_route"}, {"ended": "no_route"}, {"ended": "no_route"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GOTO.NEAR 30 120 45 LOOKFOR ball", "MISSED 30 120", "MAYBES ball", "GOTO.NEAR 30 120 45 LOOKFOR ball", "MISSED 30 120", "MAYBES ball", "GOTO.NEAR 30 120 45 LOOKFOR ball", "MISSED 30 120", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball"]
+  ends: {error: 7050, line: 1}
+
+- name: library FIND lost then found again
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [20, 100], true, [[25, 110]], [25, 110]], "skill_ends": [{"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "WHERE ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 100", "MAYBES ball", "GOTO.NEAR 25 110 45 LOOKFOR ball", "CHECK ball 25 110 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "LOOKFOR", "BEEP"]
+  ends: finished
+
+- name: library FIND 30 lost and seen again cycles stay shallow
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [20, 100], true, [[20, 100]], true, [[20, 101]], true, [[20, 102]], true, [[20, 103]], true, [[20, 104]], true, [[20, 105]], true, [[20, 106]], true, [[20, 107]], true, [[20, 108]], true, [[20, 109]], true, [[20, 110]], true, [[20, 111]], true, [[20, 112]], true, [[20, 113]], true, [[20, 114]], true, [[20, 115]], true, [[20, 116]], true, [[20, 117]], true, [[20, 118]], true, [[20, 119]], true, [[20, 120]], true, [[20, 121]], true, [[20, 122]], true, [[20, 123]], true, [[20, 124]], true, [[20, 125]], true, [[20, 126]], true, [[20, 127]], true, [[20, 128]], true, [[20, 129]]], "skill_ends": [{"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "lost"}, {"ended": "done"}, {"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "WHERE ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 100", "MAYBES ball", "GOTO.NEAR 20 100 45 LOOKFOR ball", "CHECK ball 20 100 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 100", "MAYBES ball", "GOTO.NEAR 20 101 45 LOOKFOR ball", "CHECK ball 20 101 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 101", "MAYBES ball", "GOTO.NEAR 20 102 45 LOOKFOR ball", "CHECK ball 20 102 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 102", "MAYBES ball", "GOTO.NEAR 20 103 45 LOOKFOR ball", "CHECK ball 20 103 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 103", "MAYBES ball", "GOTO.NEAR 20 104 45 LOOKFOR ball", "CHECK ball 20 104 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 104", "MAYBES ball", "GOTO.NEAR 20 105 45 LOOKFOR ball", "CHECK ball 20 105 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 105", "MAYBES ball", "GOTO.NEAR 20 106 45 LOOKFOR ball", "CHECK ball 20 106 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 106", "MAYBES ball", "GOTO.NEAR 20 107 45 LOOKFOR ball", "CHECK ball 20 107 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 107", "MAYBES ball", "GOTO.NEAR 20 108 45 LOOKFOR ball", "CHECK ball 20 108 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 108", "MAYBES ball", "GOTO.NEAR 20 109 45 LOOKFOR ball", "CHECK ball 20 109 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 109", "MAYBES ball", "GOTO.NEAR 20 110 45 LOOKFOR ball", "CHECK ball 20 110 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 110", "MAYBES ball", "GOTO.NEAR 20 111 45 LOOKFOR ball", "CHECK ball 20 111 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 111", "MAYBES ball", "GOTO.NEAR 20 112 45 LOOKFOR ball", "CHECK ball 20 112 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 112", "MAYBES ball", "GOTO.NEAR 20 113 45 LOOKFOR ball", "CHECK ball 20 113 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "RULEOUT 20 113", "MAYBES ball", "GOTO.NEAR 20 114 45 LOOKFOR ball", "CHECK ball 20 114 LOOKFOR ball", "APPROAC"]
+  ends: finished
+
+- name: library FIND with nothing anywhere ends 7050
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false], "skill_ends": [{"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"ended": "done"}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "SPIN 180 LOOKFOR ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball"]
+  ends: {error: 7050, line: 1}
+  message_has: "I couldn't find the ball."
+
+- name: library FIND seen only outside the area ends 7054
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], true], "skill_ends": [{"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"ended": "done"}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "SPIN 180 LOOKFOR ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball"]
+  ends: {error: 7054, line: 1}
+  message_has: "outside the play area"
+
+- name: library FIND stopped by the sonar ends 7024
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[100, 50]], "skill_ends": ["blocked"]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "GOTO.NEAR 100 50 45 LOOKFOR ball"]
+  ends: {error: 7024, line: 1}
+
+- name: library FIND moves on from an unreachable unseen spot
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [0, 200], true, [], [], [50, 50], [[50, 60]], [50, 60]], "skill_ends": [{"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"ended": "done"}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"ended": "no_route"}, {"ended": "done"}, {"ended": "done"}, {"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "SPIN 180 LOOKFOR ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "GOTO 0 200 LOOKFOR ball", "MISSED 0 200", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "GOTO 50 50 LOOKFOR ball", "MAYBES ball", "GOTO.NEAR 50 60 45 LOOKFOR ball", "CHECK ball 50 60 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "LOOKFOR", "BEEP"]
+  ends: finished
+
+- name: library WANDER waits for a spot
+  version: v1.1
+  library: on
+  source: "WANDER 3  BEEP"
+  world: {"answers": [[], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [100, 100]], "skill_ends": [{"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}, {"ended": "done"}]}
+  does: ["LOOKFOR", "WANDERSPOT", "WAIT 1", "WANDERSPOT", "GOTO.FOR 100 100 2", "WANDERSPOT", "GOTO.FOR 100 100 2", "WANDERSPOT", "GOTO.FOR 100 100 2", "WANDERSPOT", "GOTO.FOR 100 100 2", "WANDERSPOT", "GOTO.FOR 100 100 2", "WANDERSPOT", "GOTO.FOR 100 100 1", "WANDERSPOT", "GOTO.FOR 100 100 1", "WANDERSPOT", "GOTO.FOR 100 100 1", "WANDERSPOT", "GOTO.FOR 100 100 1", "WANDERSPOT", "GOTO.FOR 100 100 1", "WANDERSPOT", "GOTO.FOR 100 100 1", "BEEP"]
+  ends: finished
+
+- name: library EXPLORE goes to each edge
+  version: v1.1
+  library: on
+  source: "EXPLORE  BEEP"
+  world: {"answers": [[[0, 100], [50, 50]], [[50, 50]], []], "skill_ends": [{"ended": "done"}, {"ended": "done"}]}
+  does: ["LOOKFOR", "EDGES", "GOTO 0 100", "EDGES", "GOTO 50 50", "EDGES", "BEEP"]
+  ends: finished
+
+- name: library FIND? true
+  version: v1.1
+  library: on
+  source: "SAY FIND? \"ball"
+  world: {"answers": [[100, 50]], "skill_ends": [{"ended": "done"}, {"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "GOTO.NEAR 100 50 45 LOOKFOR ball", "CHECK ball 100 50 LOOKFOR ball", "APPROACH ball 30 LOOKFOR ball", "LOOKFOR", "SAY TRUE"]
+  ends: finished
+
+- name: library FIND? false
+  version: v1.1
+  library: on
+  source: "SAY FIND? \"ball"
+  world: {"answers": [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false], "skill_ends": [{"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"ended": "done"}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "SPIN 180 LOOKFOR ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball", "LOOKFOR", "SAY FALSE"]
+  ends: finished

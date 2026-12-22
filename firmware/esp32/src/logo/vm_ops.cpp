@@ -236,6 +236,7 @@ void VmOps::call(Vm& vm, const Instr& in) {
   vm.m_frames[vm.m_nf++] =
       Vm::Frame{vm.m_pc, static_cast<uint16_t>(vm.m_sp - in.a), static_cast<int8_t>(in.n), vm.m_nl, vm.m_ni};
   vm.m_pc = vm.m_p->procs[in.n].entry;
+  if (vm.m_nf > vm.m_max_nf) vm.m_max_nf = vm.m_nf;
 }
 
 // A call in tail position (grammar.md §8): the new inputs replace the current frame's, no new frame.

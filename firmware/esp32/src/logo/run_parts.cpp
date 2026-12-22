@@ -90,8 +90,7 @@ RunOut RunController::onAskAnswer(int32_t value, uint32_t now_ms) {
 RunOut RunController::answerList(const core::WireList& wl, uint32_t now_ms) {
   RunOut out;
   Part* p = asking(now_ms);
-  const bool gives_list = p != nullptr && isMapAsk(p->ask_q) && p->ask_q != AskQ::kInarea && p->ask_q != AskQ::kFree &&
-                          p->ask_q != AskQ::kRuleout && p->ask_q != AskQ::kMissed;
+  const bool gives_list = p != nullptr && givesList(p->ask_q);
   if (gives_list) {
     Value v = kEmptyList;
     p->vm->resume(kEmptyList);  // the last answer (a root until replaced) is garbage now: free to collect

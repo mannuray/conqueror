@@ -341,11 +341,11 @@ inline constexpr uint32_t kListCells = 50000;  // the list pool (LLD §28.3)
 // The built-in library (Tank Logo LLD §31): FAIL's codes and the image's own limits
 inline constexpr uint16_t kFailCodes[] = {7024, 7050, 7054};
 inline constexpr uint8_t kFailCodeCount = 3;
-inline constexpr uint16_t kLibCode = 1536;
-inline constexpr uint16_t kLibConsts = 160;
-inline constexpr uint16_t kLibItems = 96;
-inline constexpr uint16_t kLibText = 1536;
-inline constexpr uint8_t kLibProcs = 56;
+inline constexpr uint16_t kLibCode = 944;
+inline constexpr uint16_t kLibConsts = 128;
+inline constexpr uint16_t kLibItems = 32;
+inline constexpr uint16_t kLibText = 864;
+inline constexpr uint8_t kLibProcs = 59;
 
 }  // namespace gen
 }  // namespace logo

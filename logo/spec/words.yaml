@@ -882,7 +882,7 @@ end_words: [done, seen, glimpse, nearer, blocked, person, outside_area, no_route
 # The built-in library (Tank Logo LLD §31): the codes FAIL may end with, and the image's own limits (the host test
 # that builds it checks them; a child's limits above are its own)
 fail_codes: [7024, 7050, 7054]
-library_limits: {code: 1536, consts: 160, items: 96, text: 1536, procs: 56}
+library_limits: {code: 944, consts: 128, items: 32, text: 864, procs: 59}  # Plan S2 Task 8: measured x 1.25
 
 errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. Every refusal has exactly one code (grammar.md §11);
           # a NEG right after a complete value adds the minus hint to any of them (grammar.md §9.1).

@@ -40,6 +40,7 @@ class RunBook:
         self.maybes: dict[str, Candidates] = {}
         self.glimpses: dict[str, GlimpseBook] = {}
         self.visited = VisitLog()
+        self.outside: dict[str, float] = {}  # a thing seen outside the play area -> when (OUTSIDE?)
         self.memo = RunMemo()  # the glimpse pace and CHECK's confirmation, shared by every word (§31.2)
         self.ruled: dict[
             Cell, int
@@ -85,7 +86,9 @@ class RunBook:
     def search_book(self, word: str | None) -> SearchBook:
         """A skill's view of the run's memory: the thing's maybes and glimpses (none: its own)."""
         if word is None:
-            return SearchBook(self.looked, self.edges_reached, visited=self.visited, memo=self.memo)
+            return SearchBook(
+                self.looked, self.edges_reached, visited=self.visited, memo=self.memo, outside=self.outside
+            )
         return SearchBook(
             self.looked,
             self.edges_reached,
@@ -93,7 +96,16 @@ class RunBook:
             self.glimpses_of(word),
             self.visited,
             self.memo,
+            self.outside,
+            word,
         )
+
+    def saw_outside(self, word: str, now_s: float) -> None:
+        """The thing was seen outside the play area (a fix or a maybe): OUTSIDE? "thing is TRUE."""
+        self.outside[word] = now_s
+
+    def confirmed_inside(self, word: str) -> None:
+        self.outside.pop(word, None)
 
     def ruleout(self, spot: XY) -> None:
         """`RULEOUT`: every thing's maybes near the spot are ruled out."""

@@ -396,15 +396,23 @@ class World:
             self.book.visited.visit(at[:2], now)
 
     def _into_book(self, word: str, goal: Goal) -> None:
-        """Between words: this picture's glimpses of the thing sought, and its maybes inside the play area
-        (as a find's own sightings, RoamSkill._sighting)."""
+        """Between words: this picture's glimpses of the thing sought, its maybes inside the play area (as a
+        find's own sightings, RoamSkill._sighting), and a sighting outside it (OUTSIDE?)."""
         p = self.map_run.p
         self.book.glimpses_of(word).add([g for g in p.glimpses() if goal.kind(g.cls)])
+        a = self.book.area
+        now = 0.0 if self.skill_clock is None else self.skill_clock()
         if p.fresh():
-            a = self.book.area
             for spot in maybes_of(p.maybes(), goal.kind):
                 if a is None or math.dist(spot, a[:2]) <= a[2]:
                     self.book.maybes_of(word).add(spot)
+                else:
+                    self.book.saw_outside(word, now)  # OUTSIDE? (AI engine LLD §31.2)
+        if a is not None and any(
+            o.state == "seen" and goal.kind(o.cls) and math.dist((o.x_m, o.y_m), a[:2]) > a[2]
+            for o in self.objects()
+        ):
+            self.book.saw_outside(word, now)
 
     def recent_sightings(self, now_us: int) -> list[Located]:
         """Every class's single sightings captured in the 0.5 s before `now_us` (SEE? / HOWFAR, §25.9)."""

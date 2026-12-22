@@ -15,6 +15,7 @@ import yaml
 
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.word_questions import WorldSnapshot, answer
+from conqueror_ai.app.words import SkillCall, word_skill
 from conqueror_ai.domain.depth import Marks
 from conqueror_ai.domain.drive.chase import LOST_AFTER_S
 from conqueror_ai.domain.drive.costmap import CostSettings
@@ -24,6 +25,7 @@ from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.goals import VISIT_CELL_M, VISIT_NEAR_M, frontier
 from conqueror_ai.domain.drive.limits import DRIVE_TILT_DEG, Limits
 from conqueror_ai.domain.drive.moves import (
+    CONFIRMED_S,
     GOTO_COAST_M,
     GOTO_DONE_M,
     LOOK_SLACK_S,
@@ -414,16 +416,19 @@ def walk(
     person_from_s: float = 0.0,
     maybes: Callable[[float], Sequence[tuple[float, float]]] = lambda _: (),
     tank: SimTank | None = None,
+    t0: float = 0.0,
 ) -> tuple[list[SkillOut], SimTank, float]:
     """Ticks on open floor with a fix and maybes by time and a person standing at `person` from
     `person_from_s`; the nearest the front edge came to the person."""
     snap, outs, nearest = open_snap(), list[SkillOut](), math.inf
     tank = tank or SimTank()
     for i in range(round(seconds / TICK)):
-        t = i * TICK
+        t = t0 + i * TICK
         here = person is not None and t >= person_from_s - 1e-9
         est = person_at(tank.at, person) if here and person is not None else None
-        inp = make_input(at=tank.at, snap=snap, map_ok=True, fix=fix(t), maybes=maybes(t), person=est)
+        inp = make_input(
+            at=tank.at, snap=snap, map_ok=True, fix=fix(t - t0), maybes=maybes(t - t0), person=est
+        )
         o = m.tick(t, inp)
         outs.append(o)
         if o.result is not None:
@@ -713,3 +718,94 @@ def test_a_glimpse_ends_a_move_at_most_once_per_3_s() -> None:
     g3 = Glimpse("ball", tank.at[:2], math.radians(100), math.radians(120), 0)
     outs, _ = drive(m, open_snap(), 1.0, tank, t0=13.1, glimpses=[g3])
     assert end(outs).ended == "glimpse" and len(outs) == 1
+
+
+# ---- CHECK's confirmation carried into APPROACH (Plan S2 Task 2, AI engine LLD §31.2)
+DIM_BALL = (0.55, 0.1)  # CHECK confirms it from the start (the lens 0.48 m away); APPROACH 28 cm drives on
+
+
+def _checked(book: SearchBook) -> tuple[SimTank, float]:
+    outs, tank, _ = walk(CheckMove(LIM, DIM_BALL, book=book, word="ball"), 5.0, maybes=lambda _: [DIM_BALL])
+    assert end(outs).value is True
+    return tank, (len(outs) - 1) * TICK
+
+
+def test_check_true_on_a_dim_ball_then_approach_reaches_it() -> None:
+    """Seen only as maybes (no tracker fix): CHECK says TRUE, and APPROACH right after chases the spot."""
+    book = SearchBook(memo=RunMemo())
+    tank, t_end = _checked(book)
+    a = ApproachMove(Planner(LIM), 0.28, book=book, word="ball")
+    outs, tank, _ = walk(a, 20.0, maybes=lambda _: [DIM_BALL], tank=tank, t0=t_end + TICK)
+    assert end(outs).ended == "done"
+    assert Planner(LIM).lens_distance(tank.at, DIM_BALL) <= 0.28 + 0.05
+
+
+def test_an_old_confirmation_is_not_chased() -> None:
+    book = SearchBook(memo=RunMemo())
+    tank, t_end = _checked(book)
+    a = ApproachMove(Planner(LIM), 0.28, book=book, word="ball")
+    outs, _, _ = walk(a, 20.0, maybes=lambda _: [DIM_BALL], tank=tank, t0=t_end + CONFIRMED_S + 0.1)
+    assert end(outs).ended == "lost"
+
+
+def test_another_things_confirmation_is_not_chased() -> None:
+    book = SearchBook(memo=RunMemo())
+    tank, t_end = _checked(book)
+    a = ApproachMove(Planner(LIM), 0.28, book=book, word="cup")
+    outs, _, _ = walk(a, 20.0, maybes=lambda _: [DIM_BALL], tank=tank, t0=t_end + TICK)
+    assert end(outs).ended == "lost"
+
+
+# ---- OUTSIDE? and the waiting AREA (Plan S2 Task 3, AI engine LLD §31.2)
+def test_a_maybe_outside_counts_too() -> None:
+    """A move's fresh maybe outside the play area is not a candidate (as today) but the book knows of it."""
+    b = _run_book()
+    book = b.search_book("ball")
+    m = goto((0.8, 0.0), look_for=True, area_c=(0.0, 0.0, 1.0), book=book)
+    drive(m, open_snap(), 1.0, maybes=[(1.6, 0.0)])
+    assert not book.candidates.pending()
+    assert "ball" in b.outside
+
+
+def test_a_check_true_inside_clears_outside() -> None:
+    b = _run_book()
+    b.saw_outside("ball", 1.0)
+    book = b.search_book("ball")
+    outs, _, _ = walk(CheckMove(LIM, DIM_BALL, book=book, word="ball"), 5.0, maybes=lambda _: [DIM_BALL])
+    assert end(outs).value is True
+    assert "ball" not in b.outside
+
+
+def test_an_approach_done_clears_outside() -> None:
+    b = _run_book()
+    b.saw_outside("ball", 1.0)
+    book = b.search_book("ball")
+    ball = (1.5, 0.3)
+    outs, _, _ = walk(
+        ApproachMove(Planner(LIM), 0.5, book=book, word="ball"), 40.0, lambda _: TargetFix(1, *ball, 0.0)
+    )
+    assert end(outs).ended == "done"
+    assert "ball" not in b.outside
+
+
+def test_a_move_started_before_the_first_pose_keeps_a_waiting_area() -> None:
+    """The S1 review's minor: AREA asked before any pose, a GOTO built at once (no centre yet) - at its first
+    tick at (2, 0) the area is round there, and the run book's ring is the same one."""
+    b = RunBook()
+    b.start(1)
+    b.ask_area(1.0, None)
+    call = SkillCall("goto", None, None, (3.5, 0.0), 1.0, None)
+    m = word_skill(call, LIM, None, None, 0, b.search_book(None))
+    assert isinstance(m, GotoMove)
+    b.on_pose(Pose(0, 2.0, 0.0, 0.0, 0.0, 0.0))
+    o = m.tick(0.0, make_input(at=(2.0, 0.0, 0.0), snap=open_snap(), map_ok=True))
+    assert o.ended == "outside_area"
+    assert m.area == (2.0, 0.0, 1.0) and b.area == (2.0, 0.0, 1.0)
+
+
+@pytest.mark.parametrize("skill", ["spin", "lookstill", "approach", "check", "goto_near"])
+def test_every_move_keeps_a_waiting_area(skill: str) -> None:
+    call = SkillCall(skill, "ball", None, (0.5, 0.0), 1.0, None, deg=90.0, pan=0.0, ms=800, near_m=0.5)
+    m = word_skill(call, LIM, None, None, 0, SearchBook())
+    m.tick(0.0, make_input(at=(2.0, 0.0, 0.0), snap=open_snap(), map_ok=True))
+    assert m.area == (2.0, 0.0, 1.0)  # type: ignore[attr-defined]

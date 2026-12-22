@@ -298,3 +298,25 @@ def test_copy_book_waits_for_the_tick() -> None:
     finally:
         done.set()
         t.join()
+
+
+# ---- OUTSIDE? (Plan S2 Task 3)
+def test_outside_after_a_sighting_outside_the_area() -> None:
+    book = book_at()
+    book.area = (0.0, 0.0, 1.0)
+    assert answer("outside?", "ball", snap_of(room()), book) is False
+    book.saw_outside("ball", 3.0)
+    assert answer("outside?", "ball", snap_of(room()), book) is True
+    assert answer("outside?", "cup", snap_of(room()), book) is False
+
+
+def test_outside_cleared_once_confirmed_inside() -> None:
+    book = book_at()
+    book.saw_outside("ball", 3.0)
+    book.confirmed_inside("ball")
+    assert answer("outside?", "ball", snap_of(room()), book) is False
+
+
+def test_outside_is_a_thing_question() -> None:
+    """An unknown thing is refused as for the other thing questions (unknown_thing, the bridge's 7053)."""
+    assert "outside?" in wq.THING_QUESTIONS and "outside?" in wq.QUESTIONS

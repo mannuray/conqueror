@@ -70,3 +70,16 @@ def test_between_words_a_visit_is_recorded_once_a_second() -> None:
     now[0] = 5.0
     w.on_sim(s.step(5.0))
     assert sorted(w.book.visited.visits.values()) == [pytest.approx(2.0)]  # a word records its own
+
+
+def test_between_words_a_sighting_outside_the_area_is_kept() -> None:
+    """The World sees the ball 1.6 m away with AREA 1: OUTSIDE? "ball is TRUE (Plan S2 Task 3)."""
+    w, s = world(), sim(ball=(1.6, 0.0))
+    w.book.start(1)
+    w.book.look_for = "ball"
+    w.on_sim(s.step(0.1))
+    w.book.area = (0.0, 0.0, 1.0)
+    assert "ball" not in w.book.outside
+    for k in range(3):
+        w.on_sim(s.step(0.1 * (k + 2)))
+    assert "ball" in w.book.outside

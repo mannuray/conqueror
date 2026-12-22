@@ -27,6 +27,7 @@ from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.goals import DestinationGoal, ExploreGoal, PointGoal, SearchGoal, WanderGoal
+from conqueror_ai.domain.drive.maybe_fix import maybe_fix
 from conqueror_ai.domain.drive.phases import RoamState
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
@@ -316,12 +317,8 @@ class RoamSkill:
         if fix is not None:  # the tracker's own fix always wins over one made from maybes
             self._maybe_fix = None
         elif (m := self._maybe_fix) is not None:  # each maybe at it moves it there, seen now (§24.5)
-            near = [p for p in maybes if math.dist(p, (m.x_m, m.y_m)) <= SAME_SPOT_M]
-            if near and used:  # only a new, still picture says it was seen now (Z9 final review M1; a
-                # turning picture's maybe is placed roughly - it makes candidates, not a chase target, §25)
-                self._maybe_seen_s = now_s
-                m = TargetFix(-1, near[-1][0], near[-1][1], 0.0)
-            self._maybe_fix = fix = TargetFix(-1, m.x_m, m.y_m, max(0.0, now_s - self._maybe_seen_s))
+            fix, self._maybe_seen_s = maybe_fix(m, self._maybe_seen_s, maybes, used, now_s)
+            self._maybe_fix = fix
         if self.mode == "point":
             return self._point(now_s, inp, fix)
         out = self._tick(now_s, at, snap, fix, sonar_m, map_ok, cam_still)

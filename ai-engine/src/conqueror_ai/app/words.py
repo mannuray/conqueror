@@ -82,6 +82,12 @@ class Make:
         return None if c.area_m is None or c.centre is None else (*c.centre, c.area_m)
 
     @property
+    def area_wait_m(self) -> float | None:
+        """An AREA asked before the run's first pose: its radius, round the move's own first pose."""
+        c = self.call
+        return c.area_m if c.centre is None else None
+
+    @property
     def point(self) -> tuple[float, float]:
         if self.call.point is None:
             raise ValueError(f"{self.call.skill} needs a point")
@@ -138,6 +144,7 @@ def _goto(m: Make) -> Skill:
         for_s=c.seconds if c.skill == "goto_for" else None,
         look_for=c.look_for is not None,
         area=m.area,
+        area_wait_m=m.area_wait_m,
         book=m.book,
         cost=m.cost,
         rng=m.rng,
@@ -146,7 +153,15 @@ def _goto(m: Make) -> Skill:
 
 def _approach(m: Make) -> Skill:
     near = m.call.near_m or m.planner.lim.stop_range_m
-    return ApproachMove(m.planner, near, area=m.area, book=m.book, cost=m.cost)
+    return ApproachMove(
+        m.planner,
+        near,
+        area=m.area,
+        area_wait_m=m.area_wait_m,
+        book=m.book,
+        cost=m.cost,
+        word=m.call.word,
+    )
 
 
 def _spin(m: Make) -> Skill:
@@ -155,6 +170,7 @@ def _spin(m: Make) -> Skill:
         m.call.deg or 0.0,
         look_for=m.call.look_for is not None,
         area=m.area,
+        area_wait_m=m.area_wait_m,
         book=m.book,
         cost=m.cost,
     )
@@ -163,11 +179,21 @@ def _spin(m: Make) -> Skill:
 def _lookstill(m: Make) -> Skill:
     c = m.call
     look = c.look_for is not None
-    return LookStillMove(m.planner.lim, c.pan or 0.0, c.ms or 0, look_for=look, area=m.area, book=m.book)
+    return LookStillMove(
+        m.planner.lim,
+        c.pan or 0.0,
+        c.ms or 0,
+        look_for=look,
+        area=m.area,
+        area_wait_m=m.area_wait_m,
+        book=m.book,
+    )
 
 
 def _check(m: Make) -> Skill:
-    return CheckMove(m.planner.lim, m.point, area=m.area, book=m.book)
+    return CheckMove(
+        m.planner.lim, m.point, area=m.area, area_wait_m=m.area_wait_m, book=m.book, word=m.call.word
+    )
 
 
 def _game(m: Make) -> Skill:

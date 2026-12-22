@@ -307,11 +307,19 @@ _PLAIN: dict[str, Callable[[_Ask], list[object]]] = {
     "edges": _edges,
     "wanderspot": _wanderspot,
 }
-_BY_THING: dict[str, Callable[[_Ask, str], list[object]]] = {
+
+
+def _outside(a: _Ask, word: str) -> bool:
+    """Seen only outside the play area this run (and not found inside since): AI engine LLD §31.2."""
+    return word in a.book.outside
+
+
+_BY_THING: dict[str, Callable[[_Ask, str], Answer]] = {
     "where": _where,
     "remember": _remember,
     "maybes": _maybes,
     "glimpses": _glimpses,
+    "outside?": _outside,
 }
 _BY_SPOT: dict[str, Callable[[_Ask, XY], Answer]] = {"free?": _free}
 THING_QUESTIONS = frozenset(_BY_THING)

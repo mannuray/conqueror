@@ -865,3 +865,30 @@ def test_a_goto_near_already_near_marks_its_spot_looked_at() -> None:
     assert end(outs).ended == "done"
     assert math.dist(tank.at[:2], (0.0, 0.0)) < 0.05  # it did not drive
     assert looked_key(spot) in book.looked.cells
+
+
+def test_a_goto_adds_no_edge_maybe_where_the_run_gave_up() -> None:
+    """Sim round 5: the edge spot of a thing seen outside the area was checked and ruled out; seen outside
+    again on the way, the GOTO made it a maybe afresh and ended `nearer` ~600 times - MAYBES never offers a
+    spot given up, and the move does not make one there either."""
+    book = SearchBook(given_up=[(1.2, 0.0)])  # the edge spot toward (3, 0), EDGE_IN_M inside the 1.5 m area
+    fix = TargetFix(1, 3.0, 0.0, 0.0)
+    outs, _ = drive(
+        goto((-1.0, 0.0), look_for=True, area_c=(0.0, 0.0, 1.5), book=book), open_snap(), 30.0, fix=fix
+    )
+    assert end(outs).ended == "done"
+    assert book.candidates.pending() == []
+
+
+def test_a_glimpse_toward_the_gotos_own_spot_is_not_new() -> None:
+    """Sim round 5: driving to a spot toward the thing, glimpses of it ended the move every 3 s (~55 times);
+    as RoamSkill, a glimpse at the spot being driven to is that one, not something new."""
+    g = Glimpse("ball", (0.3, 0.0), math.radians(-10), math.radians(10), 0)
+    outs, _ = drive(goto((2.0, 0.0), look_for=True), open_snap(), 30.0, glimpses=[g], from_s=1.0)
+    assert end(outs).ended == "done"
+
+
+def test_a_words_log_keeps_the_spots_given_up() -> None:
+    """A replay starts from the same memory: the spots given up change what a move does (sim round 5)."""
+    book = SearchBook(given_up=[(1.2, 0.0)])
+    assert SearchBook.from_json(book.to_json([]), []).given_up == [(1.2, 0.0)]

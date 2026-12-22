@@ -269,7 +269,9 @@ class GotoMove(_Move):
         d = math.dist((fix.x_m, fix.y_m), a[:2])
         if d > a[2]:
             k = (a[2] - EDGE_IN_M) / d
-            self.book.candidates.add((a[0] + (fix.x_m - a[0]) * k, a[1] + (fix.y_m - a[1]) * k))
+            edge = (a[0] + (fix.x_m - a[0]) * k, a[1] + (fix.y_m - a[1]) * k)
+            if not self.book.gave_up(edge):  # ruled out there: not a maybe again (sim round 5, §305.2)
+                self.book.candidates.add(edge)
 
     def _end_cam(self, at: XYTh) -> tuple[float, float]:
         if self.near_m is None:
@@ -289,7 +291,7 @@ class GotoMove(_Move):
 
     def _new_glimpse(self, inp: SkillInput) -> bool:
         c = self.book.candidates
-        spots = [p.spot for p in c.pending()] + c.ruled_out()
+        spots = [p.spot for p in c.pending()] + c.ruled_out() + [self.to]  # the spot driven to, as RoamSkill
         return any(
             not glimpse_known(g, spots) and not self.book.glimpses.looked_again(g) for g in inp.glimpses
         )

@@ -231,7 +231,10 @@ def _maybes(a: _Ask, word: str) -> list[object]:
             d = math.dist(p, area[:2])
             if kind(c) and d > area[2]:
                 k = (area[2] - EDGE_IN_M) / d
-                points.append((area[0] + (p[0] - area[0]) * k, area[1] + (p[1] - area[1]) * k))
+                edge = (area[0] + (p[0] - area[0]) * k, area[1] + (p[1] - area[1]) * k)
+                # made afresh per picture: a RULEOUT there crosses it off too (Plan S2, found by the sim)
+                if all(math.dist(edge, r) > RULE_M for r in a.book.ruled_spots):
+                    points.append(edge)
     return list[object](a.nearest(_distinct(points), SPOTS_MAX))
 
 

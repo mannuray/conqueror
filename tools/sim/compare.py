@@ -1,10 +1,11 @@
 """The sim comparison (AI engine LLD §31.6, Plan S1): a set of cases run through the laptop Logo runner.
 
-    python tools/sim/compare.py SET.yaml --library off --out DIR [--only CASE]
+    python tools/sim/compare.py SET.yaml --library off|on|both --out DIR [--only CASE]
 
 Each case: a free port, host_link.py (the runner), `cq-drive serve --sim ROOM`, a wall limit of the
 word's limit + 120 s (then `timeout`). Writes DIR/results.jsonl (one line per case and version) and
-DIR/table.md. Real time: run it on a quiet laptop (README.md) - a 7052 while the laptop starved a canary
+DIR/table.md; `both` runs each case off then on (the same seed) and the table gains a pass column (Tank Logo
+LLD §31.9). Real time: run it on a quiet laptop (README.md) - a 7052 while the laptop starved a canary
 process (a wake > 100 ms late) is marked `stalled`, not a result.
 """
 
@@ -33,7 +34,9 @@ ENGINE_DIR = TOP / "ai-engine"
 ROOMS = ENGINE_DIR / "sim" / "rooms"
 EDGE_M = 0.25  # a thing this near the area's edge may be located either side (play tolerance)
 PAUSE_WINDOW_S = 1.5  # a late canary wake this long before a 7052 marks it stalled
-RESULT = re.compile(r"sim: word \S+ \S+ result (\S+) touches (\d+) visited (\d+) edges_left (\d+)")
+RESULT = re.compile(r"sim: word \S+ \S+ result (\S+) touches (\d+) visited (\d+) edges_left (-?\d+)")
+TOTAL = re.compile(r"sim: total touches (\d+) visited (\d+)")  # the engine's run totals, once a second
+SLOWER_MAX = 1.2  # the library may take this much longer than today's word (Tank Logo LLD §31.9)
 
 
 @dataclass(frozen=True)
@@ -157,8 +160,17 @@ def _row(case: Case, version: str, seconds: float) -> dict[str, Any]:
 
 
 def _read_engine(log: Path, row: dict[str, Any]) -> None:
-    for m in RESULT.finditer(log.read_text() if log.exists() else ""):
-        row["touches"], row["visited"], row["edges_left"] = int(m[2]), int(m[3]), int(m[4])
+    """The run's touches and cells visited (each word's line gives its own; a library run is many words), the
+    last word's edges left; the engine's last total line, when there is one, counts a word the bridge ended too."""
+    text = log.read_text() if log.exists() else ""
+    words = list(RESULT.finditer(text))
+    if words:
+        row["touches"] = sum(int(m[2]) for m in words)
+        row["visited"] = sum(int(m[3]) for m in words)
+        row["edges_left"] = int(words[-1][4])
+    totals = list(TOTAL.finditer(text))
+    if totals:
+        row["touches"], row["visited"] = int(totals[-1][1]), int(totals[-1][2])
 
 
 def run_case(
@@ -232,12 +244,39 @@ def _cell(r: dict[str, Any] | None) -> str:
     return ", ".join(parts)
 
 
-def table(rows: list[dict[str, Any]]) -> str:
+def verdict(case: Case, off: dict[str, Any], on: dict[str, Any]) -> str:
+    """Tank Logo LLD §31.9: the library's run against today's - the same result, at most SLOWER_MAX x the time,
+    no touch; WANDER visits at least as many cells; EXPLORE leaves no edge where today's left none. A laptop
+    stall (7052 `stalled`) on either side says nothing: run it again."""
+    if "stalled" in (off.get("why"), on.get("why")):
+        return "again"
+    fails: list[str] = []
+    if on["code"] != off["code"]:
+        fails.append(f"ended {on['code']}, today {off['code']}")
+    if on["seconds"] > SLOWER_MAX * off["seconds"] + 1e-9:
+        fails.append(f"{on['seconds'] / max(off['seconds'], 1e-9):.2f}x the time")
+    if (on.get("touches") or 0) > 0:
+        fails.append(f"touches {on['touches']}")
+    if case.word == "wander" and (on.get("visited") or 0) < (off.get("visited") or 0):
+        fails.append(f"visited {on.get('visited')} < {off.get('visited')}")
+    if case.word == "explore" and off.get("edges_left") == 0 and on.get("edges_left") != 0:
+        fails.append(f"edges left {on.get('edges_left')}")
+    return "pass" if not fails else "fail: " + "; ".join(fails)
+
+
+def table(rows: list[dict[str, Any]], by_name: dict[str, Case] | None = None) -> str:
+    """One row per case, one column per version; with both versions and the cases, a pass column."""
     versions = list(dict.fromkeys(r["version"] for r in rows))
     by: dict[tuple[str, str], dict[str, Any]] = {(r["case"], r["version"]): r for r in rows}
-    lines = ["| case | " + " | ".join(versions) + " |", "|---|" + "---|" * len(versions)]
+    both = by_name is not None and versions == ["off", "on"]
+    head = versions + (["pass"] if both else [])
+    lines = ["| case | " + " | ".join(head) + " |", "|---|" + "---|" * len(head)]
     for case in dict.fromkeys(r["case"] for r in rows):
-        lines.append(f"| {case} | " + " | ".join(_cell(by.get((case, v))) for v in versions) + " |")
+        cells = [_cell(by.get((case, v))) for v in versions]
+        if both and by_name is not None:
+            off, on = by.get((case, "off")), by.get((case, "on"))
+            cells.append("" if off is None or on is None else verdict(by_name[case], off, on))
+        lines.append(f"| {case} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
@@ -248,22 +287,22 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--only", default=None, help="one case by name")
     args = p.parse_args()
-    if args.library != "off":
-        sys.exit("no library yet (Plan 2): --library off")
     s = load_set(args.set)
     todo = [c for c in cases(s) if args.only in (None, c.name)]
     if not todo:
         sys.exit(f"no case {args.only}")
     args.out.mkdir(parents=True, exist_ok=True)
+    versions = ["off", "on"] if args.library == "both" else [args.library]
     rows: list[dict[str, Any]] = []
     with (args.out / "results.jsonl").open("a") as f:
         for c in todo:
-            row = run_case(c, "off", args.out, seed=int(s.get("seed", 0)))
-            rows.append(row)
-            f.write(json.dumps(row) + "\n")
-            f.flush()
-            print(json.dumps(row), flush=True)
-    (args.out / "table.md").write_text(table(rows))
+            for v in versions:
+                row = run_case(c, v, args.out, seed=int(s.get("seed", 0)))
+                rows.append(row)
+                f.write(json.dumps(row) + "\n")
+                f.flush()
+                print(json.dumps(row), flush=True)
+    (args.out / "table.md").write_text(table(rows, {c.name: c for c in todo}))
 
 
 if __name__ == "__main__":

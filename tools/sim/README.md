@@ -45,3 +45,15 @@ ai-engine/.venv/bin/python tools/sim/compare.py tools/sim/sets/today.yaml --libr
 
 42 cases (AI engine LLD §31.6.1), about 45 min. `results.jsonl` and `table.md` are kept in git; the per-case folders
 (`run.jsonl`, `engine.log`, `canary.log`) stay on the laptop.
+
+### Today's words against the tank's Logo library (Plan S2)
+
+```bash
+ai-engine/.venv/bin/python tools/sim/compare.py tools/sim/sets/today.yaml --library both --out ai-engine/sim/results/<date>-library
+```
+
+`both` runs each case off (today's engine words) then on (`cq-logo-run --library on`: FIND / WANDER / EXPLORE from
+`logo/library/library.logo`), the same seed, about 1.5 h. `table.md` gains a **pass** column (Tank Logo LLD §31.9):
+the same result, at most 1.2x today's time, no touch; WANDER visits at least as many cells; EXPLORE leaves no edge
+where today's left none. `again` = a laptop stall (7052 `stalled`) on either side: run that case again. A library run
+is many engine words: touches and cells are the run's totals (the engine prints `sim: total ...` once a second).

@@ -4953,3 +4953,5 @@ written, to run natively on `plan-s11-library` with one final review. Its plan-t
    (untested boundary); a run error inside the library names library words; LLD §31.6's "rename to copy" hint is not
    on `/logo`; a `static_assert(kWordCount < 256)` for the compiler's word cast; `/settings` shows a switch change only
    on the page that made it. The three round-3 runs that reached 300 s were not re-run after these fixes.
+8. **Merged into main 2026-12-22** (owner: "yes"), after the final review's fixes (`1fba3ff`). The switch `logo_lib`
+   stays off by default; the next step is the owner's choice of what to tune before the floor checks with it on.

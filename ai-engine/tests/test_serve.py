@@ -897,6 +897,26 @@ async def test_request_before_first_pose_is_no_frame(bridge: FakeBridge) -> None
         await s.close()
 
 
+async def test_a_question_at_the_runs_start_waits_for_its_first_pose(bridge: FakeBridge) -> None:
+    """Plan S2 (found by the sim): the library's first question comes ~10 ms after `skill_run`, before the
+    run's first pose - it waits for that pose (up to FRAME_WAIT_S), it is not no_frame (7052)."""
+    from conqueror_ai.app.asker import FRAME_WAIT_S
+    from conqueror_ai.domain.types import Pose
+
+    w = world()  # no telemetry yet
+    s = await serving(bridge, w=w)
+    try:
+        await bridge.to_skill_server({"t": "skill_run", "run": 1})
+        await bridge.to_skill_server({"t": "skill_ask", "id": 2, "run": 1, "q": "pos"})
+        await asyncio.sleep(FRAME_WAIT_S / 3)
+        assert msgs(bridge, "skill_failed") == []
+        s.app.book.on_pose(Pose(0, 0.0, 0.0, 0.0, 0.0, 0.0))  # the first pose comes
+        await until(lambda: len(msgs(bridge, "skill_answer")) == 1)
+        assert msgs(bridge, "skill_answer")[0]["id"] == 2 and msgs(bridge, "skill_failed") == []
+    finally:
+        await s.close()
+
+
 async def test_no_frame_only_for_frame_words(bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch) -> None:
     """Review Focus 3: an engine restarted mid-run (it missed `skill_run 4`): frame words end no_frame (7052),
     SEE? and FIND, which carry no run, still work."""

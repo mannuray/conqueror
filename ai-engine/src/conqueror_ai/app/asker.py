@@ -28,6 +28,12 @@ async def quietly(msg: Awaitable[None]) -> None:
         await msg
 
 
+FRAME_WAIT_S = (
+    0.5  # a question of the run just started waits this long for its first pose (the bridge waits 1 s)
+)
+FRAME_POLL_S = 0.02
+
+
 class Clock(Protocol):
     """Perception's clocks as the questions use them."""
 
@@ -131,9 +137,17 @@ class Asker:
         self.notes.note({**_ask_note(ev), "failed": reason})
         await quietly(self.link.failed(ev.id, reason, ev.thing if reason == "unknown_thing" else ""))
 
+    async def _run_ready(self, run: int) -> bool:
+        """The run's frame is known - for the run just started, after waiting up to FRAME_WAIT_S for its first
+        pose (Plan S2, found by the sim: the library asks ~10 ms after `skill_run`). Another run: at once."""
+        t_end = time.monotonic() + FRAME_WAIT_S
+        while not self.book.ready(run) and run == self.book.run and time.monotonic() < t_end:
+            await asyncio.sleep(FRAME_POLL_S)
+        return self.book.ready(run)
+
     async def on_ask(self, ev: Ask) -> None:
         if ev.run is not None:  # a map question (LLD §29.4): in the run's frame
-            if not self.book.ready(ev.run):
+            if not await self._run_ready(ev.run):
                 await self._failed(ev, "no_frame")
                 return
             await self._map_answer(ev)

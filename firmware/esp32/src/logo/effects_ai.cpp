@@ -17,7 +17,7 @@ bool Mapper::word(uint8_t i, const char* type) {
   uint16_t len = 0;
   const char* s = m_p.wordText(m_e.args[i].n, len);
   if (len == 0) {  // an empty word is not a thing (an empty {value} would drop the whole message)
-    const DiagArg a[] = {{"word", gen::kWords[m_word].name}, {"type", "a thing"}, {"value", "an empty word"}};
+    const DiagArg a[] = {{"word", name()}, {"type", "a thing"}, {"value", "an empty word"}};
     return fail(7012, a, 3);
   }
   if (len >= sizeof m_out.thing) {
@@ -62,7 +62,7 @@ bool Mapper::spot(uint8_t i) {
     }
   }
   if (n != 2) {
-    const DiagArg a[] = {{"word", gen::kWords[m_word].name}};
+    const DiagArg a[] = {{"word", name()}};
     return fail(7067, a, 1);
   }
   m_out.x_cm = static_cast<int16_t>(whole(xy[0]));

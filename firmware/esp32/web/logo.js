@@ -326,10 +326,17 @@ var LogoCore = (function () {
     return out;
   }
 
+  // Opening the tank's own library (Tank Logo LLD §31.6): how to change a copy - its names are the tank's own.
+  function openHint(p) {
+    return p && p.library ? "The tank's own FIND / WANDER / EXPLORE. To change it: SAVE AS, then rename TO FIND, " +
+      "TO WANDER, TO EXPLORE, TO FIND? and every $ word (your words cannot start with $)." : "";
+  }
+
   // The camera streams only while it can be seen.
   function cameraWanted(wide, hiddenByUser, pageHidden) { return wide && !hiddenByUser && !pageHidden; }
 
   return {
+    openHint: openHint,
     wordIndex: wordIndex, ownWords: ownWords, colour: colour, insertWord: insertWord, Drafts: Drafts,
     fitView: fitView, toScreen: toScreen, plannedRuns: plannedRuns, plannedAreas: plannedAreas, areaExtent: areaExtent, CheckScheduler: CheckScheduler, RequestQueue: RequestQueue,
     runBarStart: runBarStart, runBar: runBar, canRun: canRun, locked: locked, endText: endText, NACK_TEXT: NACK_TEXT,

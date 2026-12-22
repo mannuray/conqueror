@@ -226,7 +226,8 @@ void SettingsController::onLogoLib(int fd, int32_t id, bool on) {
     return m_out.nack(fd, id, core::BridgeReason::kUnavailable);
   }
   m_out.to(fd, core::jsonConfirmed(m_out.buf(), m_out.cap(), "logo_lib"));
-  m_h.send_calib(fd);
+  const core::WsClients& ws = m_out.clients();  // every open page shows the switch as it now is
+  for (size_t i = 0; i < ws.count(); ++i) m_h.send_calib(ws.fdAt(i));
 }
 
 void SettingsController::applyWifi(core::PendingChange& ch) {

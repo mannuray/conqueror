@@ -557,7 +557,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
         setText(d.text); drafts.keep(name, d.text, r.data);
         if (d.saved !== r.data) log(name + " was changed on the tank since your draft - SAVE keeps your draft.", "end");
       } else setText(r.data);
-      showProgs();
+      showProgs(); if (L.openHint(p)) log(L.openHint(p), "end");  // the tank's own library: how to change a copy
     });
   }
   $("pnew").addEventListener("click", function () { openProg(NEW); });

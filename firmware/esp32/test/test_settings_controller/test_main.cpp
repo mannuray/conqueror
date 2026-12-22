@@ -117,13 +117,34 @@ void test_logo_lib_without_the_image_is_unavailable() {
   TEST_ASSERT_FALSE(g_logo_lib);
 }
 
+// Plan S2 follow-up (final review minor): every open page sees the switch change (its calib message), not only the
+// page that made it.
+std::vector<int> g_calib_fds;
+void test_logo_lib_change_goes_to_every_page() {
+  g_driver = 3;
+  g_calib_fds.clear();
+  app::SettingsController::Hooks h{};
+  // the setUp hooks, with send_calib recording where it goes
+  h.motion_active = [] { return false; };
+  h.ota = [] { return false; };
+  h.driver_fd = [] { return g_driver; };
+  h.send_calib = [](int fd) { g_calib_fds.push_back(fd); };
+  h.logo_running = [] { return false; };
+  h.set_logo_lib = [](bool on) { return (g_logo_lib = on), true; };
+  sc->setHooks(h);
+  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  TEST_ASSERT_EQUAL(2, static_cast<int>(g_calib_fds.size()));
+  TEST_ASSERT_EQUAL(3, g_calib_fds[0]);
+  TEST_ASSERT_EQUAL(4, g_calib_fds[1]);
+}
+
 void test_logo_lib_is_set_at_once_and_confirmed() {
   g_driver = 3;
   sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(g_logo_lib);  // no button press
   TEST_ASSERT_FALSE(has(3, "\"t\":\"confirm\""));
   TEST_ASSERT_TRUE(has(3, "\"confirmed\""));
-  TEST_ASSERT_EQUAL(1, g_calib_sent);
+  TEST_ASSERT_EQUAL(2, g_calib_sent);  // both open pages (fd 3 and 4) get the new calib
   sc->onCalib(3, 3, P("{\"t\":\"calib\",\"logo_lib\":false,\"id\":3}"), 1100);
   TEST_ASSERT_FALSE(g_logo_lib);
 }
@@ -362,5 +383,6 @@ int main() {
   RUN_TEST(test_logo_lib_while_a_program_runs_is_busy);
   RUN_TEST(test_logo_lib_without_the_image_is_unavailable);
   RUN_TEST(test_logo_lib_is_set_at_once_and_confirmed);
+  RUN_TEST(test_logo_lib_change_goes_to_every_page);
   return UNITY_END();
 }

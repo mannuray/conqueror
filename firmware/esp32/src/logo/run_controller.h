@@ -138,6 +138,7 @@ class RunController : private RootVisitor {
   bool moveEnded(SkillEnd e, const MoveEnd& m);  // a new move's end that goes to ENDED: true (the program goes on)
   void sendAsk(uint32_t now_ms, RunOut& out);  // the kAsk goes out now (see kAskGapMs)
   bool libMark(const Action& a, RunOut& out);  // LIB_ENTER / LIB_LEAVE (Tank Logo LLD §31.5)
+  bool libEnter();
   bool active() const { return m_parts[0].state != RunState::kIdle && m_parts[0].state != RunState::kEnded; }
 
   Part m_parts[2];
@@ -165,10 +166,12 @@ class RunController : private RootVisitor {
   struct LibSave {
     gen::EndWord ended = gen::EndWord::kNone;
     char look_for[25] = "";
+    const char* word = nullptr;  // the library word around this one (messages), nullptr: the child's program
   };
   static constexpr uint8_t kLibDepth = 2;
   LibSave m_lib[kLibDepth];
   uint8_t m_nlib = 0;
+  const char* m_lib_word = nullptr;  // the library word running, named in its run errors (FIND, not LOOKFOR)
 };
 
 }  // namespace logo

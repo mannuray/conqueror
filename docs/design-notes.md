@@ -4955,3 +4955,19 @@ written, to run natively on `plan-s11-library` with one final review. Its plan-t
    on the page that made it. The three round-3 runs that reached 300 s were not re-run after these fixes.
 8. **Merged into main 2026-12-22** (owner: "yes"), after the final review's fixes (`1fba3ff`). The switch `logo_lib`
    stays off by default; the next step is the owner's choice of what to tune before the floor checks with it on.
+
+## 305. Plan S2's open points (owner 2026-12-23: "fix all the open points")
+
+On `plan-s2-followups`, each with a test that failed first (or, for a boundary, a test that pins it):
+1. **The review's five minors** (`3beef70`): an error inside a library word names the child's word ("FIND needs a
+   thing, but got 5", not LOOKFOR or a `$` word - the runner hands the mapper and the Vm the running library word's
+   name); FIND from a child word nested to the limit is pinned (7011 counts the child's frames plus the library's -
+   today's FIND, an engine skill, takes no frame); opening `library` on `/logo` says how to change a copy (SAVE AS,
+   then rename the four words and every `$` word); a compile-time check that the word table fits `procOf`'s
+   `uint8_t`; on `/settings` a switch change reaches every open page and shows no "Done" (it had no confirm dialog).
+   `/logo` 35 507 B of 35 840.
+2. **Tuning, round 4** (`4c3f6fe`): the library's floor search reaches a spot from ~40 cm (`GOTO.NEAR` 35) instead
+   of driving onto it, as today's FIND and the library's EXPLORE (round 3: giving up took 1.4-2.8x today's time).
+   Only the library side ran (`--library on`); today's rows are round 3's (nothing in them changed).
+3. **Cleanup:** `plan-s1-sim` and `plan-s11-library` deleted on GitHub (both fully in main), the merged worktree
+   removed.

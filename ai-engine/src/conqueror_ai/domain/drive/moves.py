@@ -22,13 +22,14 @@ from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
+from conqueror_ai.domain.drive.goals import frontier, reach_rule
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
-from conqueror_ai.domain.drive.roam import nearer_candidate
+from conqueror_ai.domain.drive.roam import SECOND_LOOK_GAP_S, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.route_follower import POINT_DONE_M, RouteFollower
-from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
+from conqueror_ai.domain.drive.search_book import Cell, SearchBook, glimpse_known, looked_key
 from conqueror_ai.domain.drive.shared import LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.person import PersonEst
@@ -96,6 +97,15 @@ class _Move:
         if seeing == Seeing.GIVE_UP:
             return self._fail(Result.STALE)
         return SkillOut(STOP)
+
+    def _here(self, now_s: float, inp: SkillInput) -> None:
+        """Where the tank is, into the run's memory before the move's own logic (AI engine LLD §31.2): a
+        visit (WANDERSPOT), and the floor at the tank looked at and reached (UNSEEN, EDGES)."""
+        at = inp.at
+        if at is None:
+            return
+        self.book.visited.visit(at[:2], now_s)
+        reach_rule(at[:2], self.book.looked, self.book.edges_reached)
 
     def _inside(self, p: XY) -> bool:
         a = self.area
@@ -179,10 +189,36 @@ class GotoMove(_Move):
             coast_m=None if near_m is not None else GOTO_COAST_M,
         )
         self._t0: float | None = None
+        self._target_edge: Cell | None = None  # the spot is an edge of the unseen floor (EDGES)
+        self._edge_known = False
 
     @property
     def state(self) -> str:
         return self.ended or self.follower.phase
+
+    def _note_edge(self, inp: SkillInput) -> None:
+        """At the first tick with a map: is the spot on the frontier (an EDGES spot)?"""
+        snap = inp.snap
+        if self._edge_known or snap is None or not inp.map_ok:
+            return
+        self._edge_known = True
+        cost = self._costs_for(inp, snap).base()
+        try:
+            ij = self.routes.grid(cost).cell(*self.to)
+        except ValueError:
+            return
+        if frontier(cost, self.routes.half_w)[ij]:
+            self._target_edge = looked_key(self.to)
+
+    def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:
+        """An edge driven to is reached however the GOTO ends; a spot it cannot get to (no_route,
+        outside_area) is given up - looked at - so UNSEEN moves on (Plan S2 ruling, design-notes §303.1)."""
+        if word in ("done", "blocked") and self._target_edge is not None:
+            self.book.edges_reached.add(self._target_edge)
+        if word in ("no_route", "outside_area"):  # an edge or not (outside the area no frontier is drawn)
+            self.book.looked.cells.add(looked_key(self.to))
+            self.book.edges_reached.add(looked_key(self.to))
+        return super()._end(word, cam, value)
 
     def debug(self) -> dict[str, object]:
         c = self.book.candidates  # the keys the viewer and the logs read, as when a RoamSkill drove it
@@ -235,6 +271,8 @@ class GotoMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
+        self._note_edge(inp)
         if self._t0 is None:
             self._t0 = now_s
             if not self._inside(self.to):
@@ -264,7 +302,9 @@ class GotoMove(_Move):
         if self.look_for:
             if self._seen(now_s, inp.fix):
                 return self._end("seen", self._end_cam(at))
-            if inp.glimpses and self._new_glimpse(inp):
+            paced = now_s - self.book.last_glimpse_s >= SECOND_LOOK_GAP_S - 1e-9  # one end per 3 s
+            if inp.glimpses and paced and self._new_glimpse(inp):
+                self.book.memo.last_glimpse_s = now_s
                 return self._end("glimpse", self._end_cam(at))
             d = math.dist(at[:2], self.to)
             if nearer_candidate(self.book.candidates, at, d, self._costs_for(inp, snap), self.routes):
@@ -283,11 +323,14 @@ class SpinMove(_Move):
         planner: Planner,
         deg: float,
         *,
+        look_for: bool = False,
         area: Area | None = None,
         book: SearchBook | None = None,
         cost: CostSettings | None = None,
     ) -> None:
-        super().__init__(planner.lim, book, False, area)
+        """look_for: the LOOKFOR thing's maybes and glimpses seen while turning go into the run's memory; the
+        spin never ends early on them (AI engine LLD §31.2)."""
+        super().__init__(planner.lim, book, look_for, area)
         self.planner, self.deg = planner, deg
         self._settings = cost or CostSettings()
         self.meter = TurnMeter()
@@ -304,6 +347,7 @@ class SpinMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at, snap = inp.at, inp.snap
@@ -370,6 +414,7 @@ class LookStillMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at = inp.at
@@ -425,6 +470,7 @@ class ApproachMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         self._observe(inp)
@@ -478,6 +524,7 @@ class CheckMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at = inp.at

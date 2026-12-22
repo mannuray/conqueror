@@ -20,7 +20,14 @@ from conqueror_ai.domain.drive.curves import XYTh
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import bearing_deg
 from conqueror_ai.domain.drive.route import GRID_M, XY, RoutePlanner
-from conqueror_ai.domain.drive.search_book import Cell, LookedFloor, VisitLog, looked_key
+from conqueror_ai.domain.drive.search_book import (
+    LOOKED_M,
+    VISIT_CELL_M,
+    Cell,
+    LookedFloor,
+    VisitLog,
+    looked_key,
+)
 
 REACHED_M = 0.4  # a destination this near counts as reached
 
@@ -29,7 +36,6 @@ WANDER_NEAR_RADII_M = (0.5, 0.75, 1.0, 1.25)  # only when nothing that far is op
 WANDER_STEP_DEG = 10
 WANDER_NEW_S = 6.0
 WANDER_NOISE = 0.3  # the score's random part (a standard deviation)
-VISIT_CELL_M = 0.25  # where the tank has been, remembered in cells this big ...
 VISIT_NEAR_M = 0.5  # ... a spot this near a visit counts as visited ...
 VISIT_FORGET_S = 60.0  # ... and forgotten over this long
 ROOM_W = 0.5  # open room round a spot (up to 1 m) is worth half of it lying straight ahead
@@ -148,7 +154,7 @@ class WanderGoal:
 
     @staticmethod
     def _visit_key(p: XY) -> tuple[int, int]:
-        return math.floor(p[0] / VISIT_CELL_M), math.floor(p[1] / VISIT_CELL_M)
+        return VisitLog.key(p)
 
     def _novelty(self, p: XY, now_s: float) -> float:
         """1 where the tank has never been near; after a visit, rising back to 1 over VISIT_FORGET_S."""
@@ -208,6 +214,18 @@ class ExploreGoal:
         self._dest, self._picked_s = (None if best is None else best[1]), now_s
         self.done = best is None
         return self._dest
+
+
+def reach_rule(at: XY, looked: LookedFloor, reached: set[Cell]) -> None:
+    """The floor at the tank (AI engine LLD §31.2): every LOOKED_M cell whose centre is within REACHED_M of
+    `at` is looked at and reached - the tank stands on it."""
+    n = math.ceil(REACHED_M / LOOKED_M) + 1
+    i0, j0 = looked_key(at)
+    for i in range(i0 - n, i0 + n + 1):
+        for j in range(j0 - n, j0 + n + 1):
+            if math.dist(((i + 0.5) * LOOKED_M, (j + 0.5) * LOOKED_M), at) <= REACHED_M:
+                looked.cells.add((i, j))
+                reached.add((i, j))
 
 
 def frontier(cost: CostMap, half_w: float) -> NDArray[np.bool_]:

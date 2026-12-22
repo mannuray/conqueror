@@ -10,7 +10,14 @@ import math
 from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.places import XY, RunFrame
 from conqueror_ai.domain.drive.roam import CHECK_TRIES
-from conqueror_ai.domain.drive.search_book import Cell, GlimpseBook, LookedFloor, SearchBook, VisitLog
+from conqueror_ai.domain.drive.search_book import (
+    Cell,
+    GlimpseBook,
+    LookedFloor,
+    RunMemo,
+    SearchBook,
+    VisitLog,
+)
 from conqueror_ai.domain.types import Pose
 
 Area = tuple[float, float, float]  # the play area: centre x, y and radius, metres, in the map frame
@@ -33,6 +40,7 @@ class RunBook:
         self.maybes: dict[str, Candidates] = {}
         self.glimpses: dict[str, GlimpseBook] = {}
         self.visited = VisitLog()
+        self.memo = RunMemo()  # the glimpse pace and CHECK's confirmation, shared by every word (§31.2)
         self.ruled: dict[
             Cell, int
         ] = {}  # RULEOUTs per spot (a remembered thing is marked gone twice at most)
@@ -77,9 +85,14 @@ class RunBook:
     def search_book(self, word: str | None) -> SearchBook:
         """A skill's view of the run's memory: the thing's maybes and glimpses (none: its own)."""
         if word is None:
-            return SearchBook(self.looked, self.edges_reached, visited=self.visited)
+            return SearchBook(self.looked, self.edges_reached, visited=self.visited, memo=self.memo)
         return SearchBook(
-            self.looked, self.edges_reached, self.maybes_of(word), self.glimpses_of(word), self.visited
+            self.looked,
+            self.edges_reached,
+            self.maybes_of(word),
+            self.glimpses_of(word),
+            self.visited,
+            self.memo,
         )
 
     def ruleout(self, spot: XY) -> None:

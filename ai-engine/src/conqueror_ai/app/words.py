@@ -150,7 +150,14 @@ def _approach(m: Make) -> Skill:
 
 
 def _spin(m: Make) -> Skill:
-    return SpinMove(m.planner, m.call.deg or 0.0, area=m.area, book=m.book, cost=m.cost)
+    return SpinMove(
+        m.planner,
+        m.call.deg or 0.0,
+        look_for=m.call.look_for is not None,
+        area=m.area,
+        book=m.book,
+        cost=m.cost,
+    )
 
 
 def _lookstill(m: Make) -> Skill:

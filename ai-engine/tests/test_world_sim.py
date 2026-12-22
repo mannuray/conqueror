@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import math
 
+import pytest
+
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.sim import Box
@@ -51,3 +53,20 @@ def test_on_sim_between_words_fills_the_book() -> None:
     w.on_sim(s.step(0.1))
     spots = [(c.x_m, c.y_m) for c in w.book.maybes_of("ball").all()]
     assert any(math.dist(p, (1.2, 0.0)) <= 0.1 for p in spots)
+
+
+def test_between_words_a_visit_is_recorded_once_a_second() -> None:
+    """Plan S2 Task 1: between a run's words the World records where the tank is (VISIT_EVERY_S), on the
+    skills' clock, for WANDERSPOT."""
+    w, s = world(), sim()
+    now = [0.0]
+    w.skill_clock = lambda: now[0]
+    w.book.start(1)
+    for k in range(25):
+        now[0] = 0.1 * k
+        w.on_sim(s.step(0.1 * (k + 1)))
+    assert sorted(w.book.visited.visits.values()) == [pytest.approx(2.0)]  # one cell, the newest visit
+    w.word_running = True
+    now[0] = 5.0
+    w.on_sim(s.step(5.0))
+    assert sorted(w.book.visited.visits.values()) == [pytest.approx(2.0)]  # a word records its own

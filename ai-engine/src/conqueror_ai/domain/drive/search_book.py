@@ -102,11 +102,31 @@ def glimpse_known(g: Glimpse, spots: Sequence[XY]) -> bool:
     return False
 
 
+VISIT_CELL_M = 0.25  # where the tank has been, remembered in cells this big (WanderGoal's)
+
+
 @dataclass
 class VisitLog:
     """Where the tank has been (wander's novelty): a visit cell -> when it was last there."""
 
     visits: dict[Cell, float] = field(default_factory=dict[Cell, float])
+
+    @staticmethod
+    def key(p: XY) -> Cell:
+        return math.floor(p[0] / VISIT_CELL_M), math.floor(p[1] / VISIT_CELL_M)
+
+    def visit(self, at: XY, t: float) -> None:
+        """The tank is at `at` at time t (the skills' clock)."""
+        self.visits[self.key(at)] = t
+
+
+@dataclass
+class RunMemo:
+    """The run's small memory every word shares (AI engine LLD §31.2): when a move last ended on a glimpse
+    (one such end per SECOND_LOOK_GAP_S), and what CHECK last confirmed (Plan S2 Task 2)."""
+
+    last_glimpse_s: float = -math.inf
+    confirmed: object | None = None
 
 
 @dataclass
@@ -119,6 +139,11 @@ class SearchBook:
     candidates: Candidates = field(default_factory=Candidates)
     glimpses: GlimpseBook = field(default_factory=GlimpseBook)
     visited: VisitLog = field(default_factory=VisitLog)
+    memo: RunMemo = field(default_factory=RunMemo)
+
+    @property
+    def last_glimpse_s(self) -> float:
+        return self.memo.last_glimpse_s
 
     def to_json(self, remembered: list[Remembered]) -> dict[str, Any]:
         """For a word's decisions log (its first line): a replay starts from the same memory. A candidate

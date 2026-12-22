@@ -1,7 +1,0 @@
-{"case": "open-find-s0-t0", "version": "off", "code": 0, "seconds": 7.121, "touches": 0, "visited": 10, "edges_left": 1, "why": ""}
-{"case": "open-find-s0-t0", "version": "on", "code": 0, "seconds": 7.603, "touches": 0, "visited": 8, "edges_left": 3, "why": ""}
-{"case": "open-find-s0-t1", "version": "off", "code": 0, "seconds": 15.206, "touches": 0, "visited": 15, "edges_left": 1, "why": ""}
-{"case": "open-find-s0-t1", "version": "on", "code": 0, "seconds": 15.905, "touches": 0, "visited": 15, "edges_left": 2, "why": ""}
-{"case": "open-find-s1-t0", "version": "off", "code": 7054, "seconds": 72.117, "touches": 0, "visited": 31, "edges_left": 0, "why": ""}
-{"case": "open-find-s1-t0", "version": "on", "code": 7052, "seconds": 182.826, "touches": 0, "visited": 9, "edges_left": 1, "why": "expected 7054 / 7050"}
-{"case": "open-find-s1-t1", "version": "off", "code": 7054, "seconds": 61.83, "touches": 0, "visited": 31, "edges_left": 0, "why": ""}

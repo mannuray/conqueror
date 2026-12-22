@@ -4677,9 +4677,9 @@ classDiagram
 - **The laptop runner** (`host_bridge.cpp`) has the same hooks; `bridgeSetLibrary(bool)` builds the image at the first
   switch-on; `cq-logo-run --library on` turns it on before the page connects (a library that does not build ends
   `{"code":-1,"why":"library"}`).
-- **Sizes:** bridge flash 1 448 163 → 1 460 607 B (+12 444 B: the library text 7 175 B and its reader / compiler / run
-  code), RAM 78 620 → 78 804 B; the source archive 1 812 558 → 1 830 171 B (`pack_source.py` in the `bridge` build; the
-  partition holds 1 966 080 B). PSRAM: each `Program` grows by the image's room (944 steps, 128 constants, 32 list
+- **Sizes** (the `bridge` build, main `555266a` → `77a45d3`): flash 1 448 163 → 1 461 195 B (+13 032 B: the library
+  text, 7 732 B, and its reader / compiler / run code; 48.5 % of 3 014 656), RAM 78 620 → 78 804 B; the source
+  archive (`pack_source.py`) 1 812 558 → 1 842 106 B of the 1 966 080 B partition. PSRAM: each `Program` grows by the image's room (944 steps, 128 constants, 32 list
   items, 864 text bytes, 59 procedures ≈ 9.9 KB), three of them (the check's, the box's, the running one) plus the
   `LibraryImage` ≈ 40 KB.
 - **GCC 15** (Ubuntu 26.04, where the sim ran) refused three spots clang lets pass with `-Werror`

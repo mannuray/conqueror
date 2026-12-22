@@ -4901,5 +4901,44 @@ written, to run natively on `plan-s11-library` with one final review. Its plan-t
    in a corner (the engine's recovery gave up after ~25 s), and the library ended 7024 where today's ends 7054. The
    library already moves on from a `no_route` spot (MISSED / RULEOUT, the engine marks it looked at, §303.1).
    (Option B, a library-only "move on from any blocked", would have ended the sonar rule for the library.)
-2. The as-built numbers, the rest of the sim's findings and every plan-time ruling follow in this section when
-   Plan S2's last task is done.
+2. **Built** (2026-12-22, branch `plan-s11-library`, natively, Tasks 1-12): the moves keep the run's memory, CHECK's
+   confirmation carries into APPROACH, LOOKSTILL / CHECK pan first, `OUTSIDE?`, a waiting AREA for every move; words.yaml
+   / logogen (`FIND?`, `FAIL`, `OUTSIDE?`, `library.h`, 7069 / 7070); the reader in library mode and the
+   `LibraryImage`; the compiler from the image; FAIL / enter / leave / the opaque preview; the library itself; the
+   developer switch `logo_lib` (off by default) with `/settings` and `/logo`; the sim both ways. Tank Logo LLD §31.12,
+   AI engine LLD §31.8, bridge LLD R37.5.
+3. **Found and fixed on the way** (each with a test that failed first): `OUTSIDE?` answered `[]` (three hand lists of
+   yes / no questions - one rule now: a name ending in `?`); a question at a run's start got `no_frame` 7052 (it waits
+   up to 0.5 s for the run's first pose - a child's program asking `POS` first had the same fault); RULEOUT never
+   crossed off `MAYBES`' edge spot toward a thing outside the area (the library looped on it); GCC 15 (Ubuntu) refused
+   three spots clang lets pass; the running harness cut long traces at 2 KB.
+4. **The sim, round 3** (the last of three; a quiet Ubuntu laptop, AI engine LLD §31.8): **19 of 42 pass; 37 of 42
+   end as today's words; 0 touches either side.** What fails is time and coverage: giving up (7054 / 7050) takes
+   1.4-2.8× as long, three runs reach 300 s (7041), EXPLORE in the bigger rooms 2.2-2.7×, WANDER visits fewer cells
+   in `boxes` / `room2`. The library's three sim changes: no closing in on a ball outside the area, `POS` once per
+   look at the glimpses, EXPLORE reaches an edge from ~40 cm. **Open for the owner:** what to tune next (my guess:
+   give up when `UNSEEN` keeps answering spots the moves cannot get to, and ask `EDGES` once per stretch instead of
+   once per spot) - the floor checks with the switch on wait for that.
+5. **Sizes:** bridge flash +13 032 B (1 461 195 B, 48.5 %), RAM +184 B; `/logo` 35 359 B (budget 35 840), `/settings`
+   31 026 B (budget 36 864); the source archive 1 842 106 B of 1 966 080; PSRAM ≈ +40 KB (three larger `Program`s and
+   the image). The library: 48 procedures, 771 steps (limits 59 / 944).
+6. **Plan-time rulings** (in the order made; each with what it costs if wrong):
+   - a GOTO that cannot get to its spot (`no_route` / `outside_area`) marks it looked at **and** reached, edge or not -
+     floor behind a gap that opens later is not searched again that run (§303.1);
+   - `SearchGoal.choose` keeps its own at-the-tank marking (`reach_rule` is the moves') - none known;
+   - between words the World records a visit once a second on the skills' clock - none;
+   - `maybe_fix` takes and returns its state (last fix, last seen), not the plan's stateless form - none;
+   - a move centres a waiting AREA on its own first pose and the run book on the same pose - a pose between the two
+     could differ by one tick;
+   - FAIL's thing is type `any` (`FAIL 7024 "` for WANDER / EXPLORE) - none;
+   - `library_limits` trimmed after the real text (749 / 96 / 14 / 686 / 47 × 1.25); procs 59, not 64 (64 + 64 > 127) -
+     a library over 59 procedures needs `Frame::proc` widened;
+   - library compile errors use 7008 / 7017 / 7069 (they reach only the boot log) - none;
+   - LIB_ENTER / LIB_LEAVE are effects (no new opcode); a FAIL 7024 that goes on is dropped by the runner (BLOCKED? is
+     already TRUE) - none;
+   - no "Logo FIND" label on `/logo` (480 B of its budget left); the switch shows on `/settings` and the list's
+     [ THE TANK'S OWN ] - on `/logo` the setting is not visible;
+   - a check that raced a switch change goes into the box as not runnable, besides `CheckBox::clear()` - none;
+   - the engine fixes found by the sim (the first-pose wait, RULEOUT on the edge spot) were made as contract bugs, not
+     brought first - a question with no pose at all now takes 0.5 s to fail; a ball really at a ruled-out edge spot is
+     found only by OUTSIDE? (7054), as today's FIND.

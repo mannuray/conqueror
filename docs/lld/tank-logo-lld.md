@@ -2674,10 +2674,12 @@ sequenceDiagram
   anywhere → 7050, seen only outside → 7054, a sonar stop → 7024.
 
 ### 31.12 As built (Plan S2, 2026-12-22)
-- **The library** (`logo/library/library.logo`, 242 lines, 7 175 bytes): the four public words and 43 `$` words, the
-  plan's first text (Task 11's sim tuning is in AI engine LLD §31.8). Its image: **749 steps, 96 constants, 14 list
-  items, 686 text bytes, 47 procedures**; `library_limits` = those × 1.25 rounded up to 16 - code 944, consts 128,
-  items 32, text 864 - and **procs 59** (rounded up only: 64 would make 64 + 64 > 127, `Frame::proc`'s `int8_t`; the
+- **The library** (`logo/library/library.logo`): the four public words and 44 `$` words - the plan's first text
+  (749 steps, 47 procedures) and three changes from the sim (AI engine LLD §31.8): a ball seen outside the area is
+  never closed in on (`INAREA?` before `APPROACH`), `POS` is asked once per look at the glimpses, EXPLORE reaches an
+  edge from ~40 cm (`GOTO.NEAR` 35). Its image now: **771 steps, 97 constants, 14 list items, 699 text bytes, 48
+  procedures**; `library_limits` = the first text's counts × 1.25 rounded up to 16 - code 944, consts 128, items 32,
+  text 864 - and **procs 59** (rounded up only: 64 would make 64 + 64 > 127, `Frame::proc`'s `int8_t`; the
   library has 12 procedures of room before `Frame::proc` must widen).
 - **Library mode** (`LexMode::kLibrary`, `Parser::parse(src, toks, true)`): `$` starts a name; a `library: true`
   word is defined with its words.yaml inputs and kind (else 7008); only those and `$` names are defined (else 7008);
@@ -2700,4 +2702,5 @@ sequenceDiagram
 - **Tests:** `test_logo_library` (the image, the reader's rules, the compiler from the image - a child of 64
   procedures and the most steps that fit alone still fits, one more is 7010 - and the runs: 7050 on the calling line,
   FAIL 7024 with and without `BLOCKED?`, ENDED / LOOKFOR restored, STOP and 7052 mid-word, LAUNCH 7057, the preview);
-  15 `library: on` running cases, recorded step by step, including 30 lost / seen cycles at `Vm::maxDepth()` ≤ 7.
+  15 `library: on` running cases, recorded step by step, including 30 lost / seen cycles at `Vm::maxDepth()` ≤ 7 (the
+  harness's trace holds 16 KB: at 2 KB it had cut that case after its 14th cycle).

@@ -153,7 +153,7 @@ void test_find_against_a_scripted_engine() {
 }
 
 // Plan S2 Task 10: the developer switch on - FIND runs from the library: the engine sees its questions and moves
-// in the library's order (REMEMBER, LOOKSTILL, WHERE, APPROACH) and the run ends finished.
+// in the library's order (REMEMBER, LOOKSTILL, WHERE, INAREA?, APPROACH) and the run ends finished.
 std::string lastStartOrAsk() {
   std::string out;
   for (const auto& m : fakes::world().sent) {
@@ -192,12 +192,13 @@ void test_find_runs_from_the_library() {
   run("FIND \"ball");
   step(150);
   std::string order;
-  const char* replies[] = {",\"value\":[]", ",\"value\":true", ",\"value\":[20,100]", ",\"ended\":\"done\""};
+  const char* replies[] = {",\"value\":[]", ",\"value\":true", ",\"value\":[20,100]", ",\"value\":true",
+                           ",\"ended\":\"done\""};
   for (const char* r : replies) {
     order += wordOf(lastStartOrAsk()) + " ";
     reply(r);
   }
-  TEST_ASSERT_EQUAL_STRING("remember lookstill where approach ", order.c_str());
+  TEST_ASSERT_EQUAL_STRING("remember lookstill where inarea? approach ", order.c_str());
   TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":\"finished\"") != std::string::npos, ended().c_str());
 }
 

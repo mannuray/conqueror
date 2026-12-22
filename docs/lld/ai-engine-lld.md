@@ -5120,6 +5120,21 @@ classDiagram
   engine prints `sim: total touches T visited V` once a second (a word the bridge ended has no word line);
   `edges_left -1` is read.
 
+- **The library against today's words** (`sim/results/2026-12-22-library/table.md`; round 3, commit `0cc64b0`, on
+  a quiet Ubuntu 26.04 laptop, 84 runs): **19 of 42 pass**; **37 of 42 end as today's words do; nothing is touched on
+  either side**; no `stalled` run. Inside the play area the library finds as fast (1.0-1.1×; `room2-find-s2-t0`
+  28 s against 71 s, `boxes-find-s2-t1` 14 s against 17 s). The failures are time and coverage:
+  - giving up (7054 / 7050) takes 1.4-2.8× as long: the library searches `UNSEEN` and `EDGES` to the end, asking and
+    moving one spot at a time, where today's FIND gives up once its own search goal is done;
+  - three runs reach the 300 s limit (7041): `boxes-find-s0-t1`, `room2-find-s1-t1` (today's ended 7052 at 35 s),
+    `room2-outside`;
+  - EXPLORE in `boxes-s1` / `room2` 2.2-2.7× (one spot per `EDGES` question; `room2-explore-s0` ends with no edge left
+    where today's ended 7024);
+  - WANDER visits fewer cells in `boxes-s1` (48 / 52) and `room2` (53 / 76, 52 / 72);
+  - `open-walled` 7050 where today's ends 7024 at once (SPIN's `no_room`, the listed difference).
+  Rounds 1 and 2 were stopped part way for the changes they found (`2026-12-22-library-r1`, `-r2`). Tuning stopped at
+  the plan's three rounds; what to tune next is the owner's (design-notes §304).
+
 ```mermaid
 classDiagram
   class RunBook {

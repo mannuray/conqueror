@@ -4880,3 +4880,14 @@ image is main's code (only the build stamp differs).
    self-test hooks as the tank does (a page's `calib` crashed it). Today's numbers stand (no program in the set
    uses them). Smaller findings are deferred (the comparison's records, the camera echo, the dice per picture).
 7. **Merged into main 2026-12-18** (owner: "review and then merge"), after a review of the fix commit found nothing new.
+
+## 303. Plan S2 approved: the library (owner 2026-12-22: "yes")
+
+Plan S2 (`docs/superpowers/plans/2026-12-22-plan-s2-library.md`, Spec 11 Part 3 second plan, §282) is approved as
+written, to run natively on `plan-s11-library` with one final review. Its plan-time calls, approved with it:
+
+1. A GOTO that ends no_route or outside_area marks its target looked at for the rest of the run, so `UNSEEN`
+   moves on (floor behind a gap that opens later is not searched again that run).
+2. The Logo FIND tries a remembered spot at most 3 times in all.
+3. The Logo FIND looks only at glimpses taken within 30 cm of where the tank stands.
+4. The Logo WANDER and EXPLORE clear `LOOKFOR` while they run and put it back afterwards.

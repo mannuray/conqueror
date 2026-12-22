@@ -254,10 +254,13 @@ def test_moving_words_are_flagged_for_launch() -> None:
         for line in text.splitlines()
         if line.startswith('    {"')
     }
+    def moves(name: str) -> str:  # the field before library / library_only / needs_library (Plan S2)
+        return row[name].rstrip("},\n ").rsplit(", ", 3)[0]
+
     for name in ("FORWARD", "RIGHT", "LOOK", "WANDER", "AREA", "GO"):
-        assert row[name].rstrip("},\n ").endswith("true"), name
+        assert moves(name).endswith("true"), name
     for name in ("BEEP", "SAY", "HOWFAR", "WAIT", "LAUNCH"):
-        assert row[name].rstrip("},\n ").endswith("false"), name
+        assert moves(name).endswith("false"), name
 
 
 # ---- Plan G3: the game words (Tank Logo LLD §27)

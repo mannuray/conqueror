@@ -1099,6 +1099,26 @@
    "example": "FIND \"ball"
   },
   {
+   "name": "FIND?",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 2,
+   "group": "move",
+   "needs": [
+    "ai",
+    "encoders"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    }
+   ],
+   "help": "try to find a thing, and say if it worked",
+   "example": "IF FIND? \"ball [SAY \"yes]"
+  },
+  {
    "name": "WANDER",
    "aliases": [],
    "kind": "command",
@@ -1423,6 +1443,25 @@
    "example": "SAY GLIMPSES \"ball"
   },
   {
+   "name": "OUTSIDE?",
+   "aliases": [],
+   "kind": "reporter",
+   "level": 3,
+   "group": "sense",
+   "needs": [
+    "ai"
+   ],
+   "inputs": [
+    {
+     "name": "thing",
+     "type": "thing",
+     "unit": ""
+    }
+   ],
+   "help": "was it outside the play area",
+   "example": "IF OUTSIDE? \"ball [SAY \"outside]"
+  },
+  {
    "name": "UNSEEN",
    "aliases": [],
    "kind": "reporter",
@@ -1710,6 +1749,28 @@
    ],
    "help": "could not get there",
    "example": "MISSED [100 50]"
+  },
+  {
+   "name": "FAIL",
+   "aliases": [],
+   "kind": "command",
+   "level": 2,
+   "group": "flow",
+   "needs": [],
+   "inputs": [
+    {
+     "name": "code",
+     "type": "number",
+     "unit": ""
+    },
+    {
+     "name": "thing",
+     "type": "any",
+     "unit": ""
+    }
+   ],
+   "help": "the tank's own procedures end with an error",
+   "example": "FAIL 7050 :thing"
   }
  ],
  "presets": {

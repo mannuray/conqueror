@@ -17,6 +17,9 @@
 #   wire             - an engine word only: how it travels to the AI engine (Tank Logo LLD §29.10) -
 #                      skill: <name> (skill_start) or ask: <name> (skill_ask); send: its keys in input order, from
 #                      thing / to / at / s / cm / deg / pan / ms (LLD §29.10's table: slot and unit per key);
+#   library          - the word has a version in the built-in library (Tank Logo LLD §31): with the developer
+#                      switch on, a call compiles to the library's procedure; needs_library: only there (7070 off);
+#                      library_only: only the library may use it (FAIL, 7069 in a child's program)
 #                      run: true carries the run; look_for: true a move's LOOKFOR; game: true "game":true in a
 #                      game run (SEE? / HOWFAR); cpp: the C++ enumerator when the name does not give it
 
@@ -519,16 +522,29 @@ words:
     group: move
     inputs: [{name: thing, type: thing}]
     needs: [ai, encoders]
+    library: true
     wire: {skill: find, send: [thing]}
     does: looks round, searches, checks each maybe and stops about 30 cm from the thing; ends "I couldn't find the thing" (7050)
     help: drive up to a thing the tank can see
     example: FIND "ball
+  - name: FIND?
+    level: 2
+    kind: reporter
+    group: move
+    inputs: [{name: thing, type: thing}]
+    needs: [ai, encoders]
+    library: true
+    needs_library: true
+    gives: TRUE when FIND found the thing, FALSE when it could not (the tank's Logo FIND, Settings ▸ Developer)
+    help: try to find a thing, and say if it worked
+    example: IF FIND? "ball [SAY "yes]
   - name: WANDER
     level: 2
     kind: command
     group: move
     inputs: [{name: seconds, type: number, unit: s, range: [1, 600]}]
     needs: [ai, encoders]
+    library: true
     wire: {skill: wander, send: [s]}
     does: drives about for that long, keeping clear of things
     help: drive about, keeping clear of things
@@ -538,6 +554,7 @@ words:
     kind: command
     group: move
     needs: [ai, encoders]
+    library: true
     wire: {skill: explore}
     does: looks at all the floor it can reach, then stops
     help: look at all the floor it can reach
@@ -690,6 +707,16 @@ words:
     gives: up to 6 glimpses not looked at again, each [[x y] lo hi] - the spot it was seen from and its bearings
     help: where did I half see it
     example: SAY GLIMPSES "ball
+  - name: OUTSIDE?
+    level: 3
+    kind: reporter
+    group: sense
+    inputs: [{name: thing, type: thing}]
+    needs: [ai]
+    wire: {ask: "outside?", run: true, send: [thing]}
+    gives: TRUE when the thing was seen this run only outside the play area
+    help: was it outside the play area
+    example: IF OUTSIDE? "ball [SAY "outside]
   - name: UNSEEN
     level: 3
     kind: reporter
@@ -833,6 +860,15 @@ words:
     does: could not get near the spot - counts a try at its maybes
     help: could not get there
     example: MISSED [100 50]
+  - name: FAIL
+    level: 2
+    kind: command
+    group: flow
+    inputs: [{name: code, type: number}, {name: thing, type: any}]
+    library_only: true
+    does: ends the tank's own FIND, WANDER or EXPLORE with an error (only the tank's own procedures)
+    help: the tank's own procedures end with an error
+    example: FAIL 7050 :thing
 
 # Reserved words (cannot name your own word): every name and alias above, the presets, END, UNTIL, MAKE, RUN, FOR,
 # WHEN (v2 events). MAKE / RUN / FOR give a friendly "not in Tank Logo" message (design-notes §83).
@@ -843,6 +879,10 @@ reserved: [END, UNTIL, MAKE, RUN, FOR, WHEN]
 person_words: [baby, person, kid]
 # How a move of Spec 11 Part 2 ended (ENDED, Tank Logo LLD §29.3); ENDED is the empty word before the first move
 end_words: [done, seen, glimpse, nearer, blocked, person, outside_area, no_route, time, no_room, lost]
+# The built-in library (Tank Logo LLD §31): the codes FAIL may end with, and the image's own limits (the host test
+# that builds it checks them; a child's limits above are its own)
+fail_codes: [7024, 7050, 7054]
+library_limits: {code: 1536, consts: 160, items: 96, text: 1536, procs: 56}
 
 errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. Every refusal has exactly one code (grammar.md §11);
           # a NEG right after a complete value adds the minus hint to any of them (grammar.md §9.1).
@@ -911,3 +951,5 @@ errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. E
   7066: "The game stopped: no news of where the person is. Press STOP to go on."
   7067: "{word} needs a spot - two numbers like [30 50]."
   7068: "I don't know a place called {thing}."
+  7069: "FAIL is only for the tank's own procedures."
+  7070: "FIND? needs the tank's Logo FIND (Settings ▸ Developer)."

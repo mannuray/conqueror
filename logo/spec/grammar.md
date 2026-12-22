@@ -30,6 +30,9 @@ The reader works on the source text as UTF-8; only ASCII is meaningful outside c
 - **Case does not matter** for NAMEs and preset words (`forward`, `Forward`, `FORWARD` are the same). QUOTED words keep their case for `SAY`, but compare case-insensitively with `=`.
 - Limits: NAME and QUOTED ≤ 32 characters; NUMBER between −1 000 000 and 1 000 000 with at most 3 decimals (values are 1/1000 fixed point on the tank). Longer / larger → `PROGRAM_7015`.
 - Any other character → `PROGRAM_7016` "I don't understand the character `@` on line 3."
+- **Library mode** (the tank's built-in library only, `logo/library/library.logo`, Tank Logo LLD §31.2): a NAME may
+  also start with `$` (`$SEARCH`); the library defines only the `library: true` words and `$` names, has no
+  statement outside `TO ... END`, and may use `FAIL`. A child's `$` stays `PROGRAM_7016`.
 
 ## 3. Grammar (EBNF)
 `{ x }` = zero or more, `[ x ]` = optional, `|` = or. Upper-case quoted words are keywords; WORD(k) means "a word from `words.yaml` with k inputs".
@@ -208,4 +211,4 @@ flowchart TD
 ## 11. What is checked before anything moves
 **Every refusal has exactly one code** in `words.yaml` (`errors`), with its line and column; the reader never gives a generic "syntax error". A new kind of mistake gets a new code (and a test) before the reader may refuse it.
 
-The tank answers "check" with every error at once (line, column, code, message) and moves nothing while any error remains: unknown words (with "did you mean"), wrong number or type of inputs where known, unclosed `[ ( TO`, `?` outside templates, unknown `:inputs`, reporter/command misuse (§8), level-3 words in v1, needs not met (`FORWARD` without encoders → `PROGRAM_7021`; vision words without the AI → `PROGRAM_7020`), limits (`program size`, numbers, names). Run-time checks (values only known while running: ranges, types, division by zero, arc too tight, memory) end the program with the same kind of message and the line.
+The tank answers "check" with every error at once (line, column, code, message) and moves nothing while any error remains: unknown words (with "did you mean"), wrong number or type of inputs where known, unclosed `[ ( TO`, `?` outside templates, unknown `:inputs`, reporter/command misuse (§8), level-3 words in v1, needs not met (`FORWARD` without encoders → `PROGRAM_7021`; vision words without the AI → `PROGRAM_7020`; `FIND?` with the developer switch off → `PROGRAM_7070`), `FAIL` in a child's program (`PROGRAM_7069`, the library's word), limits (`program size`, numbers, names). Run-time checks (values only known while running: ranges, types, division by zero, arc too tight, memory) end the program with the same kind of message and the line.

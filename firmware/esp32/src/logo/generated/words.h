@@ -8,7 +8,7 @@ enum class InType : uint8_t { kNumber, kCondition, kAny, kSide, kColour, kLook, 
 enum class WordKind : uint8_t { kCommand, kReporter, kControl, kOperator, kConstant };
 enum : uint8_t { kNeedEncoders = 1, kNeedAi = 2 };
 struct InputSpec { const char* name; InType type; bool has_range; int32_t min_milli; int32_t max_milli; const char* unit; const char* what; };
-struct WordSpec { const char* name; WordKind kind; uint8_t level; uint8_t needs; uint8_t n_inputs; const InputSpec* inputs; const char* example; const char* missing; bool moves; };
+struct WordSpec { const char* name; WordKind kind; uint8_t level; uint8_t needs; uint8_t n_inputs; const InputSpec* inputs; const char* example; const char* missing; bool moves; bool library; bool library_only; bool needs_library; };
 
 inline constexpr InputSpec kIn0[] = {{"distance", InType::kNumber, true, 1000, 500000, "cm", "a distance"}};
 inline constexpr InputSpec kIn1[] = {{"distance", InType::kNumber, true, 1000, 500000, "cm", "a distance"}};
@@ -55,131 +55,137 @@ inline constexpr InputSpec kIn60[] = {{"thing", InType::kAny, false, 0, 0, "", "
 inline constexpr InputSpec kIn61[] = {{"thing", InType::kAny, false, 0, 0, "", "a thing"}};
 inline constexpr InputSpec kIn62[] = {{"thing", InType::kAny, false, 0, 0, "", "a thing"}};
 inline constexpr InputSpec kIn63[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
-inline constexpr InputSpec kIn64[] = {{"seconds", InType::kNumber, true, 1000, 600000, "s", "a seconds"}};
-inline constexpr InputSpec kIn66[] = {{"x", InType::kNumber, true, -1000000, 1000000, "cm", "a x"}, {"y", InType::kNumber, true, -1000000, 1000000, "cm", "a y"}};
-inline constexpr InputSpec kIn67[] = {{"metres", InType::kNumber, true, 0, 10000, "m", "a metres"}};
-inline constexpr InputSpec kIn68[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn64[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn65[] = {{"seconds", InType::kNumber, true, 1000, 600000, "s", "a seconds"}};
+inline constexpr InputSpec kIn67[] = {{"x", InType::kNumber, true, -1000000, 1000000, "cm", "a x"}, {"y", InType::kNumber, true, -1000000, 1000000, "cm", "a y"}};
+inline constexpr InputSpec kIn68[] = {{"metres", InType::kNumber, true, 0, 10000, "m", "a metres"}};
 inline constexpr InputSpec kIn69[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
-inline constexpr InputSpec kIn70[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}};
-inline constexpr InputSpec kIn71[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}, {"cm", InType::kNumber, true, 20000, 100000, "cm", "a cm"}};
-inline constexpr InputSpec kIn72[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}, {"seconds", InType::kNumber, true, 1000, 60000, "s", "a seconds"}};
-inline constexpr InputSpec kIn74[] = {{"thing", InType::kAny, false, 0, 0, "", "a thing"}};
-inline constexpr InputSpec kIn76[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
-inline constexpr InputSpec kIn77[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
-inline constexpr InputSpec kIn78[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn70[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn71[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}};
+inline constexpr InputSpec kIn72[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}, {"cm", InType::kNumber, true, 20000, 100000, "cm", "a cm"}};
+inline constexpr InputSpec kIn73[] = {{"person", InType::kPerson, false, 0, 0, "", "a person"}, {"seconds", InType::kNumber, true, 1000, 60000, "s", "a seconds"}};
+inline constexpr InputSpec kIn75[] = {{"thing", InType::kAny, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn77[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn78[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
 inline constexpr InputSpec kIn79[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
 inline constexpr InputSpec kIn80[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
-inline constexpr InputSpec kIn83[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
-inline constexpr InputSpec kIn86[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
-inline constexpr InputSpec kIn87[] = {{"spot", InType::kPlace, false, 0, 0, "", "a spot"}};
-inline constexpr InputSpec kIn88[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}, {"cm", InType::kNumber, true, 20000, 150000, "cm", "a cm"}};
-inline constexpr InputSpec kIn89[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}, {"seconds", InType::kNumber, true, 1000, 600000, "s", "a seconds"}};
-inline constexpr InputSpec kIn90[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}, {"cm", InType::kNumber, true, 28000, 100000, "cm", "a cm"}};
-inline constexpr InputSpec kIn91[] = {{"angle", InType::kNumber, true, -360000, 360000, "deg", "an angle"}};
-inline constexpr InputSpec kIn92[] = {{"pan", InType::kNumber, true, -90000, 90000, "deg", "a pan"}, {"seconds", InType::kNumber, true, 200, 5000, "s", "a seconds"}};
-inline constexpr InputSpec kIn93[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}, {"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
-inline constexpr InputSpec kIn94[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
-inline constexpr InputSpec kIn95[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn81[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn82[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn85[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn88[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}};
+inline constexpr InputSpec kIn89[] = {{"spot", InType::kPlace, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn90[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}, {"cm", InType::kNumber, true, 20000, 150000, "cm", "a cm"}};
+inline constexpr InputSpec kIn91[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}, {"seconds", InType::kNumber, true, 1000, 600000, "s", "a seconds"}};
+inline constexpr InputSpec kIn92[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}, {"cm", InType::kNumber, true, 28000, 100000, "cm", "a cm"}};
+inline constexpr InputSpec kIn93[] = {{"angle", InType::kNumber, true, -360000, 360000, "deg", "an angle"}};
+inline constexpr InputSpec kIn94[] = {{"pan", InType::kNumber, true, -90000, 90000, "deg", "a pan"}, {"seconds", InType::kNumber, true, 200, 5000, "s", "a seconds"}};
+inline constexpr InputSpec kIn95[] = {{"thing", InType::kThing, false, 0, 0, "", "a thing"}, {"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn96[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn97[] = {{"spot", InType::kSpot, false, 0, 0, "", "a spot"}};
+inline constexpr InputSpec kIn98[] = {{"code", InType::kNumber, false, 0, 0, "", "a code"}, {"thing", InType::kAny, false, 0, 0, "", "a thing"}};
 
 inline constexpr WordSpec kWords[] = {
-    {"FORWARD", WordKind::kCommand, 1, kNeedEncoders, 1, kIn0, "FORWARD 50", "", true},
-    {"BACK", WordKind::kCommand, 1, kNeedEncoders, 1, kIn1, "BACK 20", "", true},
-    {"RIGHT", WordKind::kCommand, 1, 0, 1, kIn2, "RIGHT 90", "", true},
-    {"LEFT", WordKind::kCommand, 1, 0, 1, kIn3, "LEFT 90", "", true},
-    {"SPEED", WordKind::kCommand, 1, 0, 1, kIn4, "SPEED 60", "", true},
-    {"WAIT", WordKind::kCommand, 1, 0, 1, kIn5, "WAIT 1.5", "", false},
-    {"REPEAT", WordKind::kControl, 1, 0, 2, kIn6, "REPEAT 4 [ FD 50 RT 90 ]", "", false},
-    {"LED", WordKind::kCommand, 1, 0, 1, kIn7, "LED GREEN", "", false},
-    {"BEEP", WordKind::kCommand, 1, 0, 0, nullptr, "BEEP", "", false},
-    {"SOUND", WordKind::kCommand, 1, 0, 1, kIn9, "SOUND HORN", "", false},
-    {"LOOK", WordKind::kCommand, 1, 0, 1, kIn10, "LOOK LEFT", "", true},
-    {"HOME", WordKind::kCommand, 1, 0, 0, nullptr, "HOME", "", true},
-    {"GO", WordKind::kCommand, 2, kNeedEncoders, 0, nullptr, "GO  WAIT UNTIL DISTANCE < 30  HOLD", "", true},
-    {"HOLD", WordKind::kCommand, 2, 0, 0, nullptr, "GO  WAIT 2  HOLD", "", true},
-    {"STOP", WordKind::kControl, 1, 0, 0, nullptr, "IF OBSTACLE? [ STOP ]", "", false},
-    {"ARC", WordKind::kCommand, 2, kNeedEncoders, 3, kIn15, "ARC RIGHT 90 50", "", true},
-    {"PIVOT", WordKind::kCommand, 2, kNeedEncoders, 2, kIn16, "PIVOT LEFT 90", "", true},
-    {"PLAY", WordKind::kCommand, 2, 0, 1, kIn17, "PLAY [ C4 E4 G4 2 ]", "", false},
-    {"SAY", WordKind::kCommand, 2, 0, 1, kIn18, "SAY [ well done ]", "", false},
-    {"TO", WordKind::kControl, 2, 0, 0, nullptr, "TO SQUARE :size  REPEAT 4 [ FD :size RT 90 ]  END", "", false},
-    {"IF", WordKind::kControl, 2, 0, 2, kIn20, "IF OBSTACLE? [ BK 10 ]", "", false},
-    {"IFELSE", WordKind::kControl, 2, 0, 3, kIn21, "IFELSE DISTANCE < 30 [ RT 90 ] [ FD 20 ]", "two [ ] blocks: one for yes, one for no", false},
-    {"WHILE", WordKind::kControl, 2, 0, 2, kIn22, "WHILE NOT OBSTACLE? [ FD 10 ]", "", false},
-    {"FOREVER", WordKind::kControl, 2, 0, 1, kIn23, "FOREVER [ FD 50 IF BLOCKED? [ BK 10 RT 90 ] ]", "", false},
-    {"LAUNCH", WordKind::kControl, 2, 0, 1, kIn24, "LAUNCH [ FOREVER [ BEEP WAIT 1 ] ]", "", false},
-    {"WAIT UNTIL", WordKind::kControl, 2, 0, 1, kIn25, "WAIT UNTIL DISTANCE < 20", "", false},
-    {"DISTANCE", WordKind::kReporter, 2, 0, 0, nullptr, "IF DISTANCE < 30 [ RT 90 ]", "", false},
-    {"OBSTACLE?", WordKind::kReporter, 2, 0, 0, nullptr, "IF OBSTACLE? [ BK 10 ]", "", false},
-    {"BLOCKED?", WordKind::kReporter, 2, 0, 0, nullptr, "FD 100 IF BLOCKED? [ SAY \"oops ]", "", false},
-    {"HEADING", WordKind::kReporter, 2, 0, 0, nullptr, "IF HEADING > 45 [ HOME ]", "", false},
-    {"TILTED?", WordKind::kReporter, 2, 0, 0, nullptr, "IF TILTED? [ STOP ]", "", false},
-    {"BATTERY", WordKind::kReporter, 2, 0, 0, nullptr, "IF BATTERY < 20 [ SAY [ I am tired ] ]", "", false},
-    {"TIMER", WordKind::kReporter, 2, 0, 0, nullptr, "WHILE TIMER < 10 [ FD 10 RT 30 ]", "", false},
-    {"RANDOM", WordKind::kReporter, 2, 0, 1, kIn33, "RT RANDOM 360", "", false},
-    {"REPCOUNT", WordKind::kReporter, 2, 0, 0, nullptr, "REPEAT 5 [ FD REPCOUNT * 10 RT 72 ]", "", false},
-    {"REMAINDER", WordKind::kReporter, 2, 0, 2, kIn35, "IF REMAINDER REPCOUNT 2 = 0 [ BEEP ]", "", false},
-    {"ABS", WordKind::kReporter, 2, 0, 1, kIn36, "ABS HEADING", "", false},
-    {"ROUND", WordKind::kReporter, 2, 0, 1, kIn37, "ROUND DISTANCE / 10", "", false},
-    {"TRUE", WordKind::kConstant, 2, 0, 0, nullptr, "", "", false},
-    {"FALSE", WordKind::kConstant, 2, 0, 0, nullptr, "", "", false},
-    {"AND", WordKind::kOperator, 2, 0, 0, nullptr, "", "", false},
-    {"OR", WordKind::kOperator, 2, 0, 0, nullptr, "", "", false},
-    {"NOT", WordKind::kOperator, 2, 0, 0, nullptr, "", "", false},
-    {"OUTPUT", WordKind::kControl, 3, 0, 1, kIn43, "TO DOUBLE :x  OUTPUT :x * 2  END", "", false},
-    {"FIRST", WordKind::kReporter, 3, 0, 1, kIn44, "FIRST [ 10 20 30 ]", "", false},
-    {"LAST", WordKind::kReporter, 3, 0, 1, kIn45, "", "", false},
-    {"BUTFIRST", WordKind::kReporter, 3, 0, 1, kIn46, "", "", false},
-    {"BUTLAST", WordKind::kReporter, 3, 0, 1, kIn47, "", "", false},
-    {"ITEM", WordKind::kReporter, 3, 0, 2, kIn48, "", "", false},
-    {"COUNT", WordKind::kReporter, 3, 0, 1, kIn49, "", "", false},
-    {"EMPTY?", WordKind::kReporter, 3, 0, 1, kIn50, "", "", false},
-    {"MEMBER?", WordKind::kReporter, 3, 0, 2, kIn51, "", "", false},
-    {"LIST", WordKind::kReporter, 3, 0, 2, kIn52, "LIST :x :y", "", false},
-    {"FPUT", WordKind::kReporter, 3, 0, 2, kIn53, "", "", false},
-    {"LPUT", WordKind::kReporter, 3, 0, 2, kIn54, "", "", false},
-    {"SENTENCE", WordKind::kReporter, 3, 0, 2, kIn55, "", "", false},
-    {"MAP", WordKind::kReporter, 3, 0, 2, kIn56, "MAP [ ? * 2 ] [ 1 2 3 ]", "", false},
-    {"FILTER", WordKind::kReporter, 3, 0, 2, kIn57, "FILTER [ ? > 10 ] [ 5 15 25 ]", "", false},
-    {"REDUCE", WordKind::kReporter, 3, 0, 2, kIn58, "REDUCE [ ?1 + ?2 ] [ 1 2 3 4 ]", "", false},
-    {"FOREACH", WordKind::kControl, 3, 0, 2, kIn59, "FOREACH [ 50 100 50 ] [ FD ? RT 120 ]", "", false},
-    {"WORD?", WordKind::kReporter, 3, 0, 1, kIn60, "", "", false},
-    {"NUMBER?", WordKind::kReporter, 3, 0, 1, kIn61, "", "", false},
-    {"LIST?", WordKind::kReporter, 3, 0, 1, kIn62, "", "", false},
-    {"FIND", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 1, kIn63, "FIND \"ball", "", true},
-    {"WANDER", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 1, kIn64, "WANDER 30", "", true},
-    {"EXPLORE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 0, nullptr, "EXPLORE", "", true},
-    {"SETXY", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn66, "SETXY 100 50", "", true},
-    {"AREA", WordKind::kCommand, 2, kNeedAi, 1, kIn67, "AREA 3", "", true},
-    {"SEE?", WordKind::kReporter, 2, kNeedAi, 1, kIn68, "IF SEE? \"ball [ SOUND FANFARE ]", "", false},
-    {"HOWFAR", WordKind::kReporter, 2, kNeedAi, 1, kIn69, "IF HOWFAR \"ball < 50 [ BEEP ]", "", false},
-    {"FACE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 1, kIn70, "FACE \"baby", "", true},
-    {"ESCAPE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn71, "ESCAPE \"baby 80", "", true},
-    {"FOLLOW", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn72, "FOLLOW \"baby 5", "", true},
-    {"CAUGHT?", WordKind::kReporter, 2, 0, 0, nullptr, "IF CAUGHT? [ WAIT 3 ]", "", false},
-    {"HOWMANY", WordKind::kReporter, 3, kNeedAi, 1, kIn74, "", "", false},
-    {"POS", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "SAY POS", "", false},
-    {"WHERE", WordKind::kReporter, 3, kNeedAi, 1, kIn76, "SAY WHERE \"ball", "", false},
-    {"INAREA?", WordKind::kReporter, 3, kNeedAi, 1, kIn77, "IF INAREA? [100 0] [ GOTO [100 0] ]", "", false},
-    {"REMEMBER", WordKind::kReporter, 3, kNeedAi, 1, kIn78, "SAY REMEMBER \"ball", "", false},
-    {"MAYBES", WordKind::kReporter, 3, kNeedAi, 1, kIn79, "SAY MAYBES \"ball", "", false},
-    {"GLIMPSES", WordKind::kReporter, 3, kNeedAi, 1, kIn80, "SAY GLIMPSES \"ball", "", false},
-    {"UNSEEN", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "GOTO UNSEEN", "", false},
-    {"EDGES", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "SAY EDGES", "", false},
-    {"FREE?", WordKind::kReporter, 3, kNeedAi, 1, kIn83, "IF FREE? [0 100] [ GOTO [0 100] ]", "", false},
-    {"WANDERSPOT", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "GOTO WANDERSPOT", "", false},
-    {"ENDED", WordKind::kReporter, 3, 0, 0, nullptr, "IF ENDED = \"seen [ APPROACH \"ball 30 ]", "", false},
-    {"LOOKFOR", WordKind::kCommand, 3, kNeedAi, 1, kIn86, "LOOKFOR \"ball", "", true},
-    {"GOTO", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 1, kIn87, "GOTO [0 100]", "", true},
-    {"GOTO.NEAR", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn88, "GOTO.NEAR [100 50] 50", "", true},
-    {"GOTO.FOR", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn89, "GOTO.FOR WANDERSPOT 10", "", true},
-    {"APPROACH", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn90, "APPROACH \"ball 30", "", true},
-    {"SPIN", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 1, kIn91, "SPIN 90", "", true},
-    {"LOOKSTILL", WordKind::kReporter, 3, kNeedAi, 2, kIn92, "IF LOOKSTILL 45 1 [ BEEP ]", "", true},
-    {"CHECK", WordKind::kReporter, 3, kNeedAi, 2, kIn93, "IF CHECK \"ball [100 50] [ BEEP ]", "", true},
-    {"RULEOUT", WordKind::kCommand, 3, kNeedAi, 1, kIn94, "RULEOUT [100 50]", "", true},
-    {"MISSED", WordKind::kCommand, 3, kNeedAi, 1, kIn95, "MISSED [100 50]", "", true},
+    {"FORWARD", WordKind::kCommand, 1, kNeedEncoders, 1, kIn0, "FORWARD 50", "", true, false, false, false},
+    {"BACK", WordKind::kCommand, 1, kNeedEncoders, 1, kIn1, "BACK 20", "", true, false, false, false},
+    {"RIGHT", WordKind::kCommand, 1, 0, 1, kIn2, "RIGHT 90", "", true, false, false, false},
+    {"LEFT", WordKind::kCommand, 1, 0, 1, kIn3, "LEFT 90", "", true, false, false, false},
+    {"SPEED", WordKind::kCommand, 1, 0, 1, kIn4, "SPEED 60", "", true, false, false, false},
+    {"WAIT", WordKind::kCommand, 1, 0, 1, kIn5, "WAIT 1.5", "", false, false, false, false},
+    {"REPEAT", WordKind::kControl, 1, 0, 2, kIn6, "REPEAT 4 [ FD 50 RT 90 ]", "", false, false, false, false},
+    {"LED", WordKind::kCommand, 1, 0, 1, kIn7, "LED GREEN", "", false, false, false, false},
+    {"BEEP", WordKind::kCommand, 1, 0, 0, nullptr, "BEEP", "", false, false, false, false},
+    {"SOUND", WordKind::kCommand, 1, 0, 1, kIn9, "SOUND HORN", "", false, false, false, false},
+    {"LOOK", WordKind::kCommand, 1, 0, 1, kIn10, "LOOK LEFT", "", true, false, false, false},
+    {"HOME", WordKind::kCommand, 1, 0, 0, nullptr, "HOME", "", true, false, false, false},
+    {"GO", WordKind::kCommand, 2, kNeedEncoders, 0, nullptr, "GO  WAIT UNTIL DISTANCE < 30  HOLD", "", true, false, false, false},
+    {"HOLD", WordKind::kCommand, 2, 0, 0, nullptr, "GO  WAIT 2  HOLD", "", true, false, false, false},
+    {"STOP", WordKind::kControl, 1, 0, 0, nullptr, "IF OBSTACLE? [ STOP ]", "", false, false, false, false},
+    {"ARC", WordKind::kCommand, 2, kNeedEncoders, 3, kIn15, "ARC RIGHT 90 50", "", true, false, false, false},
+    {"PIVOT", WordKind::kCommand, 2, kNeedEncoders, 2, kIn16, "PIVOT LEFT 90", "", true, false, false, false},
+    {"PLAY", WordKind::kCommand, 2, 0, 1, kIn17, "PLAY [ C4 E4 G4 2 ]", "", false, false, false, false},
+    {"SAY", WordKind::kCommand, 2, 0, 1, kIn18, "SAY [ well done ]", "", false, false, false, false},
+    {"TO", WordKind::kControl, 2, 0, 0, nullptr, "TO SQUARE :size  REPEAT 4 [ FD :size RT 90 ]  END", "", false, false, false, false},
+    {"IF", WordKind::kControl, 2, 0, 2, kIn20, "IF OBSTACLE? [ BK 10 ]", "", false, false, false, false},
+    {"IFELSE", WordKind::kControl, 2, 0, 3, kIn21, "IFELSE DISTANCE < 30 [ RT 90 ] [ FD 20 ]", "two [ ] blocks: one for yes, one for no", false, false, false, false},
+    {"WHILE", WordKind::kControl, 2, 0, 2, kIn22, "WHILE NOT OBSTACLE? [ FD 10 ]", "", false, false, false, false},
+    {"FOREVER", WordKind::kControl, 2, 0, 1, kIn23, "FOREVER [ FD 50 IF BLOCKED? [ BK 10 RT 90 ] ]", "", false, false, false, false},
+    {"LAUNCH", WordKind::kControl, 2, 0, 1, kIn24, "LAUNCH [ FOREVER [ BEEP WAIT 1 ] ]", "", false, false, false, false},
+    {"WAIT UNTIL", WordKind::kControl, 2, 0, 1, kIn25, "WAIT UNTIL DISTANCE < 20", "", false, false, false, false},
+    {"DISTANCE", WordKind::kReporter, 2, 0, 0, nullptr, "IF DISTANCE < 30 [ RT 90 ]", "", false, false, false, false},
+    {"OBSTACLE?", WordKind::kReporter, 2, 0, 0, nullptr, "IF OBSTACLE? [ BK 10 ]", "", false, false, false, false},
+    {"BLOCKED?", WordKind::kReporter, 2, 0, 0, nullptr, "FD 100 IF BLOCKED? [ SAY \"oops ]", "", false, false, false, false},
+    {"HEADING", WordKind::kReporter, 2, 0, 0, nullptr, "IF HEADING > 45 [ HOME ]", "", false, false, false, false},
+    {"TILTED?", WordKind::kReporter, 2, 0, 0, nullptr, "IF TILTED? [ STOP ]", "", false, false, false, false},
+    {"BATTERY", WordKind::kReporter, 2, 0, 0, nullptr, "IF BATTERY < 20 [ SAY [ I am tired ] ]", "", false, false, false, false},
+    {"TIMER", WordKind::kReporter, 2, 0, 0, nullptr, "WHILE TIMER < 10 [ FD 10 RT 30 ]", "", false, false, false, false},
+    {"RANDOM", WordKind::kReporter, 2, 0, 1, kIn33, "RT RANDOM 360", "", false, false, false, false},
+    {"REPCOUNT", WordKind::kReporter, 2, 0, 0, nullptr, "REPEAT 5 [ FD REPCOUNT * 10 RT 72 ]", "", false, false, false, false},
+    {"REMAINDER", WordKind::kReporter, 2, 0, 2, kIn35, "IF REMAINDER REPCOUNT 2 = 0 [ BEEP ]", "", false, false, false, false},
+    {"ABS", WordKind::kReporter, 2, 0, 1, kIn36, "ABS HEADING", "", false, false, false, false},
+    {"ROUND", WordKind::kReporter, 2, 0, 1, kIn37, "ROUND DISTANCE / 10", "", false, false, false, false},
+    {"TRUE", WordKind::kConstant, 2, 0, 0, nullptr, "", "", false, false, false, false},
+    {"FALSE", WordKind::kConstant, 2, 0, 0, nullptr, "", "", false, false, false, false},
+    {"AND", WordKind::kOperator, 2, 0, 0, nullptr, "", "", false, false, false, false},
+    {"OR", WordKind::kOperator, 2, 0, 0, nullptr, "", "", false, false, false, false},
+    {"NOT", WordKind::kOperator, 2, 0, 0, nullptr, "", "", false, false, false, false},
+    {"OUTPUT", WordKind::kControl, 3, 0, 1, kIn43, "TO DOUBLE :x  OUTPUT :x * 2  END", "", false, false, false, false},
+    {"FIRST", WordKind::kReporter, 3, 0, 1, kIn44, "FIRST [ 10 20 30 ]", "", false, false, false, false},
+    {"LAST", WordKind::kReporter, 3, 0, 1, kIn45, "", "", false, false, false, false},
+    {"BUTFIRST", WordKind::kReporter, 3, 0, 1, kIn46, "", "", false, false, false, false},
+    {"BUTLAST", WordKind::kReporter, 3, 0, 1, kIn47, "", "", false, false, false, false},
+    {"ITEM", WordKind::kReporter, 3, 0, 2, kIn48, "", "", false, false, false, false},
+    {"COUNT", WordKind::kReporter, 3, 0, 1, kIn49, "", "", false, false, false, false},
+    {"EMPTY?", WordKind::kReporter, 3, 0, 1, kIn50, "", "", false, false, false, false},
+    {"MEMBER?", WordKind::kReporter, 3, 0, 2, kIn51, "", "", false, false, false, false},
+    {"LIST", WordKind::kReporter, 3, 0, 2, kIn52, "LIST :x :y", "", false, false, false, false},
+    {"FPUT", WordKind::kReporter, 3, 0, 2, kIn53, "", "", false, false, false, false},
+    {"LPUT", WordKind::kReporter, 3, 0, 2, kIn54, "", "", false, false, false, false},
+    {"SENTENCE", WordKind::kReporter, 3, 0, 2, kIn55, "", "", false, false, false, false},
+    {"MAP", WordKind::kReporter, 3, 0, 2, kIn56, "MAP [ ? * 2 ] [ 1 2 3 ]", "", false, false, false, false},
+    {"FILTER", WordKind::kReporter, 3, 0, 2, kIn57, "FILTER [ ? > 10 ] [ 5 15 25 ]", "", false, false, false, false},
+    {"REDUCE", WordKind::kReporter, 3, 0, 2, kIn58, "REDUCE [ ?1 + ?2 ] [ 1 2 3 4 ]", "", false, false, false, false},
+    {"FOREACH", WordKind::kControl, 3, 0, 2, kIn59, "FOREACH [ 50 100 50 ] [ FD ? RT 120 ]", "", false, false, false, false},
+    {"WORD?", WordKind::kReporter, 3, 0, 1, kIn60, "", "", false, false, false, false},
+    {"NUMBER?", WordKind::kReporter, 3, 0, 1, kIn61, "", "", false, false, false, false},
+    {"LIST?", WordKind::kReporter, 3, 0, 1, kIn62, "", "", false, false, false, false},
+    {"FIND", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 1, kIn63, "FIND \"ball", "", true, true, false, false},
+    {"FIND?", WordKind::kReporter, 2, kNeedEncoders | kNeedAi, 1, kIn64, "IF FIND? \"ball [SAY \"yes]", "", true, true, false, true},
+    {"WANDER", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 1, kIn65, "WANDER 30", "", true, true, false, false},
+    {"EXPLORE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 0, nullptr, "EXPLORE", "", true, true, false, false},
+    {"SETXY", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn67, "SETXY 100 50", "", true, false, false, false},
+    {"AREA", WordKind::kCommand, 2, kNeedAi, 1, kIn68, "AREA 3", "", true, false, false, false},
+    {"SEE?", WordKind::kReporter, 2, kNeedAi, 1, kIn69, "IF SEE? \"ball [ SOUND FANFARE ]", "", false, false, false, false},
+    {"HOWFAR", WordKind::kReporter, 2, kNeedAi, 1, kIn70, "IF HOWFAR \"ball < 50 [ BEEP ]", "", false, false, false, false},
+    {"FACE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 1, kIn71, "FACE \"baby", "", true, false, false, false},
+    {"ESCAPE", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn72, "ESCAPE \"baby 80", "", true, false, false, false},
+    {"FOLLOW", WordKind::kCommand, 2, kNeedEncoders | kNeedAi, 2, kIn73, "FOLLOW \"baby 5", "", true, false, false, false},
+    {"CAUGHT?", WordKind::kReporter, 2, 0, 0, nullptr, "IF CAUGHT? [ WAIT 3 ]", "", false, false, false, false},
+    {"HOWMANY", WordKind::kReporter, 3, kNeedAi, 1, kIn75, "", "", false, false, false, false},
+    {"POS", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "SAY POS", "", false, false, false, false},
+    {"WHERE", WordKind::kReporter, 3, kNeedAi, 1, kIn77, "SAY WHERE \"ball", "", false, false, false, false},
+    {"INAREA?", WordKind::kReporter, 3, kNeedAi, 1, kIn78, "IF INAREA? [100 0] [ GOTO [100 0] ]", "", false, false, false, false},
+    {"REMEMBER", WordKind::kReporter, 3, kNeedAi, 1, kIn79, "SAY REMEMBER \"ball", "", false, false, false, false},
+    {"MAYBES", WordKind::kReporter, 3, kNeedAi, 1, kIn80, "SAY MAYBES \"ball", "", false, false, false, false},
+    {"GLIMPSES", WordKind::kReporter, 3, kNeedAi, 1, kIn81, "SAY GLIMPSES \"ball", "", false, false, false, false},
+    {"OUTSIDE?", WordKind::kReporter, 3, kNeedAi, 1, kIn82, "IF OUTSIDE? \"ball [SAY \"outside]", "", false, false, false, false},
+    {"UNSEEN", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "GOTO UNSEEN", "", false, false, false, false},
+    {"EDGES", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "SAY EDGES", "", false, false, false, false},
+    {"FREE?", WordKind::kReporter, 3, kNeedAi, 1, kIn85, "IF FREE? [0 100] [ GOTO [0 100] ]", "", false, false, false, false},
+    {"WANDERSPOT", WordKind::kReporter, 3, kNeedAi, 0, nullptr, "GOTO WANDERSPOT", "", false, false, false, false},
+    {"ENDED", WordKind::kReporter, 3, 0, 0, nullptr, "IF ENDED = \"seen [ APPROACH \"ball 30 ]", "", false, false, false, false},
+    {"LOOKFOR", WordKind::kCommand, 3, kNeedAi, 1, kIn88, "LOOKFOR \"ball", "", true, false, false, false},
+    {"GOTO", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 1, kIn89, "GOTO [0 100]", "", true, false, false, false},
+    {"GOTO.NEAR", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn90, "GOTO.NEAR [100 50] 50", "", true, false, false, false},
+    {"GOTO.FOR", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn91, "GOTO.FOR WANDERSPOT 10", "", true, false, false, false},
+    {"APPROACH", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 2, kIn92, "APPROACH \"ball 30", "", true, false, false, false},
+    {"SPIN", WordKind::kCommand, 3, kNeedEncoders | kNeedAi, 1, kIn93, "SPIN 90", "", true, false, false, false},
+    {"LOOKSTILL", WordKind::kReporter, 3, kNeedAi, 2, kIn94, "IF LOOKSTILL 45 1 [ BEEP ]", "", true, false, false, false},
+    {"CHECK", WordKind::kReporter, 3, kNeedAi, 2, kIn95, "IF CHECK \"ball [100 50] [ BEEP ]", "", true, false, false, false},
+    {"RULEOUT", WordKind::kCommand, 3, kNeedAi, 1, kIn96, "RULEOUT [100 50]", "", true, false, false, false},
+    {"MISSED", WordKind::kCommand, 3, kNeedAi, 1, kIn97, "MISSED [100 50]", "", true, false, false, false},
+    {"FAIL", WordKind::kCommand, 2, 0, 2, kIn98, "FAIL 7050 :thing", "", false, false, true, false},
 };
-inline constexpr uint8_t kWordCount = 96;
+inline constexpr uint8_t kWordCount = 99;
 
 struct Alias { const char* alias; uint8_t word; };
 inline constexpr Alias kAliases[] = {{"FD", 0}, {"BK", 1}, {"RT", 2}, {"LT", 3}, {"OP", 43}, {"BF", 46}, {"BL", 47}, {"SE", 55}};
@@ -192,39 +198,40 @@ struct EngineWord { uint8_t word; const char* wire; bool run; bool look_for; boo
 enum class SkillKind : uint8_t { kFind, kWander, kExplore, kSetxy, kGoto, kGotoNear, kGotoFor, kApproach, kSpin, kLookStill, kCheck, kFace, kEscape, kFollow };
 inline constexpr EngineWord kSkills[] = {
     {63, "find", false, false, false, false, false, 1, {WireKey::kThing}},  // FIND
-    {64, "wander", false, false, false, false, false, 1, {WireKey::kS}},  // WANDER
-    {65, "explore", false, false, false, false, false, 0, {WireKey::kThing}},  // EXPLORE
-    {66, "setxy", true, false, false, false, false, 1, {WireKey::kTo}},  // SETXY
-    {87, "goto", true, true, false, false, false, 1, {WireKey::kTo}},  // GOTO
-    {88, "goto_near", true, true, false, false, false, 2, {WireKey::kTo, WireKey::kCm}},  // GOTO.NEAR
-    {89, "goto_for", true, true, false, false, false, 2, {WireKey::kTo, WireKey::kS}},  // GOTO.FOR
-    {90, "approach", true, true, false, false, false, 2, {WireKey::kThing, WireKey::kCm}},  // APPROACH
-    {91, "spin", true, true, false, false, false, 1, {WireKey::kDeg}},  // SPIN
-    {92, "lookstill", true, true, false, false, true, 2, {WireKey::kPan, WireKey::kMs}},  // LOOKSTILL
-    {93, "check", true, true, false, false, true, 2, {WireKey::kThing, WireKey::kAt}},  // CHECK
-    {70, "face", false, false, false, true, false, 1, {WireKey::kThing}},  // FACE
-    {71, "escape", false, false, false, true, false, 2, {WireKey::kThing, WireKey::kCm}},  // ESCAPE
-    {72, "follow", false, false, false, true, false, 2, {WireKey::kThing, WireKey::kS}},  // FOLLOW
+    {65, "wander", false, false, false, false, false, 1, {WireKey::kS}},  // WANDER
+    {66, "explore", false, false, false, false, false, 0, {WireKey::kThing}},  // EXPLORE
+    {67, "setxy", true, false, false, false, false, 1, {WireKey::kTo}},  // SETXY
+    {89, "goto", true, true, false, false, false, 1, {WireKey::kTo}},  // GOTO
+    {90, "goto_near", true, true, false, false, false, 2, {WireKey::kTo, WireKey::kCm}},  // GOTO.NEAR
+    {91, "goto_for", true, true, false, false, false, 2, {WireKey::kTo, WireKey::kS}},  // GOTO.FOR
+    {92, "approach", true, true, false, false, false, 2, {WireKey::kThing, WireKey::kCm}},  // APPROACH
+    {93, "spin", true, true, false, false, false, 1, {WireKey::kDeg}},  // SPIN
+    {94, "lookstill", true, true, false, false, true, 2, {WireKey::kPan, WireKey::kMs}},  // LOOKSTILL
+    {95, "check", true, true, false, false, true, 2, {WireKey::kThing, WireKey::kAt}},  // CHECK
+    {71, "face", false, false, false, true, false, 1, {WireKey::kThing}},  // FACE
+    {72, "escape", false, false, false, true, false, 2, {WireKey::kThing, WireKey::kCm}},  // ESCAPE
+    {73, "follow", false, false, false, true, false, 2, {WireKey::kThing, WireKey::kS}},  // FOLLOW
 };
 inline constexpr uint8_t kSkillsCount = 14;
-enum class AskQ : uint8_t { kSee, kHowfar, kPos, kWhere, kInarea, kRemember, kMaybes, kGlimpses, kUnseen, kEdges, kFree, kWanderspot, kRuleout, kMissed };
+enum class AskQ : uint8_t { kSee, kHowfar, kPos, kWhere, kInarea, kRemember, kMaybes, kGlimpses, kOutside, kUnseen, kEdges, kFree, kWanderspot, kRuleout, kMissed };
 inline constexpr EngineWord kAsks[] = {
-    {68, "see?", false, false, true, false, true, 1, {WireKey::kThing}},  // SEE?
-    {69, "howfar", false, false, true, false, true, 1, {WireKey::kThing}},  // HOWFAR
-    {75, "pos", true, false, false, false, true, 0, {WireKey::kThing}},  // POS
-    {76, "where", true, false, false, false, true, 1, {WireKey::kThing}},  // WHERE
-    {77, "inarea?", true, false, false, false, true, 1, {WireKey::kAt}},  // INAREA?
-    {78, "remember", true, false, false, false, true, 1, {WireKey::kThing}},  // REMEMBER
-    {79, "maybes", true, false, false, false, true, 1, {WireKey::kThing}},  // MAYBES
-    {80, "glimpses", true, false, false, false, true, 1, {WireKey::kThing}},  // GLIMPSES
-    {81, "unseen", true, false, false, false, true, 0, {WireKey::kThing}},  // UNSEEN
-    {82, "edges", true, false, false, false, true, 0, {WireKey::kThing}},  // EDGES
-    {83, "free?", true, false, false, false, true, 1, {WireKey::kAt}},  // FREE?
-    {84, "wanderspot", true, false, false, false, true, 0, {WireKey::kThing}},  // WANDERSPOT
-    {94, "ruleout", true, false, false, false, false, 1, {WireKey::kAt}},  // RULEOUT
-    {95, "missed", true, false, false, false, false, 1, {WireKey::kAt}},  // MISSED
+    {69, "see?", false, false, true, false, true, 1, {WireKey::kThing}},  // SEE?
+    {70, "howfar", false, false, true, false, true, 1, {WireKey::kThing}},  // HOWFAR
+    {76, "pos", true, false, false, false, true, 0, {WireKey::kThing}},  // POS
+    {77, "where", true, false, false, false, true, 1, {WireKey::kThing}},  // WHERE
+    {78, "inarea?", true, false, false, false, true, 1, {WireKey::kAt}},  // INAREA?
+    {79, "remember", true, false, false, false, true, 1, {WireKey::kThing}},  // REMEMBER
+    {80, "maybes", true, false, false, false, true, 1, {WireKey::kThing}},  // MAYBES
+    {81, "glimpses", true, false, false, false, true, 1, {WireKey::kThing}},  // GLIMPSES
+    {82, "outside?", true, false, false, false, true, 1, {WireKey::kThing}},  // OUTSIDE?
+    {83, "unseen", true, false, false, false, true, 0, {WireKey::kThing}},  // UNSEEN
+    {84, "edges", true, false, false, false, true, 0, {WireKey::kThing}},  // EDGES
+    {85, "free?", true, false, false, false, true, 1, {WireKey::kAt}},  // FREE?
+    {86, "wanderspot", true, false, false, false, true, 0, {WireKey::kThing}},  // WANDERSPOT
+    {96, "ruleout", true, false, false, false, false, 1, {WireKey::kAt}},  // RULEOUT
+    {97, "missed", true, false, false, false, false, 1, {WireKey::kAt}},  // MISSED
 };
-inline constexpr uint8_t kAsksCount = 14;
+inline constexpr uint8_t kAsksCount = 15;
 
 inline constexpr const char* kSides[] = {"LEFT", "RIGHT"};
 inline constexpr uint8_t kSidesCount = 2;
@@ -316,8 +323,10 @@ inline constexpr ErrorText kErrors[] = {
     {7066, "The game stopped: no news of where the person is. Press STOP to go on."},
     {7067, "{word} needs a spot - two numbers like [30 50]."},
     {7068, "I don't know a place called {thing}."},
+    {7069, "FAIL is only for the tank's own procedures."},
+    {7070, "FIND? needs the tank's Logo FIND (Settings \342\226\270 Developer)."},
 };
-inline constexpr uint8_t kErrorCount = 65;
+inline constexpr uint8_t kErrorCount = 67;
 
 inline constexpr uint16_t kSourceBytes = 8192;
 inline constexpr uint8_t kMaxProcs = 64;
@@ -328,6 +337,15 @@ inline constexpr uint16_t kGameRunTimeS = 900;
 inline constexpr uint8_t kWaitS = 60;
 inline constexpr uint8_t kNesting = 100;
 inline constexpr uint32_t kListCells = 50000;  // the list pool (LLD §28.3)
+
+// The built-in library (Tank Logo LLD §31): FAIL's codes and the image's own limits
+inline constexpr uint16_t kFailCodes[] = {7024, 7050, 7054};
+inline constexpr uint8_t kFailCodeCount = 3;
+inline constexpr uint16_t kLibCode = 1536;
+inline constexpr uint16_t kLibConsts = 160;
+inline constexpr uint16_t kLibItems = 96;
+inline constexpr uint16_t kLibText = 1536;
+inline constexpr uint8_t kLibProcs = 56;
 
 }  // namespace gen
 }  // namespace logo

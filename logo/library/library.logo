@@ -1,0 +1,17 @@
+; The tank's own FIND, FIND?, WANDER and EXPLORE (Tank Logo LLD §31.2). logogen turns this file into
+; firmware/esp32/src/logo/generated/library.h. Only the library may use FAIL and names that start with $.
+; A first version (Plan S2 Task 4): every word ends at once; Task 8 writes the real one.
+
+TO FIND :thing
+  FAIL 7050 :thing
+END
+
+TO FIND? :thing
+  OUTPUT "false
+END
+
+TO WANDER :seconds
+END
+
+TO EXPLORE
+END

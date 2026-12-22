@@ -22,7 +22,8 @@ enum class ActKind : uint8_t {
   kSkill,  // FIND / WANDER / EXPLORE / SETXY / the moves GOTO … CHECK / FACE / ESCAPE / FOLLOW: the laptop drives
   kArea,   // AREA n: a setting kept by the runner (area_m); nothing for the host to do
   kLaunch,  // LAUNCH: the runner starts the second part at `entry` (Tank Logo LLD §26.4)
-  kLookFor  // LOOKFOR: a setting kept by the runner (look_for, "" = none; Tank Logo LLD §29.6)
+  kLookFor,  // LOOKFOR: a setting kept by the runner (look_for, "" = none; Tank Logo LLD §29.6)
+  kLibEnter, kLibLeave  // a public library word starts / ends: the runner keeps the child's ENDED and LOOKFOR (§31.5)
 };
 
 // The actions the motion service carries out (the program waits for their end).

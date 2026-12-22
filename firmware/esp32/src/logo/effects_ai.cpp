@@ -155,6 +155,11 @@ bool Mapper::libFail() {
   return fail(static_cast<uint16_t>(whole(m_e.args[0].n)), a, 2);
 }
 
+bool Mapper::libMark() {
+  m_out.kind = m_e.kind == EffectKind::kLibEnter ? ActKind::kLibEnter : ActKind::kLibLeave;
+  return true;
+}
+
 bool Mapper::area() {
   int32_t m = 0;
   if (!number(0, m)) return false;

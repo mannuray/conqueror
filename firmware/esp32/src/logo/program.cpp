@@ -12,7 +12,7 @@ namespace {
 constexpr const char* kEffectWords[] = {"FORWARD", "BACK",  "RIGHT", "LEFT", "SPEED", "WAIT",       "LED",       "BEEP",
                                         "SOUND",   "LOOK",  "HOME",  "ARC",  "PIVOT", "PLAY",       "SAY",
                                         "WAIT UNTIL", "WAIT UNTIL", "GO", "HOLD", "SEE?", "FIND", "AREA",
-                                        "LAUNCH", "LOOKFOR", "FAIL"};
+                                        "LAUNCH", "LOOKFOR", "FAIL", "FIND", "FIND"};
 static_assert(sizeof kEffectWords / sizeof kEffectWords[0] == static_cast<size_t>(EffectKind::kCount), "one per kind");
 constexpr uint8_t kMaxDepth = 64;
 
@@ -79,13 +79,15 @@ const char* effectWord(EffectKind k, uint8_t sub) {
 void Program::clear() {
   n_code = n_consts = n_items = n_text = 0;
   n_procs = 0;
+  lib_code = lib_consts = lib_items = lib_text = main_entry = 0;
+  lib_procs = 0;
   handles_obstacles = false;
   game = false;
   ok = false;
 }
 
 int16_t Program::addWord(const char* s, uint16_t len) {
-  if (n_consts >= kMaxConsts || n_text + len > kTextBytes) return -1;
+  if (n_consts - lib_consts >= kMaxConsts || n_text - lib_text + len > kTextBytes) return -1;
   memcpy(text + n_text, s, len);
   consts[n_consts] = Const{VTag::kWord, n_text, len};
   n_text = static_cast<uint16_t>(n_text + len);
@@ -93,7 +95,7 @@ int16_t Program::addWord(const char* s, uint16_t len) {
 }
 
 int16_t Program::addList(const Value* v, uint16_t n) {
-  if (n_consts >= kMaxConsts || n_items + n > kMaxItems) return -1;
+  if (n_consts - lib_consts >= kMaxConsts || n_items - lib_items + n > kMaxItems) return -1;
   memcpy(items + n_items, v, n * sizeof(Value));
   consts[n_consts] = Const{VTag::kList, n_items, n};
   n_items = static_cast<uint16_t>(n_items + n);

@@ -4,6 +4,7 @@
 #include <unity.h>
 
 #include <initializer_list>
+#include <string>
 
 #include "logo/check_job.h"
 #include "logo/generated/library.h"
@@ -101,6 +102,100 @@ void test_a_dollar_name_in_library_mode() {
   TEST_ASSERT_EQUAL(1, g_s.diags.errorCount());
 }
 
+
+// ---- Plan S2 Task 6: the compiler starts from the image (Tank Logo LLD §31.3)
+namespace {
+bool checkWith(const char* src, bool library, bool image = true) {
+  TEST_ASSERT_TRUE(g_img.build(gen::kLibrarySource, gen::kLibrarySourceLen, g_s));
+  Caps caps;
+  caps.ai = true;
+  caps.library = library;
+  return checkProgram(src, static_cast<uint16_t>(strlen(src)), caps, g_s, image ? &g_img : nullptr);
+}
+
+uint16_t countOp(const Program& p, uint16_t from, uint16_t to, OpCode op) {
+  uint16_t n = 0;
+  for (uint16_t i = from; i < to; ++i) n += p.code[i].op == op ? 1 : 0;
+  return n;
+}
+
+// "FD 1" statements until the child's own code is past `limit` instructions.
+std::string many(uint16_t n) {
+  std::string s;
+  for (uint16_t i = 0; i < n; ++i) s += "FD 1\n";
+  return s;
+}
+}  // namespace
+
+void test_find_compiles_to_a_library_call() {
+  TEST_ASSERT_TRUE(checkWith("FIND \"ball", true));
+  const Program& p = g_s.program;
+  const int8_t find = g_img.procOf(static_cast<uint8_t>(word("FIND")));
+  bool called = false;
+  for (uint16_t i = p.main_entry; i < p.n_code; ++i) {
+    called = called || (p.code[i].op == OpCode::kCall && p.code[i].n == find && p.code[i].a == 1);
+  }
+  TEST_ASSERT_TRUE(called);
+  TEST_ASSERT_TRUE(checkWith("FIND \"ball", false));
+  TEST_ASSERT_EQUAL(0, g_s.program.lib_code);
+  TEST_ASSERT_EQUAL(1, countOp(g_s.program, 0, g_s.program.n_code, OpCode::kEffect));  // today's skill
+}
+
+void test_the_child_starts_at_main_entry() {
+  TEST_ASSERT_TRUE(checkWith("FD 10", true));
+  const Program& p = g_s.program;
+  TEST_ASSERT_EQUAL(g_img.n_code, p.lib_code);
+  TEST_ASSERT_EQUAL(p.lib_code, p.main_entry);
+  TEST_ASSERT_EQUAL(OpCode::kLine, p.code[p.main_entry].op);
+  TEST_ASSERT_EQUAL(1, p.code[p.main_entry].n);
+  TEST_ASSERT_EQUAL(p.n_code - p.lib_code, p.childCode());
+}
+
+void test_child_procedure_indexes_are_offset() {
+  TEST_ASSERT_TRUE(checkWith("TO SQ\n  FD 10\nEND\nSQ", true));
+  const Program& p = g_s.program;
+  TEST_ASSERT_EQUAL(g_img.n_procs + 1, p.n_procs);
+  const ProcEntry& sq = p.procs[g_img.n_procs];
+  TEST_ASSERT_TRUE(sq.entry >= p.main_entry);
+  TEST_ASSERT_EQUAL(-1, sq.word);
+  TEST_ASSERT_EQUAL(1, countOp(p, p.main_entry, p.n_code, OpCode::kCall));
+  for (uint16_t i = p.main_entry; i < p.n_code; ++i) {
+    if (p.code[i].op == OpCode::kCall) TEST_ASSERT_EQUAL(g_img.n_procs, p.code[i].n);
+  }
+}
+
+void test_a_child_at_its_limits_still_fits() {  // Review Focus 4
+  uint16_t n = 600;
+  while (checkWith(many(n).c_str(), false, false)) ++n;  // the first that does not fit alone (7010)
+  TEST_ASSERT_TRUE(checkWith(many(static_cast<uint16_t>(n - 1)).c_str(), true));
+  TEST_ASSERT_FALSE(checkWith(many(n).c_str(), true));
+  TEST_ASSERT_EQUAL(7010, g_s.diags.first()->code);
+  std::string defs;
+  for (int i = 0; i < 64; ++i) defs += "TO P" + std::to_string(i) + "\nEND\n";
+  defs += "P63\nFIND \"ball";
+  TEST_ASSERT_TRUE(checkWith(defs.c_str(), true));
+  TEST_ASSERT_EQUAL(g_img.n_procs + 64, g_s.program.n_procs);
+}
+
+void test_a_child_line_marker_only() {
+  TEST_ASSERT_TRUE(checkWith("FIND \"ball\nWANDER 5", true));
+  const Program& p = g_s.program;
+  TEST_ASSERT_EQUAL(0, countOp(p, 0, p.lib_code, OpCode::kLine));
+  TEST_ASSERT_EQUAL(2, countOp(p, p.main_entry, p.n_code, OpCode::kLine));
+}
+
+void test_handles_obstacles_is_the_childs() {
+  TEST_ASSERT_TRUE(checkWith("FIND \"ball", true));
+  TEST_ASSERT_FALSE(g_s.program.handles_obstacles);
+  TEST_ASSERT_TRUE(checkWith("FIND \"ball\nIF BLOCKED? [SAY \"oh]", true));
+  TEST_ASSERT_TRUE(g_s.program.handles_obstacles);
+}
+
+void test_the_switch_without_an_image_is_off() {
+  TEST_ASSERT_FALSE(checkWith("SAY FIND? \"ball", true, false));  // no image: FIND? is 7070
+  TEST_ASSERT_EQUAL(7070, g_s.diags.first()->code);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_the_library_builds_within_its_limits);
@@ -111,5 +206,12 @@ int main() {
   RUN_TEST(test_public_procedures_have_no_tail_calls);
   RUN_TEST(test_no_line_markers_in_the_image);
   RUN_TEST(test_a_dollar_name_in_library_mode);
+  RUN_TEST(test_find_compiles_to_a_library_call);
+  RUN_TEST(test_the_child_starts_at_main_entry);
+  RUN_TEST(test_child_procedure_indexes_are_offset);
+  RUN_TEST(test_a_child_at_its_limits_still_fits);
+  RUN_TEST(test_a_child_line_marker_only);
+  RUN_TEST(test_handles_obstacles_is_the_childs);
+  RUN_TEST(test_the_switch_without_an_image_is_off);
   return UNITY_END();
 }

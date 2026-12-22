@@ -47,7 +47,7 @@ bool Compiler::callNamed(const Node* name, uint8_t kind) {
     const bool reduce = kind == static_cast<uint8_t>(IterKind::kReduce);
     emit(OpCode::kItem, reduce ? 1 : 0);
     if (reduce) emit(OpCode::kItem, 2);
-    emit(OpCode::kCall, reduce ? 2 : 1, i);
+    emit(OpCode::kCall, reduce ? 2 : 1, m_base + i);
     return true;
   }
   full(name, "a word's name that is not one of your words");

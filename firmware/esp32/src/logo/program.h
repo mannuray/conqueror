@@ -52,6 +52,7 @@ enum class EffectKind : uint8_t {
   kLaunch,              // LAUNCH (Tank Logo LLD §26): Effect::entry is where its block's code starts
   kLookFor,             // LOOKFOR: a setting, like AREA (Tank Logo LLD §29.6)
   kFail,                // FAIL code thing: the built-in library ends its word with an error (Tank Logo LLD §31.5)
+  kLibEnter, kLibLeave,  // a public library word starts / ends: ENDED and LOOKFOR kept for the child (§31.5)
   kCount
 };
 // "FORWARD" … ("WAIT UNTIL" for kUntilStart / kTick); `sub` picks the word of kAsk / kSkill ("SEE?", "FIND" …).
@@ -81,22 +82,32 @@ struct ProcEntry {
 
 class ListPool;
 
+static_assert(gen::kMaxProcs + gen::kLibProcs <= 127, "Frame::proc is an int8_t (Tank Logo LLD §31.3)");
+
 struct Program {
   static constexpr uint16_t kMaxCode = 2048;
   static constexpr uint16_t kMaxConsts = 256;
   static constexpr uint16_t kMaxItems = 512;
   static constexpr uint16_t kTextBytes = 4096;
 
-  Instr code[kMaxCode];
+  // The built-in library's image comes first when the developer switch is on (Tank Logo LLD §31.3): the arrays hold
+  // the child's limits plus the image's; the limits count the child's part only.
+  Instr code[kMaxCode + gen::kLibCode];
   uint16_t n_code = 0;
-  Const consts[kMaxConsts];
+  Const consts[kMaxConsts + gen::kLibConsts];
   uint16_t n_consts = 0;
-  Value items[kMaxItems];
+  Value items[kMaxItems + gen::kLibItems];
   uint16_t n_items = 0;
-  char text[kTextBytes];
+  char text[kTextBytes + gen::kLibText];
   uint16_t n_text = 0;
-  ProcEntry procs[gen::kMaxProcs];
+  ProcEntry procs[gen::kMaxProcs + gen::kLibProcs];
   uint8_t n_procs = 0;
+  uint16_t lib_code = 0;  // the image's part of each array (0: no library)
+  uint16_t lib_consts = 0;
+  uint16_t lib_items = 0;
+  uint16_t lib_text = 0;
+  uint8_t lib_procs = 0;   // the child's procedure i is procs[lib_procs + i]
+  uint16_t main_entry = 0;  // where the child's program starts (= lib_code)
   bool handles_obstacles = false;
   bool game = false;  // a game run (Tank Logo LLD §27.2): game mode on before its first motion (bridge LLD R34)
   bool ok = false;  // compiled completely (Plan N3: a failed compile is never run)
@@ -104,6 +115,7 @@ struct Program {
   // read pool lists through it. Not part of the compiled program (mutable: the runner sets it on a const program).
   mutable const ListPool* pool = nullptr;
 
+  uint16_t childCode() const { return static_cast<uint16_t>(n_code - lib_code); }
   void clear();
   int16_t addWord(const char* s, uint16_t len);  // -1 when full
   int16_t addList(const Value* items, uint16_t n);  // -1 when full

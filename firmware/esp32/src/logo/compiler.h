@@ -13,6 +13,8 @@
 namespace cq {
 namespace logo {
 
+class LibraryImage;
+
 // What a built-in word compiles to.
 enum class WordRole : uint8_t {
   kNone, kEffect, kRepeat, kForever, kIf, kIfElse, kWhile, kWaitUntil, kStop, kOutput, kLaunch, kSensor, kBuiltin,
@@ -28,7 +30,10 @@ class Compiler {
   Compiler(const Parser& p, const char* src, const TokenList& toks, Diagnostics& d)
       : m_parser(p), m_src(src), m_toks(toks), m_d(d) {}
   // False when the program does not fit (7010) - the reason is in Diagnostics.
-  bool compile(const Node* program, bool handles_obstacles, Program& out, bool game = false);
+  // lib with use_library (the developer switch, Tank Logo LLD §31.3): the image is copied in first, the child's
+  // procedures counted on from it, and a library: true word compiles to a call of its library procedure.
+  bool compile(const Node* program, bool handles_obstacles, Program& out, bool game = false,
+               const LibraryImage* lib = nullptr, bool use_library = false);
 
  private:
   struct Work {
@@ -57,6 +62,10 @@ class Compiler {
   bool leaf(const Work& w);
   bool stepOperator(Work& w);
   bool stepProcCall(Work& w);
+  bool stepLibCall(Work& w);  // a library: true word with the switch on: a call of its library procedure
+  void copyImage(Program& out);
+  bool libraryCall(const Node* n) const;
+  bool publicLibraryWord(int16_t proc) const;  // library mode: a FIND / FIND? / WANDER / EXPLORE procedure
   bool stepReporter(Work& w, WordRole r, uint8_t arg);
   int16_t wordConst(const Token& t, uint16_t skip);
   int16_t listConst(const Node* list);
@@ -86,6 +95,8 @@ class Compiler {
   Work m_st[kMaxWork];
   uint16_t m_ns = 0;
   bool m_failed = false;
+  const LibraryImage* m_lib = nullptr;  // the image in use (the switch on), else null
+  uint8_t m_base = 0;  // the child's procedure i is procs[m_base + i]
 };
 
 }  // namespace logo

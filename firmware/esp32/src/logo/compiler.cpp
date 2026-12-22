@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "logo/generated/words.h"
+#include "logo/library_image.h"
 
 namespace cq {
 namespace logo {
@@ -45,9 +46,27 @@ constexpr WordUse kUses[] = {
 
 }  // namespace
 
-bool Compiler::compile(const Node* program, bool handles_obstacles, Program& out, bool game) {
+void Compiler::copyImage(Program& out) {
+  const LibraryImage& l = *m_lib;
+  memcpy(out.code, l.code, sizeof(Instr) * l.n_code);
+  memcpy(out.consts, l.consts, sizeof(Const) * l.n_consts);
+  memcpy(out.items, l.items, sizeof(Value) * l.n_items);
+  memcpy(out.text, l.text, l.n_text);
+  memcpy(out.procs, l.procs, sizeof(ProcEntry) * l.n_procs);
+  out.n_code = out.lib_code = out.main_entry = l.n_code;
+  out.n_consts = out.lib_consts = l.n_consts;
+  out.n_items = out.lib_items = l.n_items;
+  out.n_text = out.lib_text = l.n_text;
+  out.n_procs = out.lib_procs = l.n_procs;
+}
+
+bool Compiler::compile(const Node* program, bool handles_obstacles, Program& out, bool game, const LibraryImage* lib,
+                       bool use_library) {
   m_out = &out;
   out.clear();
+  m_lib = use_library && lib != nullptr && lib->ok ? lib : nullptr;
+  if (m_lib != nullptr) copyImage(out);
+  m_base = out.lib_procs;
   out.handles_obstacles = handles_obstacles;
   out.game = game;
   m_failed = false;
@@ -55,9 +74,10 @@ bool Compiler::compile(const Node* program, bool handles_obstacles, Program& out
   for (uint8_t i = 0; i < m_parser.procCount(); ++i) {
     const ProcInfo& pi = m_parser.proc(i);
     const int16_t name = wordConst(m_toks.t[pi.name_tok], 0);
-    out.procs[i] = ProcEntry{0, pi.n_inputs, pi.gives_value, static_cast<uint16_t>(name < 0 ? 0 : name), pi.word};
+    out.procs[m_base + i] = ProcEntry{0, pi.n_inputs, pi.gives_value, static_cast<uint16_t>(name < 0 ? 0 : name),
+                                      pi.word};
   }
-  out.n_procs = m_parser.procCount();
+  out.n_procs = static_cast<uint8_t>(m_base + m_parser.procCount());
   pushWork(program, -1);
   while (m_ns > 0 && !m_failed) {
     if (stepNode(m_st[m_ns - 1])) --m_ns;
@@ -71,7 +91,7 @@ bool Compiler::stepNode(Work& w) {
     case NodeKind::kProgram: return stepProgram(w);
     case NodeKind::kDef: return stepDef(w);
     case NodeKind::kBlock: return stepBlock(w);
-    case NodeKind::kCall: return stepCall(w);
+    case NodeKind::kCall: return libraryCall(w.n) ? stepLibCall(w) : stepCall(w);
     case NodeKind::kProcCall: return stepProcCall(w);
     case NodeKind::kUnary:
     case NodeKind::kBinary: return stepOperator(w);
@@ -93,17 +113,30 @@ bool Compiler::stepProgram(Work& w) {
   return !child(w);
 }
 
-// A word's body; then RET (a command) or FAIL 7031 (a word that should have given back a value).
+// A word's body; then RET (a command) or FAIL 7031 (a word that should have given back a value). A public library
+// word starts with LIB_ENTER and leaves with LIB_LEAVE (Tank Logo LLD §31.5; it has no tail calls, so this runs).
 bool Compiler::stepDef(Work& w) {
+  ProcEntry& pe = m_out->procs[m_base + w.n->ref];
   if (w.step == 0) {
-    m_out->procs[w.n->ref].entry = m_out->n_code;
+    pe.entry = m_out->n_code;
+    if (publicLibraryWord(w.n->ref)) emit(OpCode::kEffect, static_cast<uint8_t>(EffectKind::kLibEnter), 0);
     w.step = 1;
     pushWork(w.n->last, w.n->ref);
     return false;
   }
-  if (m_out->procs[w.n->ref].gives_value) emit(OpCode::kFail, 0, 7031);
+  if (publicLibraryWord(w.n->ref)) emit(OpCode::kEffect, static_cast<uint8_t>(EffectKind::kLibLeave), 0);
+  if (pe.gives_value) emit(OpCode::kFail, 0, 7031);
   else emit(OpCode::kRet);
   return true;
+}
+
+// FIND / FIND? / WANDER / EXPLORE with the switch on (the image has its procedure).
+bool Compiler::libraryCall(const Node* n) const {
+  return m_lib != nullptr && gen::kWords[n->ref].library && m_lib->procOf(static_cast<uint8_t>(n->ref)) >= 0;
+}
+
+bool Compiler::publicLibraryWord(int16_t proc) const {
+  return m_parser.library() && proc >= 0 && m_parser.proc(static_cast<uint8_t>(proc)).word >= 0;
 }
 
 bool Compiler::stepBlock(Work& w) { return !child(w); }
@@ -123,7 +156,7 @@ void Compiler::pushWork(const Node* n, int16_t proc) {
 }
 
 uint16_t Compiler::emit(OpCode op, uint8_t a, int32_t n) {
-  if (m_out->n_code >= Program::kMaxCode) {
+  if (m_out->n_code - m_out->lib_code >= Program::kMaxCode) {
     full(nullptr, "too many steps");
     return 0;
   }

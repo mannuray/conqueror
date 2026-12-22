@@ -47,6 +47,7 @@ class Mapper {
   bool place(uint8_t i);  // GOTO's input: a spot, or a place name into thing (by_place)
   bool lookFor();         // LOOKFOR thing / LOOKFOR "
   bool libFail();         // FAIL code thing (the built-in library only)
+  bool libMark();         // LIB_ENTER / LIB_LEAVE
   bool word(uint8_t i, const char* type);
   bool number(uint8_t i, int32_t& milli);
   bool preset(uint8_t i, gen::InType place, const char* const* names, uint8_t n, uint8_t& idx);

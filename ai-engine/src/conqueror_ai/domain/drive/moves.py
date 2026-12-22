@@ -237,6 +237,10 @@ class GotoMove(_Move):
         outside_area) is given up - looked at - so UNSEEN moves on (Plan S2 ruling, design-notes §303.1)."""
         if word in ("done", "blocked") and self._target_edge is not None:
             self.book.edges_reached.add(self._target_edge)
+        if word == "done" and self.near_m is not None:
+            # the lens within near_m, the camera ending on it: looked at, even ended at once before the
+            # camera turned (sim round 4: UNSEEN offered the same spot ~200 times, design-notes §305.2)
+            self.book.looked.cells.add(looked_key(self.to))
         if word in ("no_route", "outside_area"):  # an edge or not (outside the area no frontier is drawn)
             self.book.looked.cells.add(looked_key(self.to))
             self.book.edges_reached.add(looked_key(self.to))

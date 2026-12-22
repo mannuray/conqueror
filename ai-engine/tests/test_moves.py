@@ -847,10 +847,21 @@ def test_a_wide_glimpse_looked_at_both_ends_is_looked_at_again() -> None:
 
 # ---- Plan S2 follow-up tuning: a GOTO.NEAR that ends done looked at its spot from near
 def test_a_goto_near_done_marks_its_spot_looked_at() -> None:
-    """The lens ends near the spot with the camera on it: UNSEEN moves on (the library's floor search reaches a
-    spot from ~40 cm, as today's FIND)."""
+    """The lens ends near the spot with the camera on it: UNSEEN moves on (the library's floor search
+    reaches a spot from ~40 cm, as today's FIND)."""
     book = SearchBook()
     spot = (1.2, 0.6)
     outs, _ = drive(goto(spot, near_m=0.35, book=book), open_snap(), 30.0)
     assert end(outs).ended == "done"
+    assert looked_key(spot) in book.looked.cells
+
+
+def test_a_goto_near_already_near_marks_its_spot_looked_at() -> None:
+    """Sim round 4: the lens already within near_m of a spot beside it ends `done` at once, before the camera
+    has turned to it - the spot is still looked at, or UNSEEN offers it again and the library loops."""
+    book = SearchBook()
+    spot = (0.0, 0.3)
+    outs, tank = drive(goto(spot, near_m=0.35, book=book), open_snap(), 5.0)
+    assert end(outs).ended == "done"
+    assert math.dist(tank.at[:2], (0.0, 0.0)) < 0.05  # it did not drive
     assert looked_key(spot) in book.looked.cells

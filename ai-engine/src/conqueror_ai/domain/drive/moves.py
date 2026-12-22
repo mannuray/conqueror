@@ -29,7 +29,7 @@ from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
 from conqueror_ai.domain.drive.roam import SECOND_LOOK_GAP_S, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
-from conqueror_ai.domain.drive.route_follower import POINT_DONE_M, RouteFollower
+from conqueror_ai.domain.drive.route_follower import NO_WAY_OUT, POINT_DONE_M, RouteFollower
 from conqueror_ai.domain.drive.search_book import Cell, Confirmed, SearchBook, glimpse_known, looked_key
 from conqueror_ai.domain.drive.shared import LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
@@ -312,6 +312,10 @@ class GotoMove(_Move):
             word = _ENDS.get(out.result)
             if word is None or at is None:  # stale, cancelled: a failure, as the old words
                 return self._fail(out.result, out.detail)
+            if (
+                word == "blocked" and out.detail == NO_WAY_OUT
+            ):  # owner 2026-12-22: nothing in front - no_route
+                word = "no_route"
             return self._end(word, self._end_cam(at))
         if at is None or snap is None or not inp.map_ok:
             return out

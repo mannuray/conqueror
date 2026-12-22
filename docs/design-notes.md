@@ -4891,3 +4891,15 @@ written, to run natively on `plan-s11-library` with one final review. Its plan-t
 2. The Logo FIND tries a remembered spot at most 3 times in all.
 3. The Logo FIND looks only at glimpses taken within 30 cm of where the tank stands.
 4. The Logo WANDER and EXPLORE clear `LOOKFOR` while they run and put it back afterwards.
+
+## 304. Plan S2 in the sim: what it found, and the owner's call on GOTO's `blocked` (2026-12-22)
+
+1. **Owner 2026-12-22 ("yes" to option A):** a `GOTO` (GOTO / GOTO.NEAR / GOTO.FOR) whose ways out give up with
+   nothing in front ends **`no_route`**, not `blocked`. `blocked` now means only something in front (the sonar),
+   which still ends FIND 7024 unless the program uses `BLOCKED?` (§279.3, unchanged). Found by the sim's round 2:
+   with the ball outside the play area the library searched the floor longer than today's FIND, a GOTO got stuck
+   in a corner (the engine's recovery gave up after ~25 s), and the library ended 7024 where today's ends 7054. The
+   library already moves on from a `no_route` spot (MISSED / RULEOUT, the engine marks it looked at, §303.1).
+   (Option B, a library-only "move on from any blocked", would have ended the sonar rule for the library.)
+2. The as-built numbers, the rest of the sim's findings and every plan-time ruling follow in this section when
+   Plan S2's last task is done.

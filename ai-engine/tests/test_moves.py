@@ -809,3 +809,25 @@ def test_every_move_keeps_a_waiting_area(skill: str) -> None:
     m = word_skill(call, LIM, None, None, 0, SearchBook())
     m.tick(0.0, make_input(at=(2.0, 0.0, 0.0), snap=open_snap(), map_ok=True))
     assert m.area == (2.0, 0.0, 1.0)  # type: ignore[attr-defined]
+
+
+# ---- owner 2026-12-22 (Plan S2 round 2): a GOTO whose ways out give up ends no_route, not blocked
+def test_a_goto_whose_ways_out_give_up_ends_no_route() -> None:
+    """Nothing in front: the route follower's recovery gave up. `blocked` stays for something in front (the
+    sonar), which ends FIND 7024 (owner §279.3); the library moves on from a no_route spot."""
+    m = goto((1.5, 0.0))
+    drive(m, open_snap(), 0.3)
+    m.follower.recovery.step = "blocked"  # the ways out ended without getting free
+    m.follower.phase = "recover"  # type: ignore[assignment]
+    outs, _ = drive(m, open_snap(), 1.0, t0=0.3)
+    assert end(outs).ended == "no_route"
+
+
+def test_a_goto_stopped_by_the_sonar_ends_blocked() -> None:
+    m = goto((1.5, 0.0))
+    o = None
+    for i in range(10):
+        o = m.tick(i * TICK, make_input(at=(0.0, 0.0, 0.0), snap=open_snap(), map_ok=True, sonar_m=0.05))
+        if o.result is not None:
+            break
+    assert o is not None and o.ended == "blocked"

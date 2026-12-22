@@ -98,6 +98,9 @@ class Word:
     help: str = ""
     missing: str = ""
     wire: Wire | None = None
+    library: bool = False  # the built-in library defines it (Tank Logo LLD §31.7)
+    library_only: bool = False  # only the library may use it (FAIL: 7069)
+    needs_library: bool = False  # only with the developer switch on (FIND?: 7070)
 
     @property
     def cpp(self) -> str:
@@ -125,6 +128,7 @@ class Case:
     ai: bool = False  # the tank has the AI helper (skill server)
     things: str = ""  # its things: "word=name|name;..." (empty = none)
     learning: bool = False  # the AI helper is learning a word (7056, Tank Logo LLD §24.4)
+    library: bool = False  # the developer switch is on: the built-in library is compiled in (LLD §31)
 
 
 @dataclass
@@ -146,6 +150,8 @@ class RunCase:
     skill_ends: str = ""
     # Plan G1: the tank is caught (game mode's CAUGHT?) for the whole run
     caught: bool = False
+    # Plan S2: the developer switch is on - the built-in library is compiled in (Tank Logo LLD §31)
+    library: bool = False
 
 
 @dataclass
@@ -165,6 +171,9 @@ class Spec:
         default_factory=list[str]
     )  # the game's person (Tank Logo LLD §27.1)
     end_words: list[str] = field(default_factory=list[str])  # ENDED's words (Tank Logo LLD §29.3)
+    fail_codes: list[int] = field(default_factory=list[int])  # what FAIL may end with (LLD §31.2)
+    library_limits: dict[str, int] = field(default_factory=dict[str, int])  # the image's own (§31.3)
+    library_src: str = ""  # logo/library/library.logo
 
     def word(self, name: str) -> Word:
         return next(w for w in self.words if w.name == name)
@@ -248,6 +257,9 @@ def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
                 help=str(w.get("help", "")),
                 missing=str(w.get("missing", "")),
                 wire=_load_wire(name, w.get("wire"), inputs),
+                library=bool(w.get("library", False)),
+                library_only=bool(w.get("library_only", False)),
+                needs_library=bool(w.get("needs_library", False)),
             )
         )
     return words
@@ -304,6 +316,7 @@ def _load_cases(path: Path) -> list[Case]:
             ai=bool(tank.get("ai", False)),
             things=_things(tank.get("things")),
             learning=bool(tank.get("learning", False)),
+            library=bool(c.get("library", False)),  # `library: on` (YAML reads on / off as true / false)
             check=bool(c.get("check", True)),
             handles_obstacles=int(c["handles_obstacles"]) if "handles_obstacles" in c else -1,
             your_words=_your_words(c.get("your_words")),
@@ -418,6 +431,7 @@ def _load_run_cases(path: Path, end_words: list[str]) -> list[RunCase]:
             answers=_answers(world.get("answers", [])),
             skill_ends=_skill_ends(world.get("skill_ends", []), end_words),
             caught=bool(world.get("caught", False)),
+            library=bool(c.get("library", False)),
         )
         if ends != "finished":
             case.end_code, case.end_line = int(ends["error"]), int(ends["line"])
@@ -461,9 +475,13 @@ def load(root: Path) -> Spec:
         look_deg={str(k): (int(v[0]), int(v[1])) for k, v in raw["look_deg"].items()},
         person_words=[str(w).lower() for w in raw.get("person_words", [])],
         end_words=[str(w) for w in raw.get("end_words", [])],
+        fail_codes=[int(c) for c in raw.get("fail_codes", [])],
+        library_limits={str(k): int(v) for k, v in raw.get("library_limits", {}).items()},
+        library_src=(root / "logo" / "library" / "library.logo").read_text(encoding="utf-8"),
     )
     spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml", spec.end_words)
     _check_preset_data(spec)
+    check_library(spec.library_src, spec)
     for r in spec.run_cases:
         if r.end_code and r.end_code not in spec.errors:
             raise ValueError(f"run case {r.name}: unknown error code {r.end_code}")
@@ -471,3 +489,61 @@ def load(root: Path) -> Spec:
         if not c.expect_ok and c.code not in spec.errors:
             raise ValueError(f"case {c.name}: unknown error code {c.code}")
     return spec
+
+
+LIB_LIMIT_KEYS = {"code", "consts", "items", "text", "procs"}
+
+
+def _lib_lines(src: str) -> list[tuple[int, str]]:
+    """The library's lines without comments (`;` to the end of a line) and blank lines: (line number, text)."""
+    out: list[tuple[int, str]] = []
+    for n, raw in enumerate(src.splitlines(), start=1):
+        text = raw.split(";", 1)[0].strip()
+        if text:
+            out.append((n, text))
+    return out
+
+
+def check_library(src: str, spec: Spec) -> None:
+    """What logogen can check of the library text (Tank Logo LLD §31.7) - the native image test compiles it: every
+    `library: true` word defined once with its input count, a reporter's body has an OUTPUT, every `$` name defined
+    once, only those two kinds of name defined, nothing outside `TO ... END`. Raises ValueError naming the line."""
+    if set(spec.library_limits) != LIB_LIMIT_KEYS:
+        raise ValueError(f"library_limits: needs exactly {sorted(LIB_LIMIT_KEYS)}")
+    public = {w.name: w for w in spec.words if w.library}
+    defined: dict[str, int] = {}
+    head: tuple[int, str] | None = None
+    body: list[str] = []
+    for n, text in _lib_lines(src):
+        first = text.split()[0].upper()
+        if head is None:
+            if first != "TO":
+                raise ValueError(f"library line {n}: a statement outside TO ... END")
+            parts = text.split()
+            if len(parts) < 2:
+                raise ValueError(f"library line {n}: TO needs a name")
+            name = parts[1].upper()
+            if name in defined:
+                raise ValueError(f"library line {n}: {name} is defined twice")
+            if not name.startswith("$") and name not in public:
+                raise ValueError(f"library line {n}: {name} - the library defines only its words and $ names")
+            w = public.get(name)
+            if w is not None and len(parts) - 2 != len(w.inputs):
+                raise ValueError(f"library line {n}: {name} takes {len(w.inputs)} input(s)")
+            defined[name] = n
+            head, body = (n, name), []
+        elif first == "END" and text.upper() == "END":
+            hn, name = head
+            w = public.get(name)
+            if w is not None and w.kind == "reporter" and not any("OUTPUT" in b.upper().split() for b in body):
+                raise ValueError(f"library line {hn}: {name} gives a value - it needs an OUTPUT")
+            head = None
+        elif first == "TO":
+            raise ValueError(f"library line {n}: TO inside {head[1]} - it has no END")
+        else:
+            body.append(text)
+    if head is not None:
+        raise ValueError(f"library line {head[0]}: {head[1]} has no END")
+    for name in public:
+        if name not in defined:
+            raise ValueError(f"library: {name} is not defined")

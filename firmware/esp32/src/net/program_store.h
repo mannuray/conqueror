@@ -16,6 +16,7 @@ struct ProgramInfo {
   uint16_t bytes;
   bool example;  // a built-in (read-only): the lessons and the examples
   bool lesson;   // one of the five lessons (Tank Logo LLD §25), listed in their order
+  bool library;  // the tank's own FIND / WANDER / EXPLORE (Tank Logo LLD §31.6)
 };
 
 bool programStoreBegin();  // mounts (formats on the first boot)

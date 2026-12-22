@@ -137,6 +137,7 @@ class RunController : private RootVisitor {
   bool buildList(const core::WireList& wl, Value& out);  // false: the pool is too full (7035)
   bool moveEnded(SkillEnd e, const MoveEnd& m);  // a new move's end that goes to ENDED: true (the program goes on)
   void sendAsk(uint32_t now_ms, RunOut& out);  // the kAsk goes out now (see kAskGapMs)
+  bool libMark(const Action& a, RunOut& out);  // LIB_ENTER / LIB_LEAVE (Tank Logo LLD §31.5)
   bool active() const { return m_parts[0].state != RunState::kIdle && m_parts[0].state != RunState::kEnded; }
 
   Part m_parts[2];
@@ -159,6 +160,15 @@ class RunController : private RootVisitor {
   bool m_new_move = false;    // the running skill is GOTO / GOTO.NEAR / GOTO.FOR / APPROACH / SPIN
   bool m_value_move = false;  // the running skill is LOOKSTILL / CHECK: its end pushes a value
   char m_look_for[25] = "";   // LOOKFOR's thing, carried by every move ("" = none)
+  // Plan S2 (Tank Logo LLD §31.5): the child's ENDED and LOOKFOR while a library word runs (FIND inside FIND? is
+  // not written, so one level, plus a margin)
+  struct LibSave {
+    gen::EndWord ended = gen::EndWord::kNone;
+    char look_for[25] = "";
+  };
+  static constexpr uint8_t kLibDepth = 2;
+  LibSave m_lib[kLibDepth];
+  uint8_t m_nlib = 0;
 };
 
 }  // namespace logo

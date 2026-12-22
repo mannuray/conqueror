@@ -56,6 +56,8 @@ uint16_t loadGyroScale() { return net::motionStoreLoadGyroScale(); }
 bool saveGyroScale(uint16_t v) { return net::motionStoreSaveGyroScale(v); }
 uint8_t loadGameCap() { return net::motionStoreLoadGameCap(); }
 bool saveGameCap(uint8_t pct) { return net::motionStoreSaveGameCap(pct); }
+bool loadLogoLib() { return net::motionStoreLoadLogoLib(); }
+bool saveLogoLib(bool on) { return net::motionStoreSaveLogoLib(on); }
 
 
 bool wifiPost(const core::WifiRequest& r) { return net::wifiPost(r); }

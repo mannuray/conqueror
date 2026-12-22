@@ -9,7 +9,9 @@
 
 #include "cases.h"
 #include "core/wire_list.h"
+#include "logo/check_job.h"
 #include "logo/checker.h"
+#include "logo/generated/library.h"
 #include "logo/compiler.h"
 #include "logo/end_words.h"
 #include "logo/lexer.h"
@@ -56,7 +58,7 @@ struct World {
   uint32_t now = 1000;
   uint8_t motion = 0;
   bool going = false;  // a GO drives on (Tank Logo LLD §22): it counts as one motion
-  char trace[2048] = "";
+  char trace[16384] = "";  // the library cases' traces are long (30 lost / seen cycles)
 };
 
 void note(World& w, const RunOut& o) {
@@ -167,20 +169,45 @@ RunOut runToEnd(World& w, RunController& rc) {
   return out;
 }
 
+// A case with `library: on` (Plan S2): the built-in library's image, built once, under the child's program.
+const Program* withLibrary(const RunCase& c, char* why, size_t cap) {
+  static CheckSpace space;
+  static LibraryImage img;
+  static bool built = false;
+  if (!built) {
+    built = true;
+    img.build(gen::kLibrarySource, gen::kLibrarySourceLen, space);
+  }
+  snprintf(why, cap, "library %u line %u", img.err, img.err_line);
+  TEST_ASSERT_TRUE_MESSAGE(img.ok, why);
+  Caps caps;
+  caps.ai = true;
+  caps.library = true;
+  const bool ok = checkProgram(c.src, static_cast<uint16_t>(strlen(c.src)), caps, space, &img);
+  snprintf(why, cap, "%s: refused before running: %s", c.name, space.diags.first() ? space.diags.first()->msg : "");
+  TEST_ASSERT_TRUE_MESSAGE(ok, why);
+  return &space.program;
+}
+
 void runCase(const RunCase& c) {
   static NodePool pool(g_nodes, 4096);
   static Parser p(pool, g_d);
-  g_d.clear();
-  pool.reset();
-  lex(c.src, static_cast<uint16_t>(strlen(c.src)), g_t, g_d);
-  Node* prog = p.parse(c.src, g_t);
-  Caps caps;
-  caps.ai = true;  // the AI words are allowed (the checker's own cases are the conformance tests)
-  const CheckResult r = Checker(p, c.src, g_t, g_d).check(prog, caps);
-  const bool built = r.ok && Compiler(p, c.src, g_t, g_d).compile(prog, r.handles_obstacles, g_prog, r.game);
   char why[256];
-  snprintf(why, sizeof why, "%s: refused before running: %s", c.name, g_d.first() ? g_d.first()->msg : "");
-  TEST_ASSERT_TRUE_MESSAGE(built, why);
+  const Program* run = &g_prog;
+  if (c.library) {
+    run = withLibrary(c, why, sizeof why);
+  } else {
+    g_d.clear();
+    pool.reset();
+    lex(c.src, static_cast<uint16_t>(strlen(c.src)), g_t, g_d);
+    Node* prog = p.parse(c.src, g_t);
+    Caps caps;
+    caps.ai = true;  // the AI words are allowed (the checker's own cases are the conformance tests)
+    const CheckResult r = Checker(p, c.src, g_t, g_d).check(prog, caps);
+    const bool built = r.ok && Compiler(p, c.src, g_t, g_d).compile(prog, r.handles_obstacles, g_prog, r.game);
+    snprintf(why, sizeof why, "%s: refused before running: %s", c.name, g_d.first() ? g_d.first()->msg : "");
+    TEST_ASSERT_TRUE_MESSAGE(built, why);
+  }
   World w(c);
   w.tel.distance_mm = static_cast<uint16_t>(c.distance_cm * 10);
   w.tel.caught = c.caught;
@@ -188,7 +215,7 @@ void runCase(const RunCase& c) {
   static ListPool lists(cells, 4000);
   RunController rc(g_vm, g_launched);
   rc.setPool(&lists);
-  rc.start(g_prog, RunConfig(), w.tel, w.now);
+  rc.start(*run, RunConfig(), w.tel, w.now);
   const RunOut end = runToEnd(w, rc);
   TEST_ASSERT_TRUE_MESSAGE(end.ended, c.name);
   TEST_ASSERT_EQUAL_STRING_MESSAGE(c.does, w.trace, c.name);
@@ -196,6 +223,9 @@ void runCase(const RunCase& c) {
   TEST_ASSERT_EQUAL_MESSAGE(c.end_code, end.code, why);
   if (c.end_code != 0) TEST_ASSERT_EQUAL_MESSAGE(c.end_line, end.end_line, why);
   if (c.message_has[0] != '\0') TEST_ASSERT_NOT_NULL_MESSAGE(strstr(end.msg, c.message_has), why);
+  // the library nests at most 6 frames under the program's own (Tank Logo LLD §31.2; these cases call no words of
+  // their own), whatever the search does - Review Focus 1
+  if (c.library) TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(1 + 6, g_vm.maxDepth(), c.name);
 }
 }  // namespace
 

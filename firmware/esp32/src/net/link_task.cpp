@@ -228,6 +228,9 @@ void wireSettingsAndTank() {
   s.reset_roll = [] { g_motion.resetRoll(); };
   s.set_gyro_scale = [](uint16_t v) { return g_motion.setGyroScale(v); };
   s.set_game_cap = [](uint8_t p) { g_game.setCap(p); };
+  s.set_logo_lib = [](bool on) { return logoLibrarySet(on); };  // R37.1: the developer switch
+  s.logo_running = [] { return g_logo->running(); };
+  g_motion.setLogoLibSource(logoLibraryOn);
   g_settings.setHooks(s);
   g_tank.setSelfTestHooks({[] { return !g_link.synced(); }, [] { return !standingStill(); }, queueSelfTest});
 }

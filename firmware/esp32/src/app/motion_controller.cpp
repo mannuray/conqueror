@@ -334,9 +334,11 @@ void MotionController::sendCalib(int fd) {
   char* b = m_out.buf();
   size_t n = core::jsonCalib(b, m_out.cap() - 64, m_cpm, m_roll_mm, m_link.gyroScale());
   if (n > 1) {  // + roll-on learner diagnostics (spec 02 §G6 floor check): replace the closing brace
-    const int k = snprintf(b + n - 1, m_out.cap() - n + 1, ",\"roll_last\":%ld,\"roll_watched\":%u,\"roll_read\":%u}",
+    const bool lib = m_logo_lib != nullptr && m_logo_lib();  // R37.1: the developer switch
+    const int k = snprintf(b + n - 1, m_out.cap() - n + 1,
+                           ",\"roll_last\":%ld,\"roll_watched\":%u,\"roll_read\":%u,\"logo_lib\":%s}",
                            static_cast<long>(m_roll_last), static_cast<unsigned>(m_roll_begun),
-                           static_cast<unsigned>(m_roll_read));
+                           static_cast<unsigned>(m_roll_read), lib ? "true" : "false");
     if (k > 0) n = n - 1 + static_cast<size_t>(k);
   }
   m_out.to(fd, n);

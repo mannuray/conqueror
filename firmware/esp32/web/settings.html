@@ -299,6 +299,11 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
     </div>
     <div class="hint">// Roll-on is learned while the tank drives.</div>
   </div>
+  <div class="card"><h2><!--icon:wrench-->[ DEVELOPER ]<span class="tag">TESTING</span></h2>
+    <div class="row"><span>FIND / WANDER / EXPLORE in Logo (testing)</span>
+      <button class="btn" id="kLib" type="button">OFF</button></div>
+    <div class="hint">// Off: the AI helper's own words. On: the tank's Logo versions (the "library" program on /logo).</div>
+  </div>
   <div class="card"><h2><!--icon:arrow-up-->[ 03 // STRAIGHT DRIVING ]</h2>
     <div class="row"><span>Track balance</span><span class="big"><span id="kBal">--</span><small>‰</small></span></div>
     <div class="stepper">
@@ -687,6 +692,9 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
   // ---------- Calibration ----------
   $("kResetCpm").addEventListener("click", function () { send({ t: "calib", reset: "counts_per_m", id: nextId++ }); });
   $("kResetRoll").addEventListener("click", function () { send({ t: "calib", reset: "roll", id: nextId++ }); });
+  // Bridge LLD R37.1: the developer switch - set at once (no button), the driver only, not while a program runs
+  var logoLib = false;
+  $("kLib").addEventListener("click", function () { send({ t: "calib", logo_lib: !logoLib, id: nextId++ }); });
   function stepBal(d) {
     var v = parseInt($("kBalIn").value, 10);
     if (isNaN(v)) v = parseInt($("kBal").textContent, 10) || 0;
@@ -953,7 +961,8 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
       case "ev": if (m.kind === "primitive_done") wizDone(m); break;
       case "wifi_status": renderWifi(m); break;
       case "wifi_scan": scanDone(); renderScan(m.nets || []); break;
-      case "calib": cpm = m.counts_per_m; $("kCpm").textContent = m.counts_per_m; $("kRoll").textContent = m.roll_mm; break;
+      case "calib": cpm = m.counts_per_m; $("kCpm").textContent = m.counts_per_m; $("kRoll").textContent = m.roll_mm;
+        logoLib = !!m.logo_lib; $("kLib").textContent = logoLib ? "ON" : "OFF"; $("kLib").classList.toggle("on", logoLib); break;
       case "setting": onSetting(m); break;
       case "confirm": showConfirm(m.what, m.secs || 30); break;
       case "confirmed": trimSaved(m.what); hideConfirm("Done ✓", true); editSlot = -1; $("nSlot").textContent = "NEW"; break;

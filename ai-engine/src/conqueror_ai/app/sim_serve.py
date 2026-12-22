@@ -295,9 +295,31 @@ def build_sim(
     return Sim(app, sim, link, world, clock)
 
 
+TOTALS_EVERY_S = (
+    1.0  # the run's totals line this often (compare.py: a word the bridge ends prints no word line)
+)
+
+
+def totals_line(world: SimWorld) -> str:
+    return f"sim: total touches {world.touches} visited {len(world.visited)}"
+
+
+async def _with_totals(sim: Sim) -> None:
+    async def totals() -> None:
+        while True:
+            await asyncio.sleep(TOTALS_EVERY_S)
+            print(totals_line(sim.world), flush=True)
+
+    task = asyncio.create_task(totals())
+    try:
+        await sim.app.run(asyncio.Event())
+    finally:
+        task.cancel()
+
+
 def run_sim(
     room: str, start: int, thing: int | None, seed: int, host: str, record: Path | None, port: int
 ) -> None:
     sim = build_sim(room_path(room), start, thing, seed, host, record, port)
     print(f"sim: room {sim.world.spec.name} start {start} thing {thing} seed {seed} on {host}")
-    asyncio.run(sim.app.run(asyncio.Event()))
+    asyncio.run(_with_totals(sim))

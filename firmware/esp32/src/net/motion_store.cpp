@@ -106,6 +106,25 @@ bool motionStoreSaveGameCap(uint8_t pct) {
   return ok;
 }
 
+bool motionStoreLoadLogoLib() {
+  bool on = false;
+  Preferences p;
+  if (p.begin("cq_motion", true)) {
+    on = p.getBool("logo_lib", false);
+    p.end();
+  }
+  logf("logo: the tank's Logo FIND %s", on ? "on (developer switch)" : "off");
+  return on;
+}
+
+bool motionStoreSaveLogoLib(bool on) {
+  Preferences p;
+  if (!p.begin("cq_motion", false)) return false;
+  const bool ok = p.putBool("logo_lib", on) == sizeof(bool);
+  p.end();
+  return ok;
+}
+
 bool motionStoreSaveGyroScale(uint16_t scale_e4) {
   if (scale_e4 < core::kGyroScaleMin || scale_e4 > core::kGyroScaleMax) return false;
   Preferences p;

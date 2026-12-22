@@ -33,7 +33,8 @@ bool Mapper::run() {
                                 &Mapper::wait,   &Mapper::led,   &Mapper::simple, &Mapper::sound, &Mapper::look,
                                 &Mapper::simple, &Mapper::arc,   &Mapper::pivot, &Mapper::play,   &Mapper::say,
                                 &Mapper::simple, &Mapper::simple, &Mapper::goHold, &Mapper::goHold, &Mapper::ask,
-                                &Mapper::skill,  &Mapper::area,  &Mapper::launch, &Mapper::lookFor};
+                                &Mapper::skill,  &Mapper::area,  &Mapper::launch, &Mapper::lookFor,
+                                &Mapper::libFail, &Mapper::libMark, &Mapper::libMark};
   static_assert(sizeof kMap / sizeof kMap[0] == static_cast<size_t>(EffectKind::kCount), "one per EffectKind");
   m_out = Action();
   m_out.line = m_e.line;
@@ -99,7 +100,7 @@ bool Mapper::numbers(uint8_t i, uint8_t want, const char* type, int32_t* out) {
 
 bool Mapper::part(int32_t milli, int32_t lo, int32_t hi, const char* what) {
   if (milli >= lo * 1000 && milli <= hi * 1000) return true;
-  char mn[8], mx[8];
+  char mn[12], mx[12];  // any int32 with its sign (GCC 15 checks it)
   snprintf(mn, sizeof mn, "%ld", static_cast<long>(lo));
   snprintf(mx, sizeof mx, "%ld", static_cast<long>(hi));
   const DiagArg a[] = {{"word", gen::kWords[m_word].name}, {"what", what}, {"min", mn}, {"max", mx}, {"unit", ""}};

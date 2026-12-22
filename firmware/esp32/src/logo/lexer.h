@@ -30,7 +30,10 @@ struct TokenList {
   uint16_t n = 0;
 };
 
-void lex(const char* src, uint16_t len, TokenList& out, Diagnostics& diags);
+// kLibrary: the tank's built-in library (Tank Logo LLD §31.2) - a NAME may also start with '$'.
+enum class LexMode : uint8_t { kChild, kLibrary };
+
+void lex(const char* src, uint16_t len, TokenList& out, Diagnostics& diags, LexMode mode = LexMode::kChild);
 bool tokenIs(const char* src, const Token& t, const char* word);  // case-insensitive, NAME tokens only
 void tokenText(const char* src, const Token& t, char* out, size_t cap);
 

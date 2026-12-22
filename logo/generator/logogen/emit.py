@@ -133,7 +133,8 @@ def render_words_h(spec: Spec) -> str:
     )
     lines.append(
         "struct WordSpec { const char* name; WordKind kind; uint8_t level; uint8_t needs; "
-        "uint8_t n_inputs; const InputSpec* inputs; const char* example; const char* missing; bool moves; };\n\n"
+        "uint8_t n_inputs; const InputSpec* inputs; const char* example; const char* missing; bool moves; "
+        "bool library; bool library_only; bool needs_library; };\n\n"
     )
     for i, w in enumerate(spec.words):
         if not w.inputs:
@@ -152,7 +153,7 @@ def render_words_h(spec: Spec) -> str:
         lines.append(
             f"    {{{c_string(w.name)}, WordKind::{KIND_ENUM[w.kind]}, {w.level}, {_needs(w.needs)}, "
             f"{len(w.inputs)}, {ins}, {c_string(w.example)}, {c_string(w.missing)}, "
-            f"{'true' if _moves(w) else 'false'}}},\n"
+            f"{_b(_moves(w))}, {_b(w.library)}, {_b(w.library_only)}, {_b(w.needs_library)}}},\n"
         )
     lines.append("};\n")
     lines.append(f"inline constexpr uint8_t kWordCount = {len(spec.words)};\n\n")
@@ -232,8 +233,36 @@ def render_words_h(spec: Spec) -> str:
     lines.append(
         f"inline constexpr uint32_t kListCells = {lim['list_cells']};  // the list pool (LLD §28.3)\n"
     )
+    codes = ", ".join(str(c) for c in spec.fail_codes)
+    lines.append(
+        f"\n// The built-in library (Tank Logo LLD §31): FAIL's codes and the image's own limits\n"
+        f"inline constexpr uint16_t kFailCodes[] = {{{codes}}};\n"
+        f"inline constexpr uint8_t kFailCodeCount = {len(spec.fail_codes)};\n"
+    )
+    ll = spec.library_limits
+    for key, cname, ctype in (
+        ("code", "kLibCode", "uint16_t"),
+        ("consts", "kLibConsts", "uint16_t"),
+        ("items", "kLibItems", "uint16_t"),
+        ("text", "kLibText", "uint16_t"),
+        ("procs", "kLibProcs", "uint8_t"),
+    ):
+        lines.append(f"inline constexpr {ctype} {cname} = {ll[key]};\n")
     lines.append("\n}  // namespace gen\n}  // namespace logo\n}  // namespace cq\n")
     return "".join(lines)
+
+
+def render_library_h(spec: Spec) -> str:
+    """The library's source as one C string (Tank Logo LLD §31.1), compiled once at boot."""
+    src = spec.library_src
+    return (
+        HEADER
+        + "// from logo/library/library.logo\n#pragma once\n#include <stdint.h>\n"
+        + "namespace cq {\nnamespace logo {\nnamespace gen {\n"
+        + f"inline constexpr char kLibrarySource[] = {c_string(src)};\n"
+        + f"inline constexpr uint16_t kLibrarySourceLen = {len(src.encode('utf-8'))};\n"
+        + "}  // namespace gen\n}  // namespace logo\n}  // namespace cq\n"
+    )
 
 
 def render_words_json(spec: Spec) -> str:
@@ -260,7 +289,8 @@ def render_cases_h(spec: Spec) -> str:
     struct_line = (
         "struct LogoCase { const char* name; const char* src; bool expect_ok; const char* reads; int code; "
         "int line; int col; const char* message_has; bool encoders; bool check; int handles_obstacles; "
-        "const char* your_words; const char* tail_calls; bool ai; const char* things; bool learning; };\n\n"
+        "const char* your_words; const char* tail_calls; bool ai; const char* things; bool learning; "
+        "bool library; };\n\n"
     )
     lines = [HEADER, "#pragma once\n\n", struct_line, "static const LogoCase kCases[] = {\n"]
     for c in spec.cases:
@@ -269,7 +299,7 @@ def render_cases_h(spec: Spec) -> str:
             f"{c_string(c.reads)}, {c.code}, {c.line}, {c.col}, {c_string(c.message_has)}, "
             f"{'true' if c.encoders else 'false'}, {'true' if c.check else 'false'}, {c.handles_obstacles}, "
             f"{c_string(c.your_words)}, {c_string(c.tail_calls)}, {'true' if c.ai else 'false'}, "
-            f"{c_string(c.things)}, {'true' if c.learning else 'false'}}},\n"
+            f"{c_string(c.things)}, {'true' if c.learning else 'false'}, {_b(c.library)}}},\n"
         )
     lines.append(
         "};\n\n#define LOGO_CASES(X) " + " ".join(f"X({i})" for i in range(len(spec.cases))) + "\n"
@@ -281,14 +311,14 @@ def render_running_h(spec: Spec) -> str:
     struct_line = (
         "struct RunCase { const char* name; const char* src; const char* does; int end_code; int end_line; "
         "const char* message_has; int distance_cm; unsigned long long cut_short; unsigned long long stuck; "
-        "const char* answers; const char* skill_ends; bool caught; };\n\n"
+        "const char* answers; const char* skill_ends; bool caught; bool library; };\n\n"
     )
     lines = [HEADER, "#pragma once\n\n", struct_line, "static const RunCase kRunCases[] = {\n"]
     for c in spec.run_cases:
         lines.append(
             f"    {{{c_string(c.name)}, {c_string(c.src)}, {c_string(c.does)}, {c.end_code}, {c.end_line}, "
             f"{c_string(c.message_has)}, {c.distance_cm}, {c.cut_short}ULL, {c.stuck}ULL, "
-            f"{c_string(c.answers)}, {c_string(c.skill_ends)}, {'true' if c.caught else 'false'}}},\n"
+            f"{c_string(c.answers)}, {c_string(c.skill_ends)}, {_b(c.caught)}, {_b(c.library)}}},\n"
         )
     lines.append(
         "};\n\n#define LOGO_RUN_CASES(X) "

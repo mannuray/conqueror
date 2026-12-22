@@ -78,8 +78,9 @@ void lookFor(const Action& a, char* out, size_t cap) {
 
 using TextFn = void (*)(const Action&, char*, size_t);
 constexpr TextFn kText[] = {none, motion, motion, motion, motion, home,  speed, wait, led, beep, sound,
-                            tone, look,   lookHome, say, untilStart, none, go, hold, ask, skill, area, none, lookFor};
-static_assert(sizeof kText / sizeof kText[0] == static_cast<size_t>(ActKind::kLookFor) + 1, "one per ActKind");
+                            tone, look,   lookHome, say, untilStart, none, go, hold, ask, skill, area, none, lookFor,
+                            none, none};
+static_assert(sizeof kText / sizeof kText[0] == static_cast<size_t>(ActKind::kLibLeave) + 1, "one per ActKind");
 
 }  // namespace
 

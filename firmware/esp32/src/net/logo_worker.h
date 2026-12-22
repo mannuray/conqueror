@@ -17,7 +17,12 @@ namespace net {
 
 using LogoJob = void (*)(httpd_req_t* req, const char* name);  // runs on the worker task
 
-bool logoWorkerBegin();  // at boot, before linkTaskStart: memory, the task
+bool logoWorkerBegin();  // at boot, before linkTaskStart: memory, the task, the built-in library's image
+
+// The developer switch (bridge LLD R37.1): FIND / WANDER / EXPLORE in Logo. Set on the link task - false when there
+// is no library image (or NVS / the box is busy); the check box is emptied.
+bool logoLibraryOn();
+bool logoLibrarySet(bool on);
 
 // Web server task.
 bool logoJobTake();  // false: a job is running (answer 503 busy)

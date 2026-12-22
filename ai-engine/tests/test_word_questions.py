@@ -156,6 +156,19 @@ def test_maybes_include_the_edge_of_a_thing_seen_outside_the_area() -> None:
     assert got == [[0, 70]]  # EDGE_IN_M inside the edge, toward it (as RoamSkill._inside)
 
 
+def test_a_ruled_out_edge_spot_is_not_given_again() -> None:
+    """Found by the sim (Plan S2, Review Focus 1): the edge spot toward a thing seen outside the area is made
+    afresh from every picture - RULEOUT there must still cross it off, or the library's search loops on it
+    (GOTO.NEAR, CHECK FALSE, RULEOUT, the same spot again ...) and never asks OUTSIDE?."""
+    book = book_at()
+    book.area = (0.0, 0.0, 1.0)
+    seen = [("toy", (3.0, 0.0))]
+    got = answer("maybes", "toy", snap_of(room(), seen=seen), book)
+    assert got == [[0, 70]]
+    rule_out(book, ThingMemory([]), (0.71, 0.01))  # the CHECK looked from near, a cm or so off: nothing there
+    assert answer("maybes", "toy", snap_of(room(), seen=[("toy", (3.0, 0.05))]), book) == []
+
+
 def test_glimpses_run_frame_bearings() -> None:
     """The run is turned to map +y: a glimpse along +y is 0 degrees, ahead; looked at again: left out; newest
     first."""
@@ -298,3 +311,43 @@ def test_copy_book_waits_for_the_tick() -> None:
     finally:
         done.set()
         t.join()
+
+
+# ---- OUTSIDE? (Plan S2 Task 3)
+def test_outside_after_a_sighting_outside_the_area() -> None:
+    book = book_at()
+    book.area = (0.0, 0.0, 1.0)
+    assert answer("outside?", "ball", snap_of(room()), book) is False
+    book.saw_outside("ball", 3.0)
+    assert answer("outside?", "ball", snap_of(room()), book) is True
+    assert answer("outside?", "cup", snap_of(room()), book) is False
+
+
+def test_outside_cleared_once_confirmed_inside() -> None:
+    book = book_at()
+    book.saw_outside("ball", 3.0)
+    book.confirmed_inside("ball")
+    assert answer("outside?", "ball", snap_of(room()), book) is False
+
+
+def test_outside_is_a_thing_question() -> None:
+    """An unknown thing is refused as for the other thing questions (unknown_thing, the bridge's 7053)."""
+    assert "outside?" in wq.THING_QUESTIONS and "outside?" in wq.QUESTIONS
+
+
+# ---- the final review (Plan S2): MAYBES never offers a spot the run gave up on
+def test_a_sighting_at_a_ruled_out_spot_is_not_offered_again() -> None:
+    book = book_at()
+    rule_out(book, ThingMemory([]), (0.5, 0.0))
+    s = snap_of(room(), maybes=[Located("toy", 0.5, 0.02, 0.1, (0.0, 0.0, 1.0, 1.0))])
+    assert answer("maybes", "toy", s, book) == []
+
+
+def test_an_edge_spot_missed_three_times_is_not_offered_again() -> None:
+    book = book_at()
+    book.area = (0.0, 0.0, 1.0)
+    seen = [("toy", (3.0, 0.0))]
+    assert answer("maybes", "toy", snap_of(room(), seen=seen), book) == [[0, 70]]
+    for _ in range(3):  # GOTO.NEAR ends no_route each time: MISSED
+        wq.missed(book, (0.7, 0.0))
+    assert answer("maybes", "toy", snap_of(room(), seen=seen), book) == []

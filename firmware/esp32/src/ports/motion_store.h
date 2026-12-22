@@ -16,6 +16,8 @@ uint16_t loadGyroScale();   // R19: parts per 10 000, 10000 when missing / out o
 bool saveGyroScale(uint16_t v);
 uint8_t loadGameCap();      // R34: the game's speed cap (track %), 0 = not measured (a game refuses to start)
 bool saveGameCap(uint8_t pct);
+bool loadLogoLib();              // R37.1: the developer switch (default off)
+bool saveLogoLib(bool on);
 
 }  // namespace ports
 }  // namespace cq

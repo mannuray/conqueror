@@ -33,6 +33,10 @@ from conqueror_ai.app.words import (
     word_log,
 )
 from conqueror_ai.app.world import World
+from conqueror_ai.domain.drive.curves import XYTh
+from conqueror_ai.domain.drive.moves import CAM_PAN_MAX_DEG
+from conqueror_ai.domain.drive.planner import bearing_deg
+from conqueror_ai.domain.drive.shared import PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result
 from conqueror_ai.domain.names import Names
 
@@ -174,10 +178,8 @@ class WordSession:
         self.homes.after_word(WORDS[call.skill].move)
 
     def _first_pan(self, call: SkillCall) -> float:
-        """A game word keeps the camera where it points (FACE may have panned it to the person, design-notes
-        §236); the other words start from straight ahead. cam_set's pan: + = right."""
         left = self.world.map_run.camera_pan_left_deg() if WORDS[call.skill].game else None
-        return 0.0 if left is None else -left
+        return first_pan(call, self.world.pose_at(), left)
 
     async def _drive(self, w: _Word, call: SkillCall) -> tuple[Result, str | None, bool | None]:
         """The word's result, and a move's end word and value (LLD §29.5)."""
@@ -221,3 +223,16 @@ class WordSession:
         w = self.world
         folder = self.record / f"word-{self._seq}-{id}"
         return word_log(folder, call, seed, w.lim, w.cfg.cost, w.memory, book_for(call, w))
+
+
+def first_pan(call: SkillCall, at: XYTh | None, game_left_deg: float | None) -> float:
+    """The camera a word starts with (cam_set's pan: + = right). A game word keeps it where it points (FACE
+    may have panned it to the person, design-notes §236); LOOKSTILL its own pan and CHECK toward its spot
+    (no turn of the camera after the word starts, AI engine LLD §31.2); the other words straight ahead."""
+    if WORDS[call.skill].game:
+        return 0.0 if game_left_deg is None else -game_left_deg
+    if call.skill == "lookstill":
+        return max(-CAM_PAN_MAX_DEG, min(CAM_PAN_MAX_DEG, call.pan or 0.0))
+    if call.skill == "check" and call.point is not None and at is not None:
+        return max(-PAN_LIMIT_DEG, min(PAN_LIMIT_DEG, -bearing_deg(at, call.point)))
+    return 0.0

@@ -15,12 +15,13 @@ constexpr uint8_t kMaxPrograms = 32;
 bool programName(const char* in, char* out, size_t cap);
 
 // The built-ins: the five lessons in order (Tank Logo LLD §25), then the examples.
-constexpr uint8_t kBuiltInCount = 9;
+constexpr uint8_t kBuiltInCount = 10;
 
 struct Example {
   const char* name;
   const char* src;
   bool lesson;
+  bool library = false;  // the tank's own FIND / WANDER / EXPLORE (Tank Logo LLD §31.6): read-only, "Copy to edit"
 };
 uint8_t exampleCount();
 const Example& example(uint8_t i);

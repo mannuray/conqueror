@@ -1,0 +1,40 @@
+{"case": "open-find-s0-t0", "version": "off", "code": 0, "seconds": 7.131, "touches": 0, "visited": 10, "edges_left": 1, "why": ""}
+{"case": "open-find-s0-t0", "version": "on", "code": 0, "seconds": 7.524, "touches": 0, "visited": 8, "edges_left": 3, "why": ""}
+{"case": "open-find-s0-t1", "version": "off", "code": 0, "seconds": 15.31, "touches": 0, "visited": 15, "edges_left": 1, "why": ""}
+{"case": "open-find-s0-t1", "version": "on", "code": 0, "seconds": 15.827, "touches": 0, "visited": 15, "edges_left": 2, "why": ""}
+{"case": "open-find-s1-t0", "version": "off", "code": 7054, "seconds": 65.804, "touches": 0, "visited": 36, "edges_left": 0, "why": ""}
+{"case": "open-find-s1-t0", "version": "on", "code": 7024, "seconds": 90.405, "touches": 0, "visited": 23, "edges_left": 0, "why": "expected 7054 / 7050"}
+{"case": "open-find-s1-t1", "version": "off", "code": 7054, "seconds": 60.719, "touches": 0, "visited": 28, "edges_left": 0, "why": ""}
+{"case": "open-find-s1-t1", "version": "on", "code": 7052, "seconds": 59.301, "touches": 0, "visited": 16, "edges_left": 1, "why": "expected 7054 / 7050"}
+{"case": "open-find-s2-t0", "version": "off", "code": 0, "seconds": 13.9, "touches": 0, "visited": 10, "edges_left": 2, "why": ""}
+{"case": "open-find-s2-t0", "version": "on", "code": 0, "seconds": 14.914, "touches": 0, "visited": 10, "edges_left": 3, "why": ""}
+{"case": "open-find-s2-t1", "version": "off", "code": 7054, "seconds": 76.209, "touches": 0, "visited": 43, "edges_left": 0, "why": ""}
+{"case": "open-find-s2-t1", "version": "on", "code": 7024, "seconds": 134.808, "touches": 0, "visited": 44, "edges_left": 0, "why": "expected 7054 / 7050"}
+{"case": "open-find-s3-t0", "version": "off", "code": 0, "seconds": 9.425, "touches": 0, "visited": 9, "edges_left": 1, "why": ""}
+{"case": "open-find-s3-t0", "version": "on", "code": 0, "seconds": 10.103, "touches": 0, "visited": 10, "edges_left": 2, "why": ""}
+{"case": "open-find-s3-t1", "version": "off", "code": 0, "seconds": 9.014, "touches": 0, "visited": 9, "edges_left": 1, "why": ""}
+{"case": "open-find-s3-t1", "version": "on", "code": 0, "seconds": 9.816, "touches": 0, "visited": 8, "edges_left": 2, "why": ""}
+{"case": "open-outside", "version": "off", "code": 7054, "seconds": 108.725, "touches": 0, "visited": 64, "edges_left": 0, "why": ""}
+{"case": "open-outside", "version": "on", "code": 7054, "seconds": 240.244, "touches": 0, "visited": 67, "edges_left": 0, "why": ""}
+{"case": "open-walled", "version": "off", "code": 7024, "seconds": 0.113, "touches": 0, "visited": 0, "edges_left": 1, "why": ""}
+{"case": "open-walled", "version": "on", "code": 7050, "seconds": 8.83, "touches": 0, "visited": 1, "edges_left": 0, "why": ""}
+{"case": "open-wander-s0", "version": "off", "code": 0, "seconds": 60.105, "touches": 0, "visited": 68, "edges_left": 0, "why": ""}
+{"case": "open-wander-s0", "version": "on", "code": 0, "seconds": 60.237, "touches": 0, "visited": 71, "edges_left": 0, "why": ""}
+{"case": "open-explore-s0", "version": "off", "code": 0, "seconds": 16.824, "touches": 0, "visited": 10, "edges_left": 0, "why": ""}
+{"case": "open-explore-s0", "version": "on", "code": 0, "seconds": 20.111, "touches": 0, "visited": 16, "edges_left": 0, "why": ""}
+{"case": "open-wander-s1", "version": "off", "code": 0, "seconds": 60.11, "touches": 0, "visited": 57, "edges_left": 0, "why": ""}
+{"case": "open-wander-s1", "version": "on", "code": 0, "seconds": 60.127, "touches": 0, "visited": 46, "edges_left": 0, "why": ""}
+{"case": "open-explore-s1", "version": "off", "code": 0, "seconds": 15.011, "touches": 0, "visited": 13, "edges_left": 0, "why": ""}
+{"case": "open-explore-s1", "version": "on", "code": 0, "seconds": 23.915, "touches": 0, "visited": 18, "edges_left": 0, "why": ""}
+{"case": "boxes-find-s0-t0", "version": "off", "code": 0, "seconds": 40.403, "touches": 0, "visited": 21, "edges_left": 4, "why": ""}
+{"case": "boxes-find-s0-t0", "version": "on", "code": 0, "seconds": 30.906, "touches": 0, "visited": 10, "edges_left": 6, "why": ""}
+{"case": "boxes-find-s0-t1", "version": "off", "code": 7054, "seconds": 121.205, "touches": 0, "visited": 76, "edges_left": 0, "why": ""}
+{"case": "boxes-find-s0-t1", "version": "on", "code": 7024, "seconds": 130.013, "touches": 0, "visited": 41, "edges_left": 3, "why": "expected 0 / 7054 / 7050"}
+{"case": "boxes-find-s1-t0", "version": "off", "code": 0, "seconds": 12.503, "touches": 0, "visited": 7, "edges_left": 4, "why": ""}
+{"case": "boxes-find-s1-t0", "version": "on", "code": 0, "seconds": 13.406, "touches": 0, "visited": 8, "edges_left": 5, "why": ""}
+{"case": "boxes-find-s1-t1", "version": "off", "code": 7054, "seconds": 72.213, "touches": 0, "visited": 37, "edges_left": 0, "why": ""}
+{"case": "boxes-find-s1-t1", "version": "on", "code": 7024, "seconds": 109.81, "touches": 0, "visited": 32, "edges_left": 2, "why": "expected 7054 / 7050"}
+{"case": "boxes-find-s2-t0", "version": "off", "code": 7054, "seconds": 63.521, "touches": 0, "visited": 47, "edges_left": 0, "why": ""}
+{"case": "boxes-find-s2-t0", "version": "on", "code": 7024, "seconds": 57.71, "touches": 0, "visited": 15, "edges_left": 5, "why": "expected 7054 / 7050"}
+{"case": "boxes-find-s2-t1", "version": "off", "code": 0, "seconds": 25.907, "touches": 0, "visited": 14, "edges_left": 3, "why": ""}
+{"case": "boxes-find-s2-t1", "version": "on", "code": 0, "seconds": 25.01, "touches": 0, "visited": 19, "edges_left": 3, "why": ""}

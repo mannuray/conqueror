@@ -25,6 +25,20 @@ constexpr bool isGameWord(SkillKind k) { return engineWord(k).person; }
 constexpr bool carriesLookFor(SkillKind k) { return engineWord(k).look_for; }
 constexpr bool givesValue(SkillKind k) { return engineWord(k).value; }
 constexpr bool isNewMove(SkillKind k) { return carriesLookFor(k) && !givesValue(k); }
+// SEE? / INAREA? / FREE? / OUTSIDE?: a question answered TRUE / FALSE - its name ends in ? (one rule from the word
+// table, not a list kept by hand: OUTSIDE?, Plan S2, was missed by three such lists)
+constexpr bool endsInQuestionMark(const char* s) {
+  const char* last = s;
+  for (; *s != '\0'; ++s) last = s;
+  return *last == '?';
+}
+constexpr bool isYesNo(AskQ q) { return endsInQuestionMark(gen::kWords[engineWord(q).word].name); }
+// The question gives a list (POS / WHERE / MAYBES …): a map question that gives a value, not a yes / no one
+constexpr bool givesList(AskQ q) { return isMapAsk(q) && engineWord(q).value && !isYesNo(q); }
+static_assert(isYesNo(AskQ::kSee) && isYesNo(AskQ::kOutside) && !isYesNo(AskQ::kHowfar) && !isYesNo(AskQ::kRuleout),
+              "the yes / no questions");
+static_assert(givesList(AskQ::kMaybes) && !givesList(AskQ::kFree) && !givesList(AskQ::kMissed), "the list questions");
+
 // The word sends this key (its row's keys)
 constexpr bool hasKey(const gen::EngineWord& w, gen::WireKey key) {
   return (w.n_keys > 0 && w.keys[0] == key) || (w.n_keys > 1 && w.keys[1] == key);

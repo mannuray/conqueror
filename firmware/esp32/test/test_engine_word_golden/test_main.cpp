@@ -91,6 +91,7 @@ const AskGolden kAsks[] = {
     {AskQ::kRemember, R"({"t":"skill_ask","id":7,"run":3,"q":"remember","thing":"ball"})", "REMEMBER ball"},
     {AskQ::kMaybes, R"({"t":"skill_ask","id":7,"run":3,"q":"maybes","thing":"ball"})", "MAYBES ball"},
     {AskQ::kGlimpses, R"({"t":"skill_ask","id":7,"run":3,"q":"glimpses","thing":"ball"})", "GLIMPSES ball"},
+    {AskQ::kOutside, R"({"t":"skill_ask","id":7,"run":3,"q":"outside?","thing":"ball"})", "OUTSIDE? ball"},
     {AskQ::kUnseen, R"({"t":"skill_ask","id":7,"run":3,"q":"unseen"})", "UNSEEN"},
     {AskQ::kEdges, R"({"t":"skill_ask","id":7,"run":3,"q":"edges"})", "EDGES"},
     {AskQ::kFree, R"({"t":"skill_ask","id":7,"run":3,"q":"free?","at":[40,-60]})", "FREE? 40 -60"},

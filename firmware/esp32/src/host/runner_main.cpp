@@ -95,13 +95,9 @@ Args parseArgs(int argc, char** argv) {
 }
 
 bool readProgram(const Args& a, std::string& out) {
-  if (a.library != "off") {
-    fprintf(stderr, "no library yet (Plan 2)\n");
-    return false;
-  }
   std::ifstream in(a.program);
-  if (a.program.empty() || !in) {
-    fprintf(stderr, "usage: cq-logo-run --program FILE [--library off] [--stop-cm N] [--wait-engine-s S]\n");
+  if (a.program.empty() || !in || (a.library != "off" && a.library != "on")) {
+    fprintf(stderr, "usage: cq-logo-run --program FILE [--library off|on] [--stop-cm N] [--wait-engine-s S]\n");
     return false;
   }
   std::stringstream src;
@@ -143,14 +139,20 @@ void flush(double s) {
 
 }  // namespace
 
+// The bridge, the developer switch (Plan S2: a library that does not build ends the run at once) and the page.
+void begin(const Args& a, uint32_t t0) {
+  cq::host::bridgeBegin(static_cast<uint16_t>(a.stop_cm * 10), t0);
+  if (a.library == "on" && !cq::host::bridgeSetLibrary(true)) end(-1, 0, 0, "library");
+  cq::host::bridgeOpen(kPage, t0);
+  cq::host::bridgeText(kPage, "{\"t\":\"hello\",\"client\":\"logo\",\"proto\":1}", t0);
+}
+
 int main(int argc, char** argv) {
   const Args a = parseArgs(argc, argv);
   std::string src;
   if (!readProgram(a, src)) return 2;
   const uint32_t t0 = nowMs();
-  cq::host::bridgeBegin(static_cast<uint16_t>(a.stop_cm * 10), t0);
-  cq::host::bridgeOpen(kPage, t0);
-  cq::host::bridgeText(kPage, "{\"t\":\"hello\",\"client\":\"logo\",\"proto\":1}", t0);
+  begin(a, t0);
   std::string buf;
   uint32_t started = 0, last_ping = t0;
   for (;;) {

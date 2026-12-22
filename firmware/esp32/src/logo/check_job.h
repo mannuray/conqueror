@@ -8,6 +8,7 @@
 #include "logo/checker.h"
 #include "logo/compiler.h"
 #include "logo/lexer.h"
+#include "logo/library_image.h"
 #include "logo/parser.h"
 #include "logo/program.h"
 #include "logo/simulator.h"
@@ -44,7 +45,9 @@ struct CheckSpace {
 
 // Reads, checks, compiles and (when it compiled) plans the path. `src` must stay valid while the reply is written
 // (words and messages point into it). True when the program can run (no error, compiled).
-bool checkProgram(const char* src, uint16_t len, const Caps& caps, CheckSpace& s);
+// lib: the built-in library (Tank Logo LLD §31.3) - used when it built and caps.library (the switch) is on; else
+// the switch counts as off (FIND? is 7070).
+bool checkProgram(const char* src, uint16_t len, const Caps& caps, CheckSpace& s, const LibraryImage* lib = nullptr);
 
 }  // namespace logo
 }  // namespace cq

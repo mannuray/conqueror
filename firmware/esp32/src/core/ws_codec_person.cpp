@@ -72,6 +72,8 @@ bool readGameCap(Reader& r, WsCommand& c, Seen&) {  // calib: the game's speed c
   return c.has_game_cap = true;
 }
 
+bool readLogoLib(Reader& r, WsCommand& c, Seen&) { return word(r, c.logo_lib) && (c.has_logo_lib = true); }
+
 struct Row {
   const char* key;
   bool (*read)(Reader&, WsCommand&, Seen&);
@@ -79,7 +81,7 @@ struct Row {
 const Row kRows[] = {
     {"seen", readSeen}, {"d_cm", readDcm}, {"bearing", readBearing}, {"coming", readComing},
     {"sure", readSure}, {"age_ms", readAge}, {"people", readPeople}, {"game_cap_pct", readGameCap},
-    {"press", readPress}, {"pics", readPics},
+    {"press", readPress}, {"pics", readPics}, {"logo_lib", readLogoLib},
 };
 
 }  // namespace

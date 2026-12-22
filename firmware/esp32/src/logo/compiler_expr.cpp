@@ -2,6 +2,8 @@
 #include <string.h>
 
 #include "logo/compiler.h"
+
+#include "logo/library_image.h"
 #include "logo/words.h"
 
 namespace cq {
@@ -37,7 +39,17 @@ bool Compiler::stepProcCall(Work& w) {
   if (w.step == 0 && w.stmt) line(w.n);
   w.step = 1;
   if (child(w)) return false;
-  emit(w.n->tail ? OpCode::kTCall : OpCode::kCall, static_cast<uint8_t>(w.n->count), w.n->ref);
+  emit(w.n->tail ? OpCode::kTCall : OpCode::kCall, static_cast<uint8_t>(w.n->count), m_base + w.n->ref);
+  return true;
+}
+
+// FIND / FIND? / WANDER / EXPLORE with the switch on: its inputs, then CALL its library procedure (never a tail
+// call: the library word's own LIB_LEAVE must run).
+bool Compiler::stepLibCall(Work& w) {
+  if (w.step == 0 && w.stmt) line(w.n);
+  w.step = 1;
+  if (child(w)) return false;
+  emit(OpCode::kCall, static_cast<uint8_t>(w.n->count), m_lib->procOf(static_cast<uint8_t>(w.n->ref)));
   return true;
 }
 

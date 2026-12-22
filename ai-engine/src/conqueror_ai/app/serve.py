@@ -119,6 +119,7 @@ class ServeApp:
         pass (§28.6) - the hello's `people` (None: no games)."""
         self.link, self.perception, self.world, self.home = link, perception, world, home
         self.seeing = seeing
+        world.skill_clock = lambda: time.monotonic() - perception.t0  # the skills' clock (visits, §31.2)
         if not world.run_id:  # the session is one run of the home
             world.run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         self._connecting = True

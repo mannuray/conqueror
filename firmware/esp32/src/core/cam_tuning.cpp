@@ -42,9 +42,9 @@ bool camFromBlock(const uint8_t* data, size_t len, CamSettings& out) {
   if ((len == sizeof(CamSettings) || len == kCamSettingsV1Bytes) && !bytesAreBools(data, len)) return false;
   CamSettings c = out;
   if (len == sizeof(CamSettings)) {
-    memcpy(&c, data, sizeof(CamSettings));
+    memcpy(static_cast<void*>(&c), data, sizeof(CamSettings));  // raw bytes into a plain struct (GCC 15)
   } else if (len == kCamSettingsV1Bytes) {
-    memcpy(&c, data, kCamSettingsV1Bytes);  // the fields before R24 are the struct's first 8 bytes
+    memcpy(static_cast<void*>(&c), data, kCamSettingsV1Bytes);  // the fields before R24 are the struct's first 8 bytes
     c.wb = 0;
     c.night = false;
   } else {

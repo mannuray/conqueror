@@ -36,6 +36,7 @@ struct VmOps {
   static void loopInit(Vm& vm, const Instr& in);
   static void loopNext(Vm& vm, const Instr& in);
   static void call(Vm& vm, const Instr& in);
+  static void opaqueCall(Vm& vm, const Instr& in, int16_t word);
   static void tcall(Vm& vm, const Instr& in);
   static void ret(Vm& vm, const Instr& in);
   static void retV(Vm& vm, const Instr& in);

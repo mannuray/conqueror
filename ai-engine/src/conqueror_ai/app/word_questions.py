@@ -231,7 +231,12 @@ def _maybes(a: _Ask, word: str) -> list[object]:
             d = math.dist(p, area[:2])
             if kind(c) and d > area[2]:
                 k = (area[2] - EDGE_IN_M) / d
-                points.append((area[0] + (p[0] - area[0]) * k, area[1] + (p[1] - area[1]) * k))
+                edge = (area[0] + (p[0] - area[0]) * k, area[1] + (p[1] - area[1]) * k)
+                # made afresh per picture: a RULEOUT there crosses it off too (Plan S2, found by the sim)
+                if all(math.dist(edge, r) > RULE_M for r in a.book.given_up):
+                    points.append(edge)
+    given_up = a.book.given_up  # a spot the run gave up on is never offered again (Plan S2 final review)
+    points = [p for p in points if all(math.dist(p, r) > RULE_M for r in given_up)]
     return list[object](a.nearest(_distinct(points), SPOTS_MAX))
 
 
@@ -307,11 +312,19 @@ _PLAIN: dict[str, Callable[[_Ask], list[object]]] = {
     "edges": _edges,
     "wanderspot": _wanderspot,
 }
-_BY_THING: dict[str, Callable[[_Ask, str], list[object]]] = {
+
+
+def _outside(a: _Ask, word: str) -> bool:
+    """Seen only outside the play area this run (and not found inside since): AI engine LLD §31.2."""
+    return word in a.book.outside
+
+
+_BY_THING: dict[str, Callable[[_Ask, str], Answer]] = {
     "where": _where,
     "remember": _remember,
     "maybes": _maybes,
     "glimpses": _glimpses,
+    "outside?": _outside,
 }
 _BY_SPOT: dict[str, Callable[[_Ask, XY], Answer]] = {"free?": _free}
 THING_QUESTIONS = frozenset(_BY_THING)

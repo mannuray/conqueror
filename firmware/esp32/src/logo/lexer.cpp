@@ -18,7 +18,8 @@ char upper(char c) { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32) :
 
 class Lex {
  public:
-  Lex(const char* s, uint16_t n, TokenList& o, Diagnostics& d) : m_s(s), m_n(n), m_o(o), m_d(d) {}
+  Lex(const char* s, uint16_t n, TokenList& o, Diagnostics& d, LexMode mode)
+      : m_s(s), m_n(n), m_o(o), m_d(d), m_lib(mode == LexMode::kLibrary) {}
   void run();
 
  private:
@@ -33,6 +34,7 @@ class Lex {
   bool digits(int64_t& whole);
   uint8_t fraction(int32_t& frac);
   void word(Tok kind, uint16_t s, uint16_t col);
+  bool dollar(char c) const;
   void quoted(uint16_t s, uint16_t col);
   bool placeholder(uint16_t s, uint16_t col);
   void minus(uint16_t s, uint16_t col);
@@ -48,6 +50,7 @@ class Lex {
   uint16_t m_line = 1;
   uint16_t m_col = 1;
   bool m_full = false;
+  bool m_lib;  // library mode: '$' may start a name
 };
 
 void Lex::push(Tok k, uint16_t start, uint16_t len, uint16_t col, int32_t milli, uint8_t ph) {
@@ -126,7 +129,11 @@ bool Lex::layout(char c) {
   return true;
 }
 
+// The library's own names start with '$' ($SEARCH, Tank Logo LLD §31.2); a child's '$' is 7016.
+bool Lex::dollar(char c) const { return c == '$' && m_lib && isLetter(at(m_i + 1)); }
+
 void Lex::word(Tok kind, uint16_t s, uint16_t col) {  // NAME, or :INPUT (the ':' already skipped)
+  if (at(m_i) == '$') advance(1);
   // a '.' inside a name, between two name characters (v1.1: GOTO.NEAR, Tank Logo LLD §29.2)
   while (isNameChar(at(m_i)) || (at(m_i) == '.' && isNameChar(at(m_i - 1)) && isNameChar(at(m_i + 1)))) advance(1);
   if (at(m_i) == '?') advance(1);
@@ -218,7 +225,7 @@ void Lex::end() {
 
 void Lex::token(char c, uint16_t s, uint16_t col) {
   if (isDigit(c)) return number(s, col);
-  if (isLetter(c)) return word(Tok::kName, s, col);
+  if (isLetter(c) || dollar(c)) return word(Tok::kName, s, col);
   if (c == ':' && isLetter(at(m_i + 1))) {
     advance(1);
     return word(Tok::kInput, s, col);
@@ -240,8 +247,8 @@ void Lex::run() {
 
 }  // namespace
 
-void lex(const char* src, uint16_t len, TokenList& out, Diagnostics& diags) {
-  Lex l(src, len, out, diags);
+void lex(const char* src, uint16_t len, TokenList& out, Diagnostics& diags, LexMode mode) {
+  Lex l(src, len, out, diags, mode);
   l.run();
 }
 

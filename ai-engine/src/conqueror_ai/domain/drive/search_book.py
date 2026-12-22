@@ -76,17 +76,18 @@ class GlimpseBook:
             self.glimpses[:] = [*self.glimpses, *gs][-GLIMPSES_KEEP:]
 
     def looked_again(self, g: Glimpse, since_s: float = -math.inf, here: XY | None = None) -> bool:
-        """A look was taken toward the glimpse (its middle within GLIMPSE_SAME_DEG) from within SAME_SPOT_M of
-        `here` (default: where it was seen) after `since_s` (RoamSkill forgets looks after a while and asks
-        from where the tank is; the questions and the moves never forget)."""
-        mid = (g.lo_rad + g.hi_rad) / 2
+        """A look was taken toward the glimpse (its middle, or each of its ends, within GLIMPSE_SAME_DEG) from
+        within SAME_SPOT_M of `here` (default: where it was seen) after `since_s` (RoamSkill forgets looks
+        after a while and asks from where the tank is; the questions and the moves never forget)."""
         at = g.at if here is None else here
-        return any(
-            t > since_s
-            and math.dist(at, p) <= SAME_SPOT_M
-            and abs(math.degrees(math.remainder(mid - b, math.tau))) <= GLIMPSE_SAME_DEG
-            for p, b, t in self.looks
-        )
+        looks = [b for p, b, t in self.looks if t > since_s and math.dist(at, p) <= SAME_SPOT_M]
+
+        def toward(d: float) -> bool:
+            return any(abs(math.degrees(math.remainder(d - b, math.tau))) <= GLIMPSE_SAME_DEG for b in looks)
+
+        # its middle, or both its ends - a wide glimpse (the camera's whole sweep, up to 180 deg) is looked at
+        # end by end (Plan S2 final review: the library never looks at its middle)
+        return toward((g.lo_rad + g.hi_rad) / 2) or (toward(g.lo_rad) and toward(g.hi_rad))
 
 
 def glimpse_known(g: Glimpse, spots: Sequence[XY]) -> bool:
@@ -102,11 +103,40 @@ def glimpse_known(g: Glimpse, spots: Sequence[XY]) -> bool:
     return False
 
 
+VISIT_CELL_M = 0.25  # where the tank has been, remembered in cells this big (WanderGoal's)
+
+
 @dataclass
 class VisitLog:
     """Where the tank has been (wander's novelty): a visit cell -> when it was last there."""
 
     visits: dict[Cell, float] = field(default_factory=dict[Cell, float])
+
+    @staticmethod
+    def key(p: XY) -> Cell:
+        return math.floor(p[0] / VISIT_CELL_M), math.floor(p[1] / VISIT_CELL_M)
+
+    def visit(self, at: XY, t: float) -> None:
+        """The tank is at `at` at time t (the skills' clock)."""
+        self.visits[self.key(at)] = t
+
+
+@dataclass(frozen=True)
+class Confirmed:
+    """What CHECK last said TRUE to: the word, the spot (map frame) and when (the skills' clock)."""
+
+    word: str
+    spot: XY
+    at_s: float
+
+
+@dataclass
+class RunMemo:
+    """The run's small memory every word shares (AI engine LLD §31.2): when a move last ended on a glimpse
+    (one such end per SECOND_LOOK_GAP_S), and what CHECK last confirmed (Plan S2 Task 2)."""
+
+    last_glimpse_s: float = -math.inf
+    confirmed: Confirmed | None = None
 
 
 @dataclass
@@ -119,6 +149,27 @@ class SearchBook:
     candidates: Candidates = field(default_factory=Candidates)
     glimpses: GlimpseBook = field(default_factory=GlimpseBook)
     visited: VisitLog = field(default_factory=VisitLog)
+    memo: RunMemo = field(default_factory=RunMemo)
+    outside: dict[str, float] = field(default_factory=dict[str, float])  # the run's OUTSIDE? memory
+    word: str | None = None  # the thing this view is of (None: no thing)
+
+    def saw_outside(self, now_s: float) -> None:
+        """The thing was seen outside the play area (OUTSIDE?, AI engine LLD §31.2)."""
+        if self.word is not None:
+            self.outside[self.word] = now_s
+
+    def confirmed_inside(self) -> None:
+        """The thing was found inside the area (CHECK TRUE, APPROACH done): OUTSIDE? is FALSE again."""
+        if self.word is not None:
+            self.outside.pop(self.word, None)
+
+    @property
+    def last_glimpse_s(self) -> float:
+        return self.memo.last_glimpse_s
+
+    @property
+    def confirmed(self) -> Confirmed | None:
+        return self.memo.confirmed
 
     def to_json(self, remembered: list[Remembered]) -> dict[str, Any]:
         """For a word's decisions log (its first line): a replay starts from the same memory. A candidate

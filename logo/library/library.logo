@@ -1,0 +1,252 @@
+; The tank's own FIND, FIND?, WANDER and EXPLORE (Tank Logo LLD §31.2). logogen turns this file into
+; firmware/esp32/src/logo/generated/library.h. Only the library may use FAIL and names that start with $.
+; Every loop is a tail call; a $ word that ends a search gives back "found, "outside, "none or "blocked.
+
+TO FIND :thing
+  $END.FIND :thing $FIND.WHY :thing
+END
+
+TO FIND? :thing
+  OUTPUT $ANSWER :thing $FIND.WHY :thing
+END
+
+TO WANDER :seconds
+  $END.MOVE $WANDER.START :seconds
+END
+
+TO EXPLORE
+  $END.MOVE $EXPLORE.START
+END
+
+TO $END.FIND :thing :why
+  IFELSE :why = "blocked [FAIL 7024 :thing] [
+    IFELSE :why = "outside [FAIL 7054 :thing] [
+      IF NOT :why = "found [FAIL 7050 :thing]]]
+END
+
+TO $ANSWER :thing :why
+  IF :why = "blocked [FAIL 7024 :thing]
+  OUTPUT (:why = "found)
+END
+
+TO $END.MOVE :why
+  IF :why = "blocked [FAIL 7024 "]
+END
+
+; ---- FIND: the memory of things, the look round, the search, the close-in
+TO $FIND.WHY :thing
+  LOOKFOR :thing
+  OUTPUT $MEMORY :thing REMEMBER :thing 3
+END
+
+TO $MEMORY :thing :spot :left
+  IFELSE (EMPTY? :spot) OR (:left < 1) [OUTPUT $LOOKROUND :thing 1] [OUTPUT $MEMORY.GO :thing :spot :left]
+END
+
+TO $MEMORY.GO :thing :spot :left
+  GOTO.NEAR :spot 45
+  OUTPUT $MEMORY.ENDED :thing :spot :left ENDED
+END
+
+TO $MEMORY.ENDED :thing :spot :left :e
+  IFELSE :e = "done [OUTPUT $MEMORY.CHECK :thing :spot :left] [
+    IFELSE :e = "person [WAIT 1  OUTPUT $MEMORY.GO :thing :spot :left] [
+      IFELSE MEMBER? :e [no_route time outside_area] [
+        RULEOUT :spot
+        OUTPUT $MEMORY :thing REMEMBER :thing :left - 1] [
+        OUTPUT $ENDED.ELSE :thing :e]]]
+END
+
+TO $MEMORY.CHECK :thing :spot :left
+  IFELSE CHECK :thing :spot [OUTPUT $CLOSEIN :thing :spot] [
+    RULEOUT :spot
+    OUTPUT $MEMORY :thing REMEMBER :thing :left - 1]
+END
+
+TO $LOOKROUND :thing :round
+  OUTPUT $PANS :thing :round [0 -45 45 -90 90]
+END
+
+TO $PANS :thing :round :pans
+  IFELSE EMPTY? :pans [OUTPUT $TURNROUND :thing :round] [
+    IFELSE LOOKSTILL FIRST :pans 0.8 [OUTPUT $SAW :thing] [
+      IFELSE $HINT? :thing [OUTPUT $SEARCH :thing] [
+        OUTPUT $PANS :thing :round BUTFIRST :pans]]]
+END
+
+TO $HINT? :thing
+  OUTPUT (NOT ((EMPTY? MAYBES :thing) AND (EMPTY? GLIMPSES :thing)))
+END
+
+TO $TURNROUND :thing :round
+  IFELSE :round = 2 [OUTPUT $SEARCH :thing] [
+    SPIN 180
+    IFELSE ENDED = "done [OUTPUT $LOOKROUND :thing 2] [OUTPUT $ENDED.ELSE :thing ENDED]]
+END
+
+TO $SAW :thing
+  OUTPUT $SAW.AT :thing WHERE :thing
+END
+
+; seen outside the play area: never chased (as today's FIND, §196) - its edge comes from MAYBES (sim round 1)
+TO $SAW.AT :thing :spot
+  IFELSE EMPTY? :spot [OUTPUT $SEARCH :thing] [
+    IFELSE INAREA? :spot [OUTPUT $CLOSEIN :thing :spot] [OUTPUT $SEARCH :thing]]
+END
+
+; every move's other ends: seen -> close in, blocked -> stop, the rest (glimpse, nearer, lost, no_room) -> search
+TO $ENDED.ELSE :thing :e
+  IFELSE :e = "seen [OUTPUT $SAW :thing] [
+    IFELSE :e = "blocked [OUTPUT "blocked] [OUTPUT $SEARCH :thing]]
+END
+
+TO $SEARCH :thing
+  OUTPUT $SEARCH.MAYBE :thing MAYBES :thing
+END
+
+TO $SEARCH.MAYBE :thing :maybes
+  IFELSE EMPTY? :maybes [OUTPUT $SEARCH.GLIMPSE :thing GLIMPSES :thing] [OUTPUT $NEAR :thing FIRST :maybes]
+END
+
+TO $NEAR :thing :spot
+  GOTO.NEAR :spot 45
+  OUTPUT $NEAR.ENDED :thing :spot ENDED
+END
+
+TO $NEAR.ENDED :thing :spot :e
+  IFELSE :e = "done [OUTPUT $NEAR.CHECK :thing :spot] [
+    IFELSE :e = "person [WAIT 1  OUTPUT $NEAR :thing :spot] [
+      IFELSE MEMBER? :e [no_route time outside_area] [MISSED :spot  OUTPUT $SEARCH :thing] [
+        OUTPUT $ENDED.ELSE :thing :e]]]
+END
+
+TO $NEAR.CHECK :thing :spot
+  IFELSE CHECK :thing :spot [OUTPUT $CLOSEIN :thing :spot] [RULEOUT :spot  OUTPUT $SEARCH :thing]
+END
+
+; where the tank is: asked once per look at the glimpses (each ask waits 100 ms - sim round 1: 178 POS a FIND)
+TO $SEARCH.GLIMPSE :thing :gs
+  IFELSE EMPTY? :gs [OUTPUT $SEARCH.FLOOR :thing UNSEEN] [OUTPUT $GLIMPSE.FROM :thing :gs POS]
+END
+
+TO $GLIMPSE.FROM :thing :gs :at
+  IFELSE EMPTY? :gs [OUTPUT $SEARCH.FLOOR :thing UNSEEN] [
+    IFELSE $HERE? FIRST FIRST :gs :at [OUTPUT $GLIMPSE :thing FIRST :gs] [
+      OUTPUT $GLIMPSE.FROM :thing BUTFIRST :gs :at]]
+END
+
+TO $HERE? :spot :at
+  OUTPUT (((ABS (FIRST :spot) - (FIRST :at)) < 30) AND ((ABS (LAST :spot) - (LAST :at)) < 30))
+END
+
+; a glimpse [[x y] lo hi]: turn toward it when it is beyond the camera's 90, look at its middle or, when wider
+; than 50, at both ends
+TO $GLIMPSE :thing :g
+  OUTPUT $GLIMPSE.TURN :thing $WRAP ((ITEM 2 :g) + (ITEM 3 :g)) / 2 - HEADING  (ITEM 3 :g) - (ITEM 2 :g)
+END
+
+TO $WRAP :a
+  IFELSE :a > 180 [OUTPUT $WRAP :a - 360] [IFELSE :a < -180 [OUTPUT $WRAP :a + 360] [OUTPUT :a]]
+END
+
+TO $PAN :a
+  IFELSE :a > 90 [OUTPUT 90] [IFELSE :a < -90 [OUTPUT -90] [OUTPUT :a]]
+END
+
+TO $GLIMPSE.TURN :thing :pan :wide
+  IFELSE (ABS :pan) > 90 [SPIN :pan  OUTPUT $GLIMPSE.SPUN :thing :wide ENDED] [
+    OUTPUT $GLIMPSE.LOOK :thing :pan :wide]
+END
+
+; turned toward it: look; could not turn (no_room, ...): the floor search, not a look the wrong way (final review)
+TO $GLIMPSE.SPUN :thing :wide :e
+  IFELSE :e = "blocked [OUTPUT "blocked] [
+    IFELSE :e = "done [OUTPUT $GLIMPSE.LOOK :thing 0 :wide] [OUTPUT $SEARCH.FLOOR :thing UNSEEN]]
+END
+
+TO $GLIMPSE.LOOK :thing :pan :wide
+  IFELSE :wide > 50 [OUTPUT $GLIMPSE.ENDS :thing :pan :wide / 2] [
+    OUTPUT $LOOKED :thing LOOKSTILL $PAN :pan 0.8]
+END
+
+TO $GLIMPSE.ENDS :thing :pan :half
+  IFELSE LOOKSTILL $PAN :pan - :half 0.8 [OUTPUT $SAW :thing] [
+    OUTPUT $LOOKED :thing LOOKSTILL $PAN :pan + :half 0.8]
+END
+
+TO $LOOKED :thing :seen
+  IFELSE :seen [OUTPUT $SAW :thing] [OUTPUT $SEARCH :thing]
+END
+
+TO $SEARCH.FLOOR :thing :spot
+  IFELSE EMPTY? :spot [OUTPUT $GIVEUP :thing 1] [OUTPUT $FLOOR.GO :thing :spot]
+END
+
+TO $FLOOR.GO :thing :spot
+  GOTO :spot
+  OUTPUT $FLOOR.ENDED :thing :spot ENDED
+END
+
+TO $FLOOR.ENDED :thing :spot :e
+  IFELSE :e = "done [OUTPUT $SEARCH :thing] [
+    IFELSE :e = "person [WAIT 1  OUTPUT $FLOOR.GO :thing :spot] [
+      IFELSE MEMBER? :e [no_route time outside_area] [MISSED :spot  OUTPUT $SEARCH :thing] [
+        OUTPUT $ENDED.ELSE :thing :e]]]
+END
+
+; nothing left on two asks 1 s apart: the thing was seen only outside the area, or not at all
+TO $GIVEUP :thing :ask
+  IFELSE $LEFT? :thing [OUTPUT $SEARCH :thing] [
+    IFELSE :ask = 1 [WAIT 1  OUTPUT $GIVEUP :thing 2] [
+      IFELSE OUTSIDE? :thing [OUTPUT "outside] [OUTPUT "none]]]
+END
+
+TO $LEFT? :thing
+  OUTPUT (NOT ((EMPTY? MAYBES :thing) AND (EMPTY? UNSEEN) AND (EMPTY? EDGES)))
+END
+
+TO $CLOSEIN :thing :spot
+  APPROACH :thing 30
+  OUTPUT $CLOSEIN.ENDED :thing :spot ENDED
+END
+
+TO $CLOSEIN.ENDED :thing :spot :e
+  IFELSE :e = "done [OUTPUT "found] [
+    IFELSE :e = "person [WAIT 1  OUTPUT $CLOSEIN :thing :spot] [
+      IFELSE :e = "blocked [OUTPUT "blocked] [
+        IFELSE :e = "lost [RULEOUT :spot  OUTPUT $SEARCH :thing] [OUTPUT $SEARCH :thing]]]]
+END
+
+; ---- WANDER: new spots until the seconds are used, at most 6 s a spot
+TO $WANDER.START :seconds
+  LOOKFOR "
+  OUTPUT $WANDER TIMER + :seconds
+END
+
+TO $WANDER :until
+  IFELSE (:until - TIMER) < 1 [OUTPUT "done] [OUTPUT $WANDER.GO :until WANDERSPOT]
+END
+
+TO $WANDER.GO :until :spot
+  IFELSE EMPTY? :spot [WAIT 1  OUTPUT $WANDER :until] [
+    GOTO.FOR :spot $FOR :until - TIMER
+    IFELSE ENDED = "blocked [OUTPUT "blocked] [OUTPUT $WANDER :until]]
+END
+
+TO $FOR :s
+  IFELSE :s > 6 [OUTPUT 6] [IFELSE :s < 1 [OUTPUT 1] [OUTPUT :s]]
+END
+
+; ---- EXPLORE: the edges of the unseen floor until none is left; an edge is reached from about 40 cm, as
+; today's EXPLORE (sim round 1: driving onto each edge's exact spot took 1.2-1.6x the time)
+TO $EXPLORE.START
+  LOOKFOR "
+  OUTPUT $EXPLORE.TO EDGES
+END
+
+TO $EXPLORE.TO :edges
+  IFELSE EMPTY? :edges [OUTPUT "done] [
+    GOTO.NEAR FIRST :edges 35
+    IFELSE ENDED = "blocked [OUTPUT "blocked] [
+      IFELSE ENDED = "person [WAIT 1  OUTPUT $EXPLORE.TO :edges] [OUTPUT $EXPLORE.TO EDGES]]]
+END

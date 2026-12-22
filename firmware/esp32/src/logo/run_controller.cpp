@@ -1,6 +1,7 @@
 #include "logo/run_controller.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "logo/generated/words.h"
 
@@ -88,7 +89,8 @@ bool RunController::start(const Program& p, const RunConfig& cfg, const RunTelem
   m_launches = 0;
   if (m_pool != nullptr) m_pool->reset();  // nothing outlives a run (LLD §28.3)
   p.pool = m_pool;
-  m_parts[0].vm->load(p, cfg.seed);
+  m_parts[0].vm->load(p, cfg.seed, p.main_entry);  // after the built-in library's image (Tank Logo LLD §31.3)
+  m_nlib = 0;
   m_parts[0].vm->setStepping(cfg.step);
   m_parts[0].state = RunState::kRunning;
   m_start = now_ms;
@@ -120,14 +122,13 @@ bool RunController::due(uint32_t now_ms, RunOut& out) {
   return true;
 }
 
-// The value the kResume after the question pushes: SEE? / INAREA? / FREE? a boolean, HOWFAR a number of cm, a list
+// The value the kResume after the question pushes: SEE? / INAREA? / FREE? / OUTSIDE? a boolean, HOWFAR a number of cm, a list
 // question [] (its list comes through answerList); RULEOUT / MISSED have no kResume (an acknowledgement).
 void RunController::answer(int32_t value) {
   constexpr int32_t kMaxCm = 1000000;  // far beyond any room; keeps value * 1000 in range
   Part& p = cur();
   value = value > kMaxCm ? kMaxCm : (value < -kMaxCm ? -kMaxCm : value);
-  const bool yes_no = p.ask_q == AskQ::kSee || p.ask_q == AskQ::kInarea || p.ask_q == AskQ::kFree;
-  if (yes_no) p.vm->resume(Value{VTag::kBool, value != 0 ? 1 : 0});
+  if (isYesNo(p.ask_q)) p.vm->resume(Value{VTag::kBool, value != 0 ? 1 : 0});
   else if (p.ask_q == AskQ::kHowfar) p.vm->resume(Value{VTag::kNum, value * 1000});
   else p.vm->resume(kEmptyList);
   p.state = RunState::kRunning;
@@ -301,6 +302,7 @@ bool RunController::carryAi(const Action& a, const RunTelem&, uint32_t now_ms, R
     snprintf(m_look_for, sizeof m_look_for, "%s", a.look_for);
     return true;
   }
+  if (isLibraryMark(a.kind)) return libMark(a, out);
   if (a.kind != ActKind::kSkill) return false;
   m_going = false;
   snprintf(m_thing, sizeof m_thing, "%s", a.thing);

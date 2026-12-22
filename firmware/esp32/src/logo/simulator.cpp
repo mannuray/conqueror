@@ -41,7 +41,8 @@ SimResult Simulator::plan(const Program& p, PathBuffer& out, uint32_t seed) {
     r.code = 7010;
     return r;
   }
-  m_vm.load(p, seed);
+  m_vm.setOpaqueLibrary(true);  // the preview never steps into the built-in library (Tank Logo LLD §31.4)
+  m_vm.load(p, seed, p.main_entry);
   point(0);
   while (step(r)) {
   }
@@ -122,7 +123,7 @@ uint32_t Simulator::skillMs(const Action& a) {
 
 // The preview's answer to a question: FALSE for the yes / no ones, -1 for HOWFAR, [] for the rest (no spot known).
 Value Simulator::answer(AskQ q) {
-  if (q == AskQ::kSee || q == AskQ::kInarea || q == AskQ::kFree) return Value{VTag::kBool, 0};
+  if (isYesNo(q)) return Value{VTag::kBool, 0};
   if (q == AskQ::kHowfar) return Value{VTag::kNum, -1000};
   return kEmptyList;  // RULEOUT / MISSED: nothing pushes it
 }

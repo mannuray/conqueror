@@ -205,6 +205,7 @@ void SettingsController::onCalib(int fd, int32_t id, const core::WsCommand& c, u
     ch.calib_what = static_cast<uint8_t>(c.calib_reset);
     return askConfirm(ch, now);
   }
+  if (c.has_logo_lib) return onLogoLib(fd, id, c.logo_lib);
   if (!c.has_cpm && !c.has_gyro_scale && !c.has_game_cap) return m_h.send_calib(fd);
   if (m_h.driver_fd() != fd) return m_out.nack(fd, id, core::BridgeReason::kNotOwner);  // Plan O (§91)
   if (m_h.motion_active()) return m_out.nack(fd, id, core::BridgeReason::kBusy);
@@ -214,6 +215,18 @@ void SettingsController::onCalib(int fd, int32_t id, const core::WsCommand& c, u
   ch.gyro = c.gyro_scale;
   ch.game_cap = c.game_cap;
   askConfirm(ch, now);
+}
+
+// R37.1: the developer switch - set at once (a test setting, no button), the driver only, never under a running
+// program, never without the library's image.
+void SettingsController::onLogoLib(int fd, int32_t id, bool on) {
+  if (m_h.driver_fd() != fd) return m_out.nack(fd, id, core::BridgeReason::kNotOwner);
+  if (m_h.logo_running != nullptr && m_h.logo_running()) return m_out.nack(fd, id, core::BridgeReason::kBusy);
+  if (m_h.set_logo_lib == nullptr || !m_h.set_logo_lib(on)) {
+    return m_out.nack(fd, id, core::BridgeReason::kUnavailable);
+  }
+  m_out.to(fd, core::jsonConfirmed(m_out.buf(), m_out.cap(), "logo_lib"));
+  m_h.send_calib(fd);
 }
 
 void SettingsController::applyWifi(core::PendingChange& ch) {

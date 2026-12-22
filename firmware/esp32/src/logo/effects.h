@@ -22,8 +22,14 @@ enum class ActKind : uint8_t {
   kSkill,  // FIND / WANDER / EXPLORE / SETXY / the moves GOTO … CHECK / FACE / ESCAPE / FOLLOW: the laptop drives
   kArea,   // AREA n: a setting kept by the runner (area_m); nothing for the host to do
   kLaunch,  // LAUNCH: the runner starts the second part at `entry` (Tank Logo LLD §26.4)
-  kLookFor  // LOOKFOR: a setting kept by the runner (look_for, "" = none; Tank Logo LLD §29.6)
+  kLookFor,  // LOOKFOR: a setting kept by the runner (look_for, "" = none; Tank Logo LLD §29.6)
+  kLibEnter, kLibLeave  // a public library word starts / ends: the runner keeps the child's ENDED and LOOKFOR (§31.5)
 };
+
+// LIB_ENTER / LIB_LEAVE, and kNone (a FAIL 7024 that goes on with BLOCKED?): the runner's own (Tank Logo LLD §31.5).
+inline bool isLibraryMark(ActKind k) {
+  return k == ActKind::kLibEnter || k == ActKind::kLibLeave || k == ActKind::kNone;
+}
 
 // The actions the motion service carries out (the program waits for their end).
 inline bool waitsForMotion(ActKind k) {

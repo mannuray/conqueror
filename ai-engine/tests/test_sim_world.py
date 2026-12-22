@@ -168,3 +168,18 @@ def test_poses_are_in_the_start_frame() -> None:
     assert w.tank.at[1] == pytest.approx(-0.8, abs=0.01)  # the room frame: driven along +y
     assert w.telem()["x_mm"] == pytest.approx(200, abs=10) and w.telem()["yaw_cdeg"] == 0
     assert math.isclose(w.tank.at[2], math.radians(90.0))
+
+
+def test_the_sims_run_totals_line() -> None:
+    """Plan S2 Task 10: compare.py reads the run's totals (a word the bridge ends prints no word line)."""
+    from conqueror_ai.app.sim_serve import totals_line
+    from conqueror_ai.domain.sim_world import RoomSpec, SimWorld, Start, Thing
+
+    w = SimWorld(
+        RoomSpec("t", [], (-2.0, -2.0, 2.0, 2.0), [Thing("ball", 1.0, 0.0)], [Start(0.0, 0.0, 0.0)], None),
+        0,
+        0,
+        0,
+    )
+    w.touches = 2
+    assert totals_line(w) == f"sim: total touches 2 visited {len(w.visited)}"

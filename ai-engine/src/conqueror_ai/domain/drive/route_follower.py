@@ -37,6 +37,7 @@ from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.room_map import MapSnapshot
 
 START_STAND_S = 1.0  # at the start: stand with the camera ahead so the map takes still pictures
+NO_WAY_OUT = "no way out"  # a blocked end's detail: the ways out gave up (nothing in front - not the sonar)
 POINT_DONE_M = 0.15  # setxy: the tank's centre this near the point is there (play tolerance, spec 0 §1.1)
 NO_ROUTE_S = 5.0  # setxy: no route to the point for this long ends no_way
 POINT_PROGRESS_M = 0.3  # setxy: a nearer best distance by this much is progress ...
@@ -257,7 +258,7 @@ class RouteFollower:
     def recover(self, now_s: float, at: XYTh, cost: CostMap) -> SkillOut:
         out = self.recovery.tick(now_s, at, cost)
         if self.recovery.step == "blocked":
-            return self.end("blocked")
+            return self.end("blocked", NO_WAY_OUT)
         if out is None:  # a step finished: try driving again
             self.phase, self.pan = Phase.DRIVE, 0.0
             return self.halt((0.0, self.lim.drive_tilt_deg))

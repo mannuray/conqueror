@@ -2,6 +2,8 @@
 // Each statement starts with LINE (events, step mode, the line of a run-time error).
 #include "logo/compiler.h"
 
+#include "logo/library_image.h"
+
 namespace cq {
 namespace logo {
 namespace {
@@ -194,7 +196,10 @@ bool Compiler::stepOutput(Work& w) {
     w.step = (v->kind == NodeKind::kProcCall && v->tail) ? 2 : 1;
     return !child(w);
   }
-  if (w.step == 1) emit(OpCode::kRetV);
+  if (w.step == 1) {
+    if (publicLibraryWord(w.proc)) emit(OpCode::kEffect, static_cast<uint8_t>(EffectKind::kLibLeave), 0);
+    emit(OpCode::kRetV);
+  }
   return true;
 }
 

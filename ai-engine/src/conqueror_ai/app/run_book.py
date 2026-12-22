@@ -10,7 +10,15 @@ import math
 from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.places import XY, RunFrame
 from conqueror_ai.domain.drive.roam import CHECK_TRIES
-from conqueror_ai.domain.drive.search_book import Cell, GlimpseBook, LookedFloor, SearchBook, VisitLog
+from conqueror_ai.domain.drive.search_book import (
+    Cell,
+    GlimpseBook,
+    LookedFloor,
+    RunMemo,
+    SearchBook,
+    VisitLog,
+    looked_key,
+)
 from conqueror_ai.domain.types import Pose
 
 Area = tuple[float, float, float]  # the play area: centre x, y and radius, metres, in the map frame
@@ -33,6 +41,12 @@ class RunBook:
         self.maybes: dict[str, Candidates] = {}
         self.glimpses: dict[str, GlimpseBook] = {}
         self.visited = VisitLog()
+        self.outside: dict[str, float] = {}  # a thing seen outside the play area -> when (OUTSIDE?)
+        self.memo = RunMemo()  # the glimpse pace and CHECK's confirmation, shared by every word (§31.2)
+        # spots the run gave up on: every RULEOUT's, and one MISSED CHECK_TRIES times - MAYBES offers none
+        # near them (its made-up edge spots and this picture's sightings too, Plan S2 sim and final review)
+        self.given_up: list[XY] = []
+        self._missed: dict[Cell, int] = {}
         self.ruled: dict[
             Cell, int
         ] = {}  # RULEOUTs per spot (a remembered thing is marked gone twice at most)
@@ -77,19 +91,40 @@ class RunBook:
     def search_book(self, word: str | None) -> SearchBook:
         """A skill's view of the run's memory: the thing's maybes and glimpses (none: its own)."""
         if word is None:
-            return SearchBook(self.looked, self.edges_reached, visited=self.visited)
+            return SearchBook(
+                self.looked, self.edges_reached, visited=self.visited, memo=self.memo, outside=self.outside
+            )
         return SearchBook(
-            self.looked, self.edges_reached, self.maybes_of(word), self.glimpses_of(word), self.visited
+            self.looked,
+            self.edges_reached,
+            self.maybes_of(word),
+            self.glimpses_of(word),
+            self.visited,
+            self.memo,
+            self.outside,
+            word,
         )
+
+    def saw_outside(self, word: str, now_s: float) -> None:
+        """The thing was seen outside the play area (a fix or a maybe): OUTSIDE? "thing is TRUE."""
+        self.outside[word] = now_s
+
+    def confirmed_inside(self, word: str) -> None:
+        self.outside.pop(word, None)
 
     def ruleout(self, spot: XY) -> None:
         """`RULEOUT`: every thing's maybes near the spot are ruled out."""
+        self.given_up.append(spot)
         for c in self._near(spot):
             c.state = "ruled_out"
 
     def missed(self, spot: XY) -> None:
         """`MISSED`: a try that could not get near the spot is counted on every maybe near it; the
         CHECK_TRIES-th rules it out (Z9; a remembered thing is not marked gone - design-notes §277.4)."""
+        k = looked_key(spot)
+        self._missed[k] = n = self._missed.get(k, 0) + 1
+        if n == CHECK_TRIES:
+            self.given_up.append(spot)
         for cs in self.maybes.values():
             for c in cs.pending():
                 if math.dist(c.spot, spot) <= RULE_M:

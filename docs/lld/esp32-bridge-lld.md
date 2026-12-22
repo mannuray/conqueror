@@ -4657,3 +4657,82 @@ classDiagram
 - `cq-logo-run` runs `SAY 1` and a `FIND` against a scripted engine on stdin (one host test); a `distance_mm` under
   the stop distance during a lease ends it `kBlocked`.
 - The sim comparison itself is the AI engine's `tools/sim/compare.py` (AI engine LLD §31.6).
+
+### R37.5 As built (Plan S2, 2026-12-22)
+- **`calib {"logo_lib": bool}`** (`SettingsController::onLogoLib`): the driver only (`NOT_OWNER`), `BUSY` while
+  `LogoController::running()`, `UNAVAILABLE` when the hook says no (no library image, NVS refused, or the check box
+  busy for 50 ms); set at once, no button. The reply is `confirmed "logo_lib"` then the calib message, which now
+  ends `,"logo_lib":true|false` (`MotionController::setLogoLibSource`).
+- **NVS** `cq_motion/logo_lib` (`ports::loadLogoLib` / `saveLogoLib`, default off). At boot the Logo worker builds the
+  `LibraryImage` once in PSRAM from `generated/library.h` (log `logo: library <steps> steps, <words> words`, or
+  `logo: library 70xx line n - the tank's Logo FIND stays off`) and turns the switch on only when NVS says on and the
+  image built.
+- **Review Focus 3, both ways:** `logoLibrarySet` saves, sets the atomic and `CheckBox::clear()`s under the box mutex;
+  `logoCheck` reads the switch before the check and puts the program in the box as not runnable when it changed
+  meanwhile. A RUN of an older number gets "check again".
+- **`/settings`**: a **[ DEVELOPER ]** card with one button (`kLib`, ON / OFF) reading the calib reply. **`/logo`**:
+  the read-only built-in `library` (the library's own text) listed under **[ THE TANK'S OWN ]**; like every built-in
+  it saves only as a copy (SAVE AS). The "Logo FIND" label by the program name was left out: `/logo` had ~480 B of its
+  35 KB budget left (35 359 B packed).
+- **The laptop runner** (`host_bridge.cpp`) has the same hooks; `bridgeSetLibrary(bool)` builds the image at the first
+  switch-on; `cq-logo-run --library on` turns it on before the page connects (a library that does not build ends
+  `{"code":-1,"why":"library"}`).
+- **Sizes** (the `bridge` build, main `555266a` → `77a45d3`): flash 1 448 163 → 1 461 195 B (+13 032 B: the library
+  text, 7 732 B, and its reader / compiler / run code; 48.5 % of 3 014 656), RAM 78 620 → 78 804 B; the source
+  archive (`pack_source.py`) 1 812 558 → 1 842 106 B of the 1 966 080 B partition. PSRAM: each `Program` grows by the image's room (944 steps, 128 constants, 32 list
+  items, 864 text bytes, 59 procedures ≈ 9.9 KB), three of them (the check's, the box's, the running one) plus the
+  `LibraryImage` ≈ 40 KB.
+- **GCC 15** (Ubuntu 26.04, where the sim ran) refused three spots clang lets pass with `-Werror`
+  (`CamSettings` raw copy, a client name, two range texts); fixed in `8bec91d`, same behaviour.
+
+```mermaid
+classDiagram
+  class SettingsController {
+    +onCalib(fd, id, cmd, now)
+    -onLogoLib(fd, id, on)
+  }
+  class Hooks {
+    +set_logo_lib(bool) bool
+    +logo_running() bool
+  }
+  class LogoWorker {
+    +logoLibraryOn() bool
+    +logoLibrarySet(bool) bool
+    -LibraryImage* g_lib
+    -atomic~bool~ g_lib_on
+  }
+  class CheckBox {
+    +put(program, name) uint32
+    +take(prog, out, name) Take
+    +clear()
+  }
+  class LibraryImage {
+    +build(src, len, CheckSpace&) bool
+    +procOf(word) int8
+    +ok
+  }
+  class MotionController {
+    +sendCalib(fd)
+    +setLogoLibSource(fn)
+  }
+  SettingsController --> Hooks
+  Hooks ..> LogoWorker : link task
+  LogoWorker --> LibraryImage : built once at boot
+  LogoWorker --> CheckBox : clear on a switch change
+  MotionController ..> LogoWorker : calib's logo_lib
+```
+
+```mermaid
+sequenceDiagram
+  participant P as /settings (driver)
+  participant S as SettingsController
+  participant W as Logo worker
+  participant B as CheckBox
+  P->>S: calib {"logo_lib":true}
+  S->>S: driver? running? (NOT_OWNER / BUSY)
+  S->>W: set_logo_lib(true)
+  W->>W: image ok? NVS saved?
+  W->>B: clear() (under the box mutex)
+  W-->>S: true
+  S-->>P: confirmed "logo_lib", calib {..., "logo_lib":true}
+```

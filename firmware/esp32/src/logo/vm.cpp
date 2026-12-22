@@ -19,6 +19,7 @@ void Vm::load(const Program& p, uint32_t seed, uint16_t entry) {
   m_nl = 0;
   m_ni = 0;
   m_nf = 1;
+  m_max_nf = 1;
   m_frames[0] = Frame{0, 0, -1, 0};
   m_error = RunError();
   m_result = Value();

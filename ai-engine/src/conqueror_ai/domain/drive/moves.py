@@ -22,13 +22,15 @@ from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
+from conqueror_ai.domain.drive.goals import frontier, reach_rule
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.maybe_fix import maybe_fix
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
-from conqueror_ai.domain.drive.roam import nearer_candidate
+from conqueror_ai.domain.drive.roam import SECOND_LOOK_GAP_S, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
-from conqueror_ai.domain.drive.route_follower import POINT_DONE_M, RouteFollower
-from conqueror_ai.domain.drive.search_book import SearchBook, glimpse_known
+from conqueror_ai.domain.drive.route_follower import NO_WAY_OUT, POINT_DONE_M, RouteFollower
+from conqueror_ai.domain.drive.search_book import Cell, Confirmed, SearchBook, glimpse_known, looked_key
 from conqueror_ai.domain.drive.shared import LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.person import PersonEst
@@ -51,6 +53,7 @@ CHECK_LOOK_S = 2.0  # CHECK: still pictures this long at most (Tank Logo LLD §2
 CHECK_LENS_M = 0.50  # CHECK: pictures count with the lens this near the spot (GOTO.NEAR's measure, §277.1)
 PERSON_STOP_M = 0.30  # a driving move never brings its front nearer a person than this (§275.4)
 PERSON_AHEAD_DEG = 90.0  # ... one in the front half (the moves drive forward; one behind is left behind)
+CONFIRMED_S = 5.0  # APPROACH chases what CHECK said TRUE to this recently, from maybes (§31.2)
 PERSON_LEAD_S = 0.3  # the way the tank covers before it stops: a tick and a picture's age at its speed
 
 
@@ -75,11 +78,22 @@ _ENDS = {Result.DONE: "done", Result.NO_WAY: "no_route", Result.BLOCKED: "blocke
 class _Move:
     """What every move shares: the stale rule (stop at once, 2 s ends it), the run's memory, the end."""
 
-    def __init__(self, lim: Limits, book: SearchBook | None, look_for: bool, area: Area | None) -> None:
+    def __init__(
+        self,
+        lim: Limits,
+        book: SearchBook | None,
+        look_for: bool,
+        area: Area | None,
+        area_wait_m: float | None = None,
+    ) -> None:
+        """area_wait_m: an AREA asked before the run's first pose - round the move's first pose (the S1
+        review's minor; the run book centres it on the same pose)."""
         self.lim = lim
         self.book = book if book is not None else SearchBook()
         self.look_for = look_for
         self.area = area
+        self.area_wait_m = area_wait_m
+        self._now = 0.0
         self.ended: str | None = None
         self.cmd = STOP
         self._pan = 0.0  # where the camera was last sent (the serve sends it ahead before the move)
@@ -97,6 +111,18 @@ class _Move:
             return self._fail(Result.STALE)
         return SkillOut(STOP)
 
+    def _here(self, now_s: float, inp: SkillInput) -> None:
+        """Where the tank is, into the run's memory before the move's own logic (AI engine LLD §31.2): a
+        visit (WANDERSPOT), and the floor at the tank looked at and reached (UNSEEN, EDGES)."""
+        self._now = now_s
+        at = inp.at
+        if at is None:
+            return
+        if self.area is None and self.area_wait_m is not None:
+            self.area = (at[0], at[1], self.area_wait_m)
+        self.book.visited.visit(at[:2], now_s)
+        reach_rule(at[:2], self.book.looked, self.book.edges_reached)
+
     def _inside(self, p: XY) -> bool:
         a = self.area
         return a is None or math.dist(p, a[:2]) <= a[2]
@@ -113,6 +139,11 @@ class _Move:
         for spot in inp.maybes if inp.fresh else ():
             if self._inside(spot):
                 self.book.candidates.add(spot)
+            else:
+                self.book.saw_outside(self._now)  # OUTSIDE? (AI engine LLD §31.2)
+        fix = inp.fix
+        if fix is not None and fix.seen_age_s < LOST_AFTER_S and not self._inside((fix.x_m, fix.y_m)):
+            self.book.saw_outside(self._now)
 
     def _costs_for(self, inp: SkillInput, snap: MapSnapshot) -> CostMaps:
         c = inp.costs
@@ -153,12 +184,13 @@ class GotoMove(_Move):
         for_s: float | None = None,
         look_for: bool = False,
         area: Area | None = None,
+        area_wait_m: float | None = None,
         book: SearchBook | None = None,
         cost: CostSettings | None = None,
         rng: random.Random | None = None,
     ) -> None:
         """rng: unused (a route to a point draws no random numbers); kept for the callers."""
-        super().__init__(planner.lim, book, look_for, area)
+        super().__init__(planner.lim, book, look_for, area, area_wait_m)
         # a spot behind after a SPIN: turn round on the spot over unseen floor, not a wide loop away from it
         # (owner 2026-12-16, design-notes §292); things on the map still stop the turn
         planner = planner.blind()
@@ -170,7 +202,7 @@ class GotoMove(_Move):
             planner,
             to,
             cost=self._settings,
-            area_m=None if area is None else area[2],
+            area_m=area_wait_m if area is None else area[2],
             centre=None if area is None else area[:2],
             stand_s=0.0,  # the camera is already ahead (the serve's first cam); a Logo search is many moves
             near_m=near_m or 0.0,
@@ -179,10 +211,36 @@ class GotoMove(_Move):
             coast_m=None if near_m is not None else GOTO_COAST_M,
         )
         self._t0: float | None = None
+        self._target_edge: Cell | None = None  # the spot is an edge of the unseen floor (EDGES)
+        self._edge_known = False
 
     @property
     def state(self) -> str:
         return self.ended or self.follower.phase
+
+    def _note_edge(self, inp: SkillInput) -> None:
+        """At the first tick with a map: is the spot on the frontier (an EDGES spot)?"""
+        snap = inp.snap
+        if self._edge_known or snap is None or not inp.map_ok:
+            return
+        self._edge_known = True
+        cost = self._costs_for(inp, snap).base()
+        try:
+            ij = self.routes.grid(cost).cell(*self.to)
+        except ValueError:
+            return
+        if frontier(cost, self.routes.half_w)[ij]:
+            self._target_edge = looked_key(self.to)
+
+    def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:
+        """An edge driven to is reached however the GOTO ends; a spot it cannot get to (no_route,
+        outside_area) is given up - looked at - so UNSEEN moves on (Plan S2 ruling, design-notes §303.1)."""
+        if word in ("done", "blocked") and self._target_edge is not None:
+            self.book.edges_reached.add(self._target_edge)
+        if word in ("no_route", "outside_area"):  # an edge or not (outside the area no frontier is drawn)
+            self.book.looked.cells.add(looked_key(self.to))
+            self.book.edges_reached.add(looked_key(self.to))
+        return super()._end(word, cam, value)
 
     def debug(self) -> dict[str, object]:
         c = self.book.candidates  # the keys the viewer and the logs read, as when a RoamSkill drove it
@@ -235,6 +293,8 @@ class GotoMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
+        self._note_edge(inp)
         if self._t0 is None:
             self._t0 = now_s
             if not self._inside(self.to):
@@ -252,6 +312,10 @@ class GotoMove(_Move):
             word = _ENDS.get(out.result)
             if word is None or at is None:  # stale, cancelled: a failure, as the old words
                 return self._fail(out.result, out.detail)
+            if (
+                word == "blocked" and out.detail == NO_WAY_OUT
+            ):  # owner 2026-12-22: nothing in front - no_route
+                word = "no_route"
             return self._end(word, self._end_cam(at))
         if at is None or snap is None or not inp.map_ok:
             return out
@@ -264,7 +328,9 @@ class GotoMove(_Move):
         if self.look_for:
             if self._seen(now_s, inp.fix):
                 return self._end("seen", self._end_cam(at))
-            if inp.glimpses and self._new_glimpse(inp):
+            paced = now_s - self.book.last_glimpse_s >= SECOND_LOOK_GAP_S - 1e-9  # one end per 3 s
+            if inp.glimpses and paced and self._new_glimpse(inp):
+                self.book.memo.last_glimpse_s = now_s
                 return self._end("glimpse", self._end_cam(at))
             d = math.dist(at[:2], self.to)
             if nearer_candidate(self.book.candidates, at, d, self._costs_for(inp, snap), self.routes):
@@ -283,11 +349,15 @@ class SpinMove(_Move):
         planner: Planner,
         deg: float,
         *,
+        look_for: bool = False,
         area: Area | None = None,
+        area_wait_m: float | None = None,
         book: SearchBook | None = None,
         cost: CostSettings | None = None,
     ) -> None:
-        super().__init__(planner.lim, book, False, area)
+        """look_for: the LOOKFOR thing's maybes and glimpses seen while turning go into the run's memory; the
+        spin never ends early on them (AI engine LLD §31.2)."""
+        super().__init__(planner.lim, book, look_for, area, area_wait_m)
         self.planner, self.deg = planner, deg
         self._settings = cost or CostSettings()
         self.meter = TurnMeter()
@@ -304,6 +374,7 @@ class SpinMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at, snap = inp.at, inp.snap
@@ -351,9 +422,10 @@ class LookStillMove(_Move):
         *,
         look_for: bool = False,
         area: Area | None = None,
+        area_wait_m: float | None = None,
         book: SearchBook | None = None,
     ) -> None:
-        super().__init__(lim, book, look_for, area)
+        super().__init__(lim, book, look_for, area, area_wait_m)
         self.pan_deg = max(-CAM_PAN_MAX_DEG, min(CAM_PAN_MAX_DEG, pan_deg))
         self.wait_s = ms / 1000
         self.seen = False
@@ -370,6 +442,7 @@ class LookStillMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at = inp.at
@@ -406,11 +479,19 @@ class ApproachMove(_Move):
         cm_m: float,
         *,
         area: Area | None = None,
+        area_wait_m: float | None = None,
         book: SearchBook | None = None,
         cost: CostSettings | None = None,
+        word: str | None = None,
     ) -> None:
-        super().__init__(planner.lim, book, True, area)
+        """word: its thing - a CHECK TRUE of it less than CONFIRMED_S ago is chased from maybes when the
+        tracker has no fix (a thing the detector names only weakly, AI engine LLD §31.2)."""
+        super().__init__(planner.lim, book, True, area, area_wait_m)
         self._settings = cost or CostSettings()
+        self.word = word
+        self._mfix: TargetFix | None = None  # the confirmed spot followed by its maybes ...
+        self._mseen_s = 0.0  # ... last seen then
+        self._started = False
         near = planner.with_lim(replace(planner.lim, stop_range_m=cm_m))
         self.cm_m = cm_m
         self.chase = ChaseSkill(near, self._settings, search_when_lost=False)
@@ -425,9 +506,11 @@ class ApproachMove(_Move):
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         self._observe(inp)
+        inp = self._from_confirmed(now_s, inp)
         fix = inp.fix
         if fix is not None and not self._inside((fix.x_m, fix.y_m)):
             inp = replace(inp, fix=None)  # seen outside the play area: never chased (§196)
@@ -442,10 +525,28 @@ class ApproachMove(_Move):
             return self._end("lost", self.ahead)
         if out.result is not None:
             word = _ENDS.get(out.result)
+            if word == "done":
+                self.book.confirmed_inside()
             return self._fail(out.result, out.detail) if word is None else self._end(word, self.ahead)
         if person_too_close(inp.person, lead_m(out.cmd)):
             return self._end("person", self.ahead)
         return out
+
+    def _from_confirmed(self, now_s: float, inp: SkillInput) -> SkillInput:
+        """No tracker fix: the spot CHECK confirmed (at the first tick, if recent), moved by its maybes."""
+        if not self._started:
+            self._started = True
+            c = self.book.confirmed
+            if c is not None and c.word == self.word and now_s - c.at_s <= CONFIRMED_S + 1e-9:
+                self._mfix, self._mseen_s = TargetFix(-1, *c.spot, now_s - c.at_s), c.at_s
+        if inp.fix is not None:
+            self._mfix = None
+            return inp
+        if self._mfix is None:
+            return inp
+        maybes = inp.maybes if inp.fresh else ()
+        self._mfix, self._mseen_s = maybe_fix(self._mfix, self._mseen_s, maybes, inp.used, now_s)
+        return replace(inp, fix=self._mfix)
 
 
 class CheckMove(_Move):
@@ -455,10 +556,18 @@ class CheckMove(_Move):
     found rules nothing out - that is the program's RULEOUT. The camera stays on the spot."""
 
     def __init__(
-        self, lim: Limits, spot: XY, *, area: Area | None = None, book: SearchBook | None = None
+        self,
+        lim: Limits,
+        spot: XY,
+        *,
+        area: Area | None = None,
+        area_wait_m: float | None = None,
+        book: SearchBook | None = None,
+        word: str | None = None,
     ) -> None:
-        super().__init__(lim, book, True, area)
-        self.spot = spot
+        """word: the thing checked - a TRUE is kept in the run's memo for APPROACH (CONFIRMED_S)."""
+        super().__init__(lim, book, True, area, area_wait_m)
+        self.spot, self.word = spot, word
         self.found: XY | None = None
         self.hits = 0
         self._t0: float | None = None
@@ -471,13 +580,17 @@ class CheckMove(_Move):
     def debug(self) -> dict[str, object]:
         return {"state": self.state, "check": self.spot, "hits": self.hits, "found": self.found}
 
-    def _found(self, at: XY) -> SkillOut:
+    def _found(self, now_s: float, at: XY) -> SkillOut:
         self.found = at
+        if self.word is not None:
+            self.book.memo.confirmed = Confirmed(self.word, at, now_s)
+        self.book.confirmed_inside()
         return replace(self._end("done", None, True), found=at)  # remembered by the serve (review S-E7)
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
             return SkillOut(STOP)
+        self._here(now_s, inp)
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at = inp.at
@@ -498,13 +611,13 @@ class CheckMove(_Move):
                 and fix.seen_age_s <= now_s - self._still_t0 + 1e-9
                 and math.dist((fix.x_m, fix.y_m), self.spot) <= SAME_SPOT_M
             ):
-                return self._found((fix.x_m, fix.y_m))
+                return self._found(now_s, (fix.x_m, fix.y_m))
             near = math.dist(at[:2], self.spot) - self.lim.cam_x_m <= CHECK_LENS_M  # hits only from near
             close = [p for p in inp.maybes if math.dist(p, self.spot) <= SAME_SPOT_M] if inp.fresh else []
             if near and close:
                 self.hits += 1
                 if self.hits >= CHECK_HITS:
-                    return self._found(close[-1])
+                    return self._found(now_s, close[-1])
         looked = self._still_t0 is not None and now_s - self._still_t0 >= CHECK_LOOK_S - 1e-9
         if looked or now_s - self._t0 >= CHECK_LOOK_S + LOOK_SLACK_S - 1e-9:
             return self._end("done", None, False)

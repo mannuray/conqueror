@@ -152,6 +152,56 @@ void test_find_against_a_scripted_engine() {
   TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":\"finished\"") != std::string::npos, ended().c_str());
 }
 
+// Plan S2 Task 10: the developer switch on - FIND runs from the library: the engine sees its questions and moves
+// in the library's order (REMEMBER, LOOKSTILL, WHERE, INAREA?, APPROACH) and the run ends finished.
+std::string lastStartOrAsk() {
+  std::string out;
+  for (const auto& m : fakes::world().sent) {
+    if (m.fd == kEngine && (m.json.find("\"t\":\"skill_ask\"") != std::string::npos ||
+                            m.json.find("\"t\":\"skill_start\"") != std::string::npos)) {
+      out = m.json;
+    }
+  }
+  return out;
+}
+
+std::string wordOf(const std::string& json) {
+  for (const char* k : {"\"q\":\"", "\"skill\":\""}) {
+    const size_t at = json.find(k);
+    if (at != std::string::npos) {
+      const size_t from = at + strlen(k);
+      return json.substr(from, json.find('"', from) - from);
+    }
+  }
+  return "";
+}
+
+void reply(const std::string& extra) {
+  const int id = field(lastStartOrAsk(), "id");
+  const bool ask = lastStartOrAsk().find("skill_ask") != std::string::npos;
+  host::bridgeText(kEngine,
+                   std::string("{\"t\":\"") + (ask ? "skill_answer" : "skill_done") + "\",\"id\":" +
+                       std::to_string(id) + extra + "}",
+                   g_t);
+  step(150);  // the next question waits for the 100 ms gap
+}
+
+void test_find_runs_from_the_library() {
+  TEST_ASSERT_TRUE(host::bridgeSetLibrary(true));
+  engine();
+  run("FIND \"ball");
+  step(150);
+  std::string order;
+  const char* replies[] = {",\"value\":[]", ",\"value\":true", ",\"value\":[20,100]", ",\"value\":true",
+                           ",\"ended\":\"done\""};
+  for (const char* r : replies) {
+    order += wordOf(lastStartOrAsk()) + " ";
+    reply(r);
+  }
+  TEST_ASSERT_EQUAL_STRING("remember lookstill where inarea? approach ", order.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(ended().find("\"reason\":\"finished\"") != std::string::npos, ended().c_str());
+}
+
 void test_a_silent_engine_ends_the_lease_7052() {
   engine();
   run("FIND \"ball");
@@ -219,6 +269,7 @@ int main(int, char**) {
   RUN_TEST(test_calib_and_selftest_are_answered);
   RUN_TEST(test_a_motion_word_is_not_in_the_sim);
   RUN_TEST(test_find_against_a_scripted_engine);
+  RUN_TEST(test_find_runs_from_the_library);
   RUN_TEST(test_a_silent_engine_ends_the_lease_7052);
   RUN_TEST(test_stop_distance_ends_the_drive_blocked);
   RUN_TEST(test_a_spin_is_not_a_stall);

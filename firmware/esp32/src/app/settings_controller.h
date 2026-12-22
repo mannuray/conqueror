@@ -29,6 +29,9 @@ class SettingsController {
     void (*reset_roll)() = nullptr;               // the learned roll-on and turn coast (R18.2) back to the defaults
     bool (*set_gyro_scale)(uint16_t) = nullptr;   // R19: saved and handed to the heading correction; false = not saved
     void (*set_game_cap)(uint8_t) = nullptr;      // R34: hand a saved game speed cap to game mode
+    // R37.1: the developer switch - saved, the check box emptied; false = no library image (UNAVAILABLE)
+    bool (*set_logo_lib)(bool on) = nullptr;
+    bool (*logo_running)() = nullptr;             // a Logo program runs (the switch waits: BUSY)
   };
 
   SettingsController(Replies& out, core::EventLog& log, const core::BodyLink& link)
@@ -56,6 +59,7 @@ class SettingsController {
   void applyCalibReset(const core::PendingChange& ch);
   void applyGyroScale(const core::PendingChange& ch, uint16_t scale_e4);
   void applyGameCap(const core::PendingChange& ch);
+  void onLogoLib(int fd, int32_t id, bool on);
   void applySetting(const core::PendingChange& ch);
   void onWifiResult(const core::WifiResult& res, uint32_t now);
 

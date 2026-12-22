@@ -5089,3 +5089,97 @@ classDiagram
 - Sim: a room file loads; `--sim` refuses a non-loopback host; a FIND in the open room ends found; the lease is kept
   alive (no 7052); a box on the route is never touched and the brake stops the tank at the stop distance; the same
   seed gives the same room and the same false maybes.
+
+### 31.8 As built (Plan S2, 2026-12-22)
+- **The moves keep the run's memory** (`_Move._here`, before each move's own logic): a visit at the pose
+  (`VisitLog.visit`, the 0.25 m visit cells) and `goals.reach_rule` - every 0.3 m looked-at cell within 0.4 m of the
+  tank is looked at and reached. Between words the World records a visit once a second on the skills' clock
+  (`World.skill_clock`, set by the serve; `VISIT_EVERY_S`). `SearchGoal.choose` keeps its own at-the-tank marking.
+- **A GOTO's target:** an `EDGES` spot (a frontier cell at the first tick) is reached when the GOTO ends `done` or
+  `blocked`; a spot it cannot get to (`no_route`, `outside_area`) is looked at **and** reached, edge or not (the area-
+  clipped cost map draws no frontier outside the area) - so `UNSEEN` / `EDGES` move on (§303.1).
+- **`blocked` = something in front (owner 2026-12-22, design-notes §304.1):** a GOTO whose ways out give up
+  (`RouteFollower.recover`, detail `NO_WAY_OUT`) ends `no_route`; the sonar's stop is still `blocked`.
+- **The run's memo** (`RunMemo`, one per run, shared by every word's `SearchBook`): `last_glimpse_s` - a move ends
+  `glimpse` at most once per `SECOND_LOOK_GAP_S` (3 s) - and `confirmed` - what CHECK said TRUE to; `APPROACH` of the
+  same word within `CONFIRMED_S` (5 s) and no tracker fix follows that spot by its maybes (`maybe_fix`, moved out of
+  RoamSkill as a function of the last fix and when it was seen).
+- **SPIN** takes `look_for` (the LOOKFOR thing's maybes and glimpses go into the memory; it never ends early on them).
+  **LOOKSTILL and CHECK pan first** (`word_session.first_pan`: LOOKSTILL its pan, CHECK toward its spot).
+- **`OUTSIDE?`** (`q: "outside?"`, a thing question): `RunBook.outside` - set by a move's fix or fresh maybe outside the
+  area and by the World between words (maybes, tracked objects); cleared by CHECK TRUE and APPROACH `done`.
+- **A waiting AREA** (asked before the run's first pose) goes with every move as `area_wait_m`, centred on its own
+  first pose (the S1 review's minor); the run book centres it on the same pose.
+- **Found by the sim and fixed:** a map question of the run just started waits up to `FRAME_WAIT_S` (0.5 s) for the
+  run's first pose (the library's first question came 8 ms after `skill_run` and got `no_frame`, 7052); RULEOUT also
+  crosses off `MAYBES`' made-up edge spot toward a thing seen outside the area (`RunBook.ruled_spots`; the library's
+  search looped GOTO.NEAR / CHECK FALSE / RULEOUT on it until 7052).
+- **The final review's fixes:** a glimpse counts as looked at again by a look at its middle **or at each of its ends**
+  (`GlimpseBook.looked_again`; the library looks at both ends of one wider than 50°); `RunBook.given_up` (every
+  RULEOUT's spot and a spot MISSED `CHECK_TRIES` times) - `MAYBES` offers nothing within `RULE_M` of one (its edge
+  spots and this picture's sightings included).
+- **The sim's comparison:** `compare.py --library off|on|both` (both: off then on, the same seed, Tank Logo LLD §31.9's
+  pass column - the same result, ≤ 1.2× the time, no touch, WANDER ≥ today's cells, EXPLORE no edge left where today's
+  left none; a 7052 `stalled` on either side is `again`). A run's touches and cells are summed over its words, and the
+  engine prints `sim: total touches T visited V` once a second (a word the bridge ended has no word line);
+  `edges_left -1` is read.
+
+- **The library against today's words** (`sim/results/2026-12-22-library/table.md`; round 3, commit `0cc64b0`, on
+  a quiet Ubuntu 26.04 laptop, 84 runs): **19 of 42 pass**; **37 of 42 end as today's words do; nothing is touched on
+  either side**; no `stalled` run. Inside the play area the library finds as fast (1.0-1.1×; `room2-find-s2-t0`
+  28 s against 71 s, `boxes-find-s2-t1` 14 s against 17 s). The failures are time and coverage:
+  - giving up (7054 / 7050) takes 1.4-2.8× as long: the library searches `UNSEEN` and `EDGES` to the end, asking and
+    moving one spot at a time, where today's FIND gives up once its own search goal is done;
+  - three runs reach the 300 s limit (7041): `boxes-find-s0-t1`, `room2-find-s1-t1` (today's ended 7052 at 35 s),
+    `room2-outside`;
+  - EXPLORE in `boxes-s1` / `room2` 2.2-2.7× (one spot per `EDGES` question; `room2-explore-s0` ends with no edge left
+    where today's ended 7024);
+  - WANDER visits fewer cells in `boxes-s1` (48 / 52) and `room2` (53 / 76, 52 / 72);
+  - `open-walled` 7050 where today's ends 7024 at once (SPIN's `no_room`, the listed difference).
+  Rounds 1 and 2 were stopped part way for the changes they found (`2026-12-22-library-r1`, `-r2`). Tuning stopped at
+  the plan's three rounds; what to tune next is the owner's (design-notes §304).
+
+```mermaid
+classDiagram
+  class RunBook {
+    +RunMemo memo
+    +dict outside
+    +list ruled_spots
+    +search_book(word) SearchBook
+    +saw_outside(word, t)
+    +confirmed_inside(word)
+  }
+  class SearchBook {
+    +LookedFloor looked
+    +set edges_reached
+    +VisitLog visited
+    +RunMemo memo
+    +dict outside
+    +word
+    +saw_outside(t)
+    +confirmed_inside()
+  }
+  class RunMemo {
+    +float last_glimpse_s
+    +Confirmed confirmed
+  }
+  class Confirmed {
+    +str word
+    +XY spot
+    +float at_s
+  }
+  class _Move {
+    -_here(now_s, inp)
+    -_observe(inp)
+    +area_wait_m
+  }
+  class GotoMove {
+    -_target_edge
+    -_end(word)
+  }
+  RunBook --> SearchBook : one view per word
+  SearchBook --> RunMemo : shared
+  RunMemo --> Confirmed
+  _Move --> SearchBook
+  GotoMove --|> _Move
+```

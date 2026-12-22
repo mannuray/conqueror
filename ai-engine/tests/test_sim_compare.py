@@ -12,8 +12,6 @@ import sys
 import time
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "sim"))
 
@@ -120,19 +118,76 @@ def test_the_canary_logs_a_late_wake(tmp_path: Path) -> None:
     assert compare.laptop_late(log, end_mono=time.monotonic())
 
 
-@pytest.mark.parametrize("library", ["on", "both"])
-def test_the_library_is_refused_until_plan_2(library: str, tmp_path: Path) -> None:
-    out = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "tools" / "sim" / "compare.py"),
-            str(SET),
-            "--library",
-            library,
-            "--out",
-            str(tmp_path),
-        ],
-        capture_output=True,
-        text=True,
+# ---- Plan S2: both ways, by Tank Logo LLD §31.9's pass rule
+def _r(
+    code: int | None,
+    s: float,
+    touches: int | None = 0,
+    visited: int | None = 0,
+    edges: int | None = 0,
+    why: str = "",
+) -> dict[str, object]:
+    return {
+        "code": code,
+        "seconds": s,
+        "touches": touches,
+        "visited": visited,
+        "edges_left": edges,
+        "why": why,
+    }
+
+
+def _case(word: str) -> compare.Case:
+    return compare.Case(f"open-{word}", "open", word, 0, 0, "", 60.0, [0])
+
+
+def test_both_ways_compares_by_the_pass_rule() -> None:
+    off = _r(0, 10.0)
+    assert compare.verdict(_case("find"), off, _r(0, 11.0)) == "pass"  # 1.1x
+    assert compare.verdict(_case("find"), off, _r(0, 13.0)).startswith("fail")  # 1.3x
+    assert compare.verdict(_case("find"), off, _r(0, 9.0, touches=1)).startswith("fail")  # a touch
+    assert compare.verdict(_case("find"), off, _r(7050, 9.0)).startswith("fail")  # another result
+    assert compare.verdict(_case("find"), off, _r(7052, 9.0, why="stalled")) == "again"
+    assert compare.verdict(_case("find"), _r(7052, 9.0, why="stalled"), _r(0, 9.0)) == "again"
+    assert compare.verdict(_case("outside"), _r(7054, 20.0), _r(7054, 22.0)) == "pass"
+
+
+def test_wander_needs_as_many_cells_and_explore_no_edges_left() -> None:
+    assert compare.verdict(_case("wander"), _r(0, 60.0, visited=50), _r(0, 60.0, visited=52)) == "pass"
+    assert compare.verdict(_case("wander"), _r(0, 60.0, visited=50), _r(0, 60.0, visited=49)).startswith(
+        "fail"
     )
-    assert out.returncode != 0 and "no library yet" in out.stderr
+    assert compare.verdict(_case("explore"), _r(0, 30.0, edges=0), _r(0, 30.0, edges=0)) == "pass"
+    assert compare.verdict(_case("explore"), _r(0, 30.0, edges=0), _r(0, 30.0, edges=2)).startswith("fail")
+    assert compare.verdict(_case("explore"), _r(0, 30.0, edges=3), _r(0, 30.0, edges=2)) == "pass"
+
+
+def test_the_table_has_a_pass_column() -> None:
+    rows = [
+        {"case": "open-find", "version": "off", **_r(0, 10.0)},
+        {"case": "open-find", "version": "on", **_r(0, 11.0)},
+    ]
+    t = compare.table(rows, {"open-find": _case("find")})
+    assert t.splitlines()[0] == "| case | off | on | pass |"
+    assert t.splitlines()[2].endswith("| pass |")
+
+
+def test_edges_left_minus_one_is_read(tmp_path: Path) -> None:
+    log = tmp_path / "engine.log"
+    log.write_text("sim: word 3 explore result done touches 0 visited 4 edges_left -1\n")
+    row = compare._row(_case("explore"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
+    compare._read_engine(log, row)  # pyright: ignore[reportPrivateUsage]
+    assert row["edges_left"] == -1
+
+
+def test_a_run_of_many_words_sums_and_keeps_a_bridge_ended_words_touches(tmp_path: Path) -> None:
+    log = tmp_path / "engine.log"
+    log.write_text(
+        "sim: word 1 goto result done touches 1 visited 4 edges_left 5\n"
+        "sim: total touches 1 visited 4\n"
+        "sim: word 2 goto result done touches 0 visited 3 edges_left 2\n"
+        "sim: total touches 3 visited 9\n"  # a third word the bridge ended: no word line, its touches counted
+    )
+    row = compare._row(_case("find"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
+    compare._read_engine(log, row)  # pyright: ignore[reportPrivateUsage]
+    assert (row["touches"], row["visited"], row["edges_left"]) == (3, 9, 2)

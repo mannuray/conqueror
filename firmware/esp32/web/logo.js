@@ -320,7 +320,9 @@ var LogoCore = (function () {
     var out = [{ title: "SAVED ON THE TANK", items: items(function (p) { return !p.example; }) }];
     var lessons = items(function (p) { return p.example && p.lesson; }, true);
     if (lessons.length) out.push({ title: "[ LESSONS ]", items: lessons });
-    out.push({ title: "[ EXAMPLES ]", items: items(function (p) { return p.example && !p.lesson; }) });
+    out.push({ title: "[ EXAMPLES ]", items: items(function (p) { return p.example && !p.lesson && !p.library; }) });
+    var own = items(function (p) { return p.library; });  // FIND / WANDER / EXPLORE in Logo (Tank Logo LLD §31.6)
+    if (own.length) out.push({ title: "[ THE TANK'S OWN ]", items: own });
     return out;
   }
 

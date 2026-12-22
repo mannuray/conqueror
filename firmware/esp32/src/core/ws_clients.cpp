@@ -17,7 +17,8 @@ bool WsClients::add(int fd, uint32_t now_ms) {
   Client& c = m_c[m_count++];
   c = Client{};
   c.fd = fd;
-  snprintf(c.name, sizeof(c.name), "phone-%lu", static_cast<unsigned long>(m_next_number++));
+  // at most 5 digits: "phone-99999" fits the 12-byte name (GCC 15 checks it)
+  snprintf(c.name, sizeof(c.name), "phone-%lu", static_cast<unsigned long>(m_next_number++ % 100000UL));
   c.last_rx_ms = now_ms;
   c.window_ms = now_ms;
   c.rejects = 0;

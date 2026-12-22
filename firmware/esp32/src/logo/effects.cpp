@@ -100,7 +100,7 @@ bool Mapper::numbers(uint8_t i, uint8_t want, const char* type, int32_t* out) {
 
 bool Mapper::part(int32_t milli, int32_t lo, int32_t hi, const char* what) {
   if (milli >= lo * 1000 && milli <= hi * 1000) return true;
-  char mn[8], mx[8];
+  char mn[12], mx[12];  // any int32 with its sign (GCC 15 checks it)
   snprintf(mn, sizeof mn, "%ld", static_cast<long>(lo));
   snprintf(mx, sizeof mx, "%ld", static_cast<long>(hi));
   const DiagArg a[] = {{"word", gen::kWords[m_word].name}, {"what", what}, {"min", mn}, {"max", mx}, {"unit", ""}};

@@ -831,3 +831,15 @@ def test_a_goto_stopped_by_the_sonar_ends_blocked() -> None:
         if o.result is not None:
             break
     assert o is not None and o.ended == "blocked"
+
+
+# ---- the final review (Plan S2): a wide glimpse is looked at again by a look at each end
+def test_a_wide_glimpse_looked_at_both_ends_is_looked_at_again() -> None:
+    """The real camera's glimpses span its sweep (45-180 deg); the library looks at both ends of one wider
+    than 50 deg (mid -/+ half), never at its middle - two such looks from where it was seen count, one not."""
+    book = SearchBook()
+    g = Glimpse("ball", (0.3, 0.0), math.radians(-60), math.radians(60), 0)
+    book.glimpses.looks.append(((0.3, 0.0), math.radians(-60), 1.0))
+    assert not book.glimpses.looked_again(g)
+    book.glimpses.looks.append(((0.3, 0.0), math.radians(60), 2.0))
+    assert book.glimpses.looked_again(g)

@@ -17,6 +17,7 @@ from conqueror_ai.domain.drive.search_book import (
     RunMemo,
     SearchBook,
     VisitLog,
+    looked_key,
 )
 from conqueror_ai.domain.types import Pose
 
@@ -42,7 +43,10 @@ class RunBook:
         self.visited = VisitLog()
         self.outside: dict[str, float] = {}  # a thing seen outside the play area -> when (OUTSIDE?)
         self.memo = RunMemo()  # the glimpse pace and CHECK's confirmation, shared by every word (§31.2)
-        self.ruled_spots: list[XY] = []  # every RULEOUT's spot (a made-up maybe there is crossed off too)
+        # spots the run gave up on: every RULEOUT's, and one MISSED CHECK_TRIES times - MAYBES offers none
+        # near them (its made-up edge spots and this picture's sightings too, Plan S2 sim and final review)
+        self.given_up: list[XY] = []
+        self._missed: dict[Cell, int] = {}
         self.ruled: dict[
             Cell, int
         ] = {}  # RULEOUTs per spot (a remembered thing is marked gone twice at most)
@@ -110,13 +114,17 @@ class RunBook:
 
     def ruleout(self, spot: XY) -> None:
         """`RULEOUT`: every thing's maybes near the spot are ruled out."""
-        self.ruled_spots.append(spot)
+        self.given_up.append(spot)
         for c in self._near(spot):
             c.state = "ruled_out"
 
     def missed(self, spot: XY) -> None:
         """`MISSED`: a try that could not get near the spot is counted on every maybe near it; the
         CHECK_TRIES-th rules it out (Z9; a remembered thing is not marked gone - design-notes §277.4)."""
+        k = looked_key(spot)
+        self._missed[k] = n = self._missed.get(k, 0) + 1
+        if n == CHECK_TRIES:
+            self.given_up.append(spot)
         for cs in self.maybes.values():
             for c in cs.pending():
                 if math.dist(c.spot, spot) <= RULE_M:

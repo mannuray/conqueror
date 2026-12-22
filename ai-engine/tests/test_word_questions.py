@@ -333,3 +333,21 @@ def test_outside_cleared_once_confirmed_inside() -> None:
 def test_outside_is_a_thing_question() -> None:
     """An unknown thing is refused as for the other thing questions (unknown_thing, the bridge's 7053)."""
     assert "outside?" in wq.THING_QUESTIONS and "outside?" in wq.QUESTIONS
+
+
+# ---- the final review (Plan S2): MAYBES never offers a spot the run gave up on
+def test_a_sighting_at_a_ruled_out_spot_is_not_offered_again() -> None:
+    book = book_at()
+    rule_out(book, ThingMemory([]), (0.5, 0.0))
+    s = snap_of(room(), maybes=[Located("toy", 0.5, 0.02, 0.1, (0.0, 0.0, 1.0, 1.0))])
+    assert answer("maybes", "toy", s, book) == []
+
+
+def test_an_edge_spot_missed_three_times_is_not_offered_again() -> None:
+    book = book_at()
+    book.area = (0.0, 0.0, 1.0)
+    seen = [("toy", (3.0, 0.0))]
+    assert answer("maybes", "toy", snap_of(room(), seen=seen), book) == [[0, 70]]
+    for _ in range(3):  # GOTO.NEAR ends no_route each time: MISSED
+        wq.missed(book, (0.7, 0.0))
+    assert answer("maybes", "toy", snap_of(room(), seen=seen), book) == []

@@ -76,17 +76,18 @@ class GlimpseBook:
             self.glimpses[:] = [*self.glimpses, *gs][-GLIMPSES_KEEP:]
 
     def looked_again(self, g: Glimpse, since_s: float = -math.inf, here: XY | None = None) -> bool:
-        """A look was taken toward the glimpse (its middle within GLIMPSE_SAME_DEG) from within SAME_SPOT_M of
-        `here` (default: where it was seen) after `since_s` (RoamSkill forgets looks after a while and asks
-        from where the tank is; the questions and the moves never forget)."""
-        mid = (g.lo_rad + g.hi_rad) / 2
+        """A look was taken toward the glimpse (its middle, or each of its ends, within GLIMPSE_SAME_DEG) from
+        within SAME_SPOT_M of `here` (default: where it was seen) after `since_s` (RoamSkill forgets looks
+        after a while and asks from where the tank is; the questions and the moves never forget)."""
         at = g.at if here is None else here
-        return any(
-            t > since_s
-            and math.dist(at, p) <= SAME_SPOT_M
-            and abs(math.degrees(math.remainder(mid - b, math.tau))) <= GLIMPSE_SAME_DEG
-            for p, b, t in self.looks
-        )
+        looks = [b for p, b, t in self.looks if t > since_s and math.dist(at, p) <= SAME_SPOT_M]
+
+        def toward(d: float) -> bool:
+            return any(abs(math.degrees(math.remainder(d - b, math.tau))) <= GLIMPSE_SAME_DEG for b in looks)
+
+        # its middle, or both its ends - a wide glimpse (the camera's whole sweep, up to 180 deg) is looked at
+        # end by end (Plan S2 final review: the library never looks at its middle)
+        return toward((g.lo_rad + g.hi_rad) / 2) or (toward(g.lo_rad) and toward(g.hi_rad))
 
 
 def glimpse_known(g: Glimpse, spots: Sequence[XY]) -> bool:

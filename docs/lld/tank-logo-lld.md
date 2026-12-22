@@ -2677,7 +2677,8 @@ sequenceDiagram
 - **The library** (`logo/library/library.logo`): the four public words and 44 `$` words - the plan's first text
   (749 steps, 47 procedures) and three changes from the sim (AI engine LLD §31.8): a ball seen outside the area is
   never closed in on (`INAREA?` before `APPROACH`), `POS` is asked once per look at the glimpses, EXPLORE reaches an
-  edge from ~40 cm (`GOTO.NEAR` 35). Its image now: **771 steps, 97 constants, 14 list items, 699 text bytes, 48
+  edge from ~40 cm (`GOTO.NEAR` 35); and from the final review: a SPIN toward a glimpse that does not end `done` goes on
+  to the floor search. Its image now: **780 steps, 98 constants, 14 list items, 703 text bytes, 48
   procedures**; `library_limits` = the first text's counts × 1.25 rounded up to 16 - code 944, consts 128, items 32,
   text 864 - and **procs 59** (rounded up only: 64 would make 64 + 64 > 127, `Frame::proc`'s `int8_t`; the
   library has 12 procedures of room before `Frame::proc` must widen).

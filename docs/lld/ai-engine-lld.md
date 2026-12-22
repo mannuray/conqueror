@@ -5114,6 +5114,10 @@ classDiagram
   run's first pose (the library's first question came 8 ms after `skill_run` and got `no_frame`, 7052); RULEOUT also
   crosses off `MAYBES`' made-up edge spot toward a thing seen outside the area (`RunBook.ruled_spots`; the library's
   search looped GOTO.NEAR / CHECK FALSE / RULEOUT on it until 7052).
+- **The final review's fixes:** a glimpse counts as looked at again by a look at its middle **or at each of its ends**
+  (`GlimpseBook.looked_again`; the library looks at both ends of one wider than 50°); `RunBook.given_up` (every
+  RULEOUT's spot and a spot MISSED `CHECK_TRIES` times) - `MAYBES` offers nothing within `RULE_M` of one (its edge
+  spots and this picture's sightings included).
 - **The sim's comparison:** `compare.py --library off|on|both` (both: off then on, the same seed, Tank Logo LLD §31.9's
   pass column - the same result, ≤ 1.2× the time, no touch, WANDER ≥ today's cells, EXPLORE no edge left where today's
   left none; a 7052 `stalled` on either side is `again`). A run's touches and cells are summed over its words, and the

@@ -158,8 +158,10 @@ TO $GLIMPSE.TURN :thing :pan :wide
     OUTPUT $GLIMPSE.LOOK :thing :pan :wide]
 END
 
+; turned toward it: look; could not turn (no_room, ...): the floor search, not a look the wrong way (final review)
 TO $GLIMPSE.SPUN :thing :wide :e
-  IFELSE :e = "blocked [OUTPUT "blocked] [OUTPUT $GLIMPSE.LOOK :thing 0 :wide]
+  IFELSE :e = "blocked [OUTPUT "blocked] [
+    IFELSE :e = "done [OUTPUT $GLIMPSE.LOOK :thing 0 :wide] [OUTPUT $SEARCH.FLOOR :thing UNSEEN]]
 END
 
 TO $GLIMPSE.LOOK :thing :pan :wide

@@ -233,8 +233,10 @@ def _maybes(a: _Ask, word: str) -> list[object]:
                 k = (area[2] - EDGE_IN_M) / d
                 edge = (area[0] + (p[0] - area[0]) * k, area[1] + (p[1] - area[1]) * k)
                 # made afresh per picture: a RULEOUT there crosses it off too (Plan S2, found by the sim)
-                if all(math.dist(edge, r) > RULE_M for r in a.book.ruled_spots):
+                if all(math.dist(edge, r) > RULE_M for r in a.book.given_up):
                     points.append(edge)
+    given_up = a.book.given_up  # a spot the run gave up on is never offered again (Plan S2 final review)
+    points = [p for p in points if all(math.dist(p, r) > RULE_M for r in given_up)]
     return list[object](a.nearest(_distinct(points), SPOTS_MAX))
 
 

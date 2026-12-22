@@ -919,3 +919,29 @@
   world: {"answers": [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false], "skill_ends": [{"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"ended": "done"}, {"value": false}, {"value": false}, {"value": false}, {"value": false}, {"value": false}]}
   does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "SPIN 180 LOOKFOR ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 45 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL -90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "LOOKSTILL 90 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball", "LOOKFOR", "SAY FALSE"]
   ends: finished
+
+# ---- Plan S2 final review: the glimpse branch (the sim's glimpses are narrow, the camera's are not)
+
+- name: library FIND looks at a narrow glimpse
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [], [[[0, 0], -5, 5]], [], [[[0, 0], -5, 5]], [0, 0], [0, 100], true], "skill_ends": [{"value": false}, {"value": true}, {"ended": "done"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "POS", "LOOKSTILL 0 800 LOOKFOR ball", "WHERE ball", "INAREA? 0 100", "APPROACH ball 30 LOOKFOR ball", "LOOKFOR", "BEEP"]
+  ends: finished
+
+- name: library FIND looks at both ends of a wide glimpse
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [], [[[0, 0], -60, 60]], [], [[[0, 0], -60, 60]], [0, 0], [], [], [], [], [], [], [], [], [], false], "skill_ends": [{"value": false}, {"value": false}, {"value": false}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "POS", "LOOKSTILL -60 800 LOOKFOR ball", "LOOKSTILL 60 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball"]
+  ends: {error: 7050, line: 1}
+
+- name: library FIND moves on when the spin to a glimpse has no room
+  version: v1.1
+  library: on
+  source: "FIND \"ball  BEEP"
+  world: {"answers": [[], [], [[[0, 0], 150, 170]], [], [[[0, 0], 150, 170]], [0, 0], [], [], [], [], [], [], [], false], "skill_ends": [{"value": false}, {"ended": "no_room"}]}
+  does: ["LOOKFOR ball", "REMEMBER ball", "LOOKSTILL 0 800 LOOKFOR ball", "MAYBES ball", "GLIMPSES ball", "MAYBES ball", "GLIMPSES ball", "POS", "SPIN 160 LOOKFOR ball", "UNSEEN", "MAYBES ball", "UNSEEN", "EDGES", "WAIT 1", "MAYBES ball", "UNSEEN", "EDGES", "OUTSIDE? ball"]
+  ends: {error: 7050, line: 1}

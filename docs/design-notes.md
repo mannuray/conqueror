@@ -4921,7 +4921,7 @@ written, to run natively on `plan-s11-library` with one final review. Its plan-t
    once per spot) - the floor checks with the switch on wait for that.
 5. **Sizes:** bridge flash +13 032 B (1 461 195 B, 48.5 %), RAM +184 B; `/logo` 35 359 B (budget 35 840), `/settings`
    31 026 B (budget 36 864); the source archive 1 842 106 B of 1 966 080; PSRAM ≈ +40 KB (three larger `Program`s and
-   the image). The library: 48 procedures, 771 steps (limits 59 / 944).
+   the image). The library: 48 procedures, 780 steps (limits 59 / 944).
 6. **Plan-time rulings** (in the order made; each with what it costs if wrong):
    - a GOTO that cannot get to its spot (`no_route` / `outside_area`) marks it looked at **and** reached, edge or not -
      floor behind a gap that opens later is not searched again that run (§303.1);
@@ -4942,3 +4942,14 @@ written, to run natively on `plan-s11-library` with one final review. Its plan-t
    - the engine fixes found by the sim (the first-pose wait, RULEOUT on the edge spot) were made as contract bugs, not
      brought first - a question with no pose at all now takes 0.5 s to fail; a ball really at a ruled-out edge spot is
      found only by OUTSIDE? (7054), as today's FIND.
+7. **The final review** (Opus, the whole branch): no Critical; two Important, fixed with tests that failed first -
+   (a) a wide glimpse (the real camera's span 45-180°; the sim's are ±3°, so the sim never ran this branch) was never
+   counted as looked at, because the library looks at its two ends and the engine counted only a look at its middle -
+   a glimpse now counts as looked at by its middle **or by both its ends**; and a SPIN toward a glimpse that ends
+   `no_room` goes on to the floor search instead of looking the wrong way; (b) `MAYBES` offered spots the run had given
+   up on (an edge spot after MISSED, this picture's sightings after RULEOUT) - the run keeps one list (every RULEOUT's
+   spot, a spot MISSED three times) and `MAYBES` offers nothing near it. Three new running cases (a narrow glimpse, a
+   wide one, a spin with no room). Five minors deferred to the owner: FIND from a child word ~95 calls deep now 7011
+   (untested boundary); a run error inside the library names library words; LLD §31.6's "rename to copy" hint is not
+   on `/logo`; a `static_assert(kWordCount < 256)` for the compiler's word cast; `/settings` shows a switch change only
+   on the page that made it. The three round-3 runs that reached 300 s were not re-run after these fixes.

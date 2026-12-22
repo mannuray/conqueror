@@ -1,6 +1,7 @@
 #include "logo/run_controller.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "logo/generated/words.h"
 
@@ -88,7 +89,8 @@ bool RunController::start(const Program& p, const RunConfig& cfg, const RunTelem
   m_launches = 0;
   if (m_pool != nullptr) m_pool->reset();  // nothing outlives a run (LLD §28.3)
   p.pool = m_pool;
-  m_parts[0].vm->load(p, cfg.seed);
+  m_parts[0].vm->load(p, cfg.seed, p.main_entry);  // after the built-in library's image (Tank Logo LLD §31.3)
+  m_nlib = 0;
   m_parts[0].vm->setStepping(cfg.step);
   m_parts[0].state = RunState::kRunning;
   m_start = now_ms;
@@ -301,6 +303,7 @@ bool RunController::carryAi(const Action& a, const RunTelem&, uint32_t now_ms, R
     snprintf(m_look_for, sizeof m_look_for, "%s", a.look_for);
     return true;
   }
+  if (isLibraryMark(a.kind)) return libMark(a, out);
   if (a.kind != ActKind::kSkill) return false;
   m_going = false;
   snprintf(m_thing, sizeof m_thing, "%s", a.thing);

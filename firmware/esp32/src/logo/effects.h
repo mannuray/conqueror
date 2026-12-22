@@ -26,6 +26,11 @@ enum class ActKind : uint8_t {
   kLibEnter, kLibLeave  // a public library word starts / ends: the runner keeps the child's ENDED and LOOKFOR (§31.5)
 };
 
+// LIB_ENTER / LIB_LEAVE, and kNone (a FAIL 7024 that goes on with BLOCKED?): the runner's own (Tank Logo LLD §31.5).
+inline bool isLibraryMark(ActKind k) {
+  return k == ActKind::kLibEnter || k == ActKind::kLibLeave || k == ActKind::kNone;
+}
+
 // The actions the motion service carries out (the program waits for their end).
 inline bool waitsForMotion(ActKind k) {
   return k == ActKind::kMove || k == ActKind::kTurn || k == ActKind::kArc || k == ActKind::kPivot ||

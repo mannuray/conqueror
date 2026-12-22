@@ -41,7 +41,8 @@ SimResult Simulator::plan(const Program& p, PathBuffer& out, uint32_t seed) {
     r.code = 7010;
     return r;
   }
-  m_vm.load(p, seed);
+  m_vm.setOpaqueLibrary(true);  // the preview never steps into the built-in library (Tank Logo LLD §31.4)
+  m_vm.load(p, seed, p.main_entry);
   point(0);
   while (step(r)) {
   }

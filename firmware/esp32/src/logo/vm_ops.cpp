@@ -1,6 +1,7 @@
 #include "logo/vm_ops.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "logo/vm_calc.h"
 
@@ -211,7 +212,26 @@ void VmOps::loopNext(Vm& vm, const Instr& in) {
 }
 
 // CALL p (a = number of inputs, already on the stack).
+// The preview's library word: its inputs into a kSkill effect as today's skill; FIND? pushes FALSE.
+void VmOps::opaqueCall(Vm& vm, const Instr& in, int16_t word) {
+  const bool find_p = gen::kWords[word].kind == gen::WordKind::kReporter;
+  const char* skill = find_p ? "FIND" : gen::kWords[word].name;
+  uint8_t sub = 0;
+  while (sub < gen::kSkillsCount && strcmp(gen::kWords[gen::kSkills[sub].word].name, skill) != 0) ++sub;
+  Effect& e = vm.m_effect;
+  vm.m_effect_live = true;
+  e.kind = EffectKind::kSkill;
+  e.n = in.a;
+  e.sub = sub;
+  e.line = vm.m_line;
+  for (uint8_t i = e.n; i > 0; --i) e.args[i - 1] = vm.pop();
+  if (find_p) vm.push(boolean(false));
+  vm.signal(VmStatus::kEffect);
+}
+
 void VmOps::call(Vm& vm, const Instr& in) {
+  const int16_t word = vm.m_p->procs[in.n].word;
+  if (vm.m_opaque_lib && word >= 0) return opaqueCall(vm, in, word);
   if (vm.m_nf >= Vm::kMaxFrames) return vm.error(7011);
   vm.m_frames[vm.m_nf++] =
       Vm::Frame{vm.m_pc, static_cast<uint16_t>(vm.m_sp - in.a), static_cast<int8_t>(in.n), vm.m_nl, vm.m_ni};

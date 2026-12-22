@@ -1,5 +1,8 @@
 // RunController: the two parts (Tank Logo LLD §26.4) - turns, the questions' one-at-a-time rule, LAUNCH and what
 // only the main program may do. The rest of the runner is run_controller.cpp.
+#include <stdio.h>
+#include <string.h>
+
 #include "logo/generated/words.h"
 #include "logo/list_pool.h"
 #include "logo/run_controller.h"
@@ -161,6 +164,31 @@ bool RunController::launch(const Action& a) {
   vm->inheritInputs(*m_parts[0].vm);  // inside a word of your own: its inputs as they are now
   vm->setStepping(false);  // STEP is the main part's; this part pauses while the main does
   l.state = RunState::kRunning;
+  return true;
+}
+
+// A public library word starts / ends (Tank Logo LLD §31.5): the child's ENDED and LOOKFOR are as before the call;
+// a LOOKFOR the word changed is sent back to the engine (skill_look).
+bool RunController::libMark(const Action& a, RunOut& out) {
+  out.act = false;
+  if (a.kind == ActKind::kNone) return true;  // FAIL 7024 in a program that uses BLOCKED? (it is already TRUE)
+  if (a.kind == ActKind::kLibEnter) {
+    if (m_nlib < kLibDepth) {
+      m_lib[m_nlib].ended = m_ended;
+      snprintf(m_lib[m_nlib].look_for, sizeof m_lib[m_nlib].look_for, "%s", m_look_for);
+    }
+    ++m_nlib;
+    return true;
+  }
+  if (m_nlib == 0) return true;
+  if (--m_nlib >= kLibDepth) return true;
+  const LibSave& s = m_lib[m_nlib];
+  m_ended = s.ended;
+  if (strcmp(s.look_for, m_look_for) == 0) return true;
+  snprintf(m_look_for, sizeof m_look_for, "%s", s.look_for);
+  out.act = true;
+  out.action.kind = ActKind::kLookFor;
+  snprintf(out.action.look_for, sizeof out.action.look_for, "%s", s.look_for);
   return true;
 }
 

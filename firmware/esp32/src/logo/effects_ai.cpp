@@ -151,8 +151,13 @@ bool Mapper::libFail() {
     snprintf(thing, sizeof thing, "%.*s", static_cast<int>(len), s);
   }
   snprintf(line, sizeof line, "%u", static_cast<unsigned>(m_e.line));
+  const uint16_t code = static_cast<uint16_t>(whole(m_e.args[0].n));
+  if (code == 7024 && m_p.handles_obstacles) {  // the child's BLOCKED? rule (owner §279.3): BLOCKED? is TRUE, on
+    m_out.kind = ActKind::kNone;
+    return true;
+  }
   const DiagArg a[] = {{"thing", thing}, {"line", line}};
-  return fail(static_cast<uint16_t>(whole(m_e.args[0].n)), a, 2);
+  return fail(code, a, 2);
 }
 
 bool Mapper::libMark() {

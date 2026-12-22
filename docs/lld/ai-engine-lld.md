@@ -5089,3 +5089,78 @@ classDiagram
 - Sim: a room file loads; `--sim` refuses a non-loopback host; a FIND in the open room ends found; the lease is kept
   alive (no 7052); a box on the route is never touched and the brake stops the tank at the stop distance; the same
   seed gives the same room and the same false maybes.
+
+### 31.8 As built (Plan S2, 2026-12-22)
+- **The moves keep the run's memory** (`_Move._here`, before each move's own logic): a visit at the pose
+  (`VisitLog.visit`, the 0.25 m visit cells) and `goals.reach_rule` - every 0.3 m looked-at cell within 0.4 m of the
+  tank is looked at and reached. Between words the World records a visit once a second on the skills' clock
+  (`World.skill_clock`, set by the serve; `VISIT_EVERY_S`). `SearchGoal.choose` keeps its own at-the-tank marking.
+- **A GOTO's target:** an `EDGES` spot (a frontier cell at the first tick) is reached when the GOTO ends `done` or
+  `blocked`; a spot it cannot get to (`no_route`, `outside_area`) is looked at **and** reached, edge or not (the area-
+  clipped cost map draws no frontier outside the area) - so `UNSEEN` / `EDGES` move on (§303.1).
+- **`blocked` = something in front (owner 2026-12-22, design-notes §304.1):** a GOTO whose ways out give up
+  (`RouteFollower.recover`, detail `NO_WAY_OUT`) ends `no_route`; the sonar's stop is still `blocked`.
+- **The run's memo** (`RunMemo`, one per run, shared by every word's `SearchBook`): `last_glimpse_s` - a move ends
+  `glimpse` at most once per `SECOND_LOOK_GAP_S` (3 s) - and `confirmed` - what CHECK said TRUE to; `APPROACH` of the
+  same word within `CONFIRMED_S` (5 s) and no tracker fix follows that spot by its maybes (`maybe_fix`, moved out of
+  RoamSkill as a function of the last fix and when it was seen).
+- **SPIN** takes `look_for` (the LOOKFOR thing's maybes and glimpses go into the memory; it never ends early on them).
+  **LOOKSTILL and CHECK pan first** (`word_session.first_pan`: LOOKSTILL its pan, CHECK toward its spot).
+- **`OUTSIDE?`** (`q: "outside?"`, a thing question): `RunBook.outside` - set by a move's fix or fresh maybe outside the
+  area and by the World between words (maybes, tracked objects); cleared by CHECK TRUE and APPROACH `done`.
+- **A waiting AREA** (asked before the run's first pose) goes with every move as `area_wait_m`, centred on its own
+  first pose (the S1 review's minor); the run book centres it on the same pose.
+- **Found by the sim and fixed:** a map question of the run just started waits up to `FRAME_WAIT_S` (0.5 s) for the
+  run's first pose (the library's first question came 8 ms after `skill_run` and got `no_frame`, 7052); RULEOUT also
+  crosses off `MAYBES`' made-up edge spot toward a thing seen outside the area (`RunBook.ruled_spots`; the library's
+  search looped GOTO.NEAR / CHECK FALSE / RULEOUT on it until 7052).
+- **The sim's comparison:** `compare.py --library off|on|both` (both: off then on, the same seed, Tank Logo LLD §31.9's
+  pass column - the same result, ≤ 1.2× the time, no touch, WANDER ≥ today's cells, EXPLORE no edge left where today's
+  left none; a 7052 `stalled` on either side is `again`). A run's touches and cells are summed over its words, and the
+  engine prints `sim: total touches T visited V` once a second (a word the bridge ended has no word line);
+  `edges_left -1` is read.
+
+```mermaid
+classDiagram
+  class RunBook {
+    +RunMemo memo
+    +dict outside
+    +list ruled_spots
+    +search_book(word) SearchBook
+    +saw_outside(word, t)
+    +confirmed_inside(word)
+  }
+  class SearchBook {
+    +LookedFloor looked
+    +set edges_reached
+    +VisitLog visited
+    +RunMemo memo
+    +dict outside
+    +word
+    +saw_outside(t)
+    +confirmed_inside()
+  }
+  class RunMemo {
+    +float last_glimpse_s
+    +Confirmed confirmed
+  }
+  class Confirmed {
+    +str word
+    +XY spot
+    +float at_s
+  }
+  class _Move {
+    -_here(now_s, inp)
+    -_observe(inp)
+    +area_wait_m
+  }
+  class GotoMove {
+    -_target_edge
+    -_end(word)
+  }
+  RunBook --> SearchBook : one view per word
+  SearchBook --> RunMemo : shared
+  RunMemo --> Confirmed
+  _Move --> SearchBook
+  GotoMove --|> _Move
+```

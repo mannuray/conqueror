@@ -55,6 +55,14 @@ Retired 2026-10-18 (design-notes §74); the laptop tools are `tools/smoke/` (`mo
 - It runs in real time against the 300 ms lease deadman: close heavy apps first (a starved engine ends a word 7052,
   marked `stalled` in the comparison). The real-time test is opt-in: `CQ_SIM_E2E=1 uv run pytest
   tests/test_sim_host_link.py`.
+- **Today's words against the tank's Logo library** (Plan S2): `compare.py ... --library both` (about 1.5-2 h for the
+  42 cases both ways; `tools/sim/README.md`). The library runs only from the runner built after a `library.logo`
+  change (`build_runner.sh` again).
+- **On a quiet Linux machine** (Plan S2 ran it on the Ubuntu 26.04 laptop): clone the branch, `cd ai-engine && uv
+  sync`, `uv tool install platformio` (puts `pio` in `~/.local/bin`), `PATH=~/.local/bin:$PATH
+  ./tools/sim/build_runner.sh`. GCC 15 is stricter than macOS clang under `-Werror` (`8bec91d` fixed what it found).
+  Start the comparison detached (`setsid -f sh -c "... > compare.out 2>&1 < /dev/null"`) so a dropped SSH session
+  does not stop it; stop one only by its process ids (a `pkill -f` pattern also matches the shell that runs it).
 
 ## 5. Firewall
 The laptop connects **out** to the bridge on HTTP 80 / 81 and OTA 3232; no inbound ports are needed. If a strict firewall blocks mDNS, allow UDP 5353 on the local network or connect by IP.

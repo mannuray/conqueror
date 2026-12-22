@@ -2672,3 +2672,32 @@ sequenceDiagram
   memory, the second remembered spot after the first is gone, found after the look round, a maybe that is not it
   (`RULEOUT`, then the next), three missed tries, lost then found again, 30 lost / seen cycles (no 7011), nothing
   anywhere → 7050, seen only outside → 7054, a sonar stop → 7024.
+
+### 31.12 As built (Plan S2, 2026-12-22)
+- **The library** (`logo/library/library.logo`, 242 lines, 7 175 bytes): the four public words and 43 `$` words, the
+  plan's first text (Task 11's sim tuning is in AI engine LLD §31.8). Its image: **749 steps, 96 constants, 14 list
+  items, 686 text bytes, 47 procedures**; `library_limits` = those × 1.25 rounded up to 16 - code 944, consts 128,
+  items 32, text 864 - and **procs 59** (rounded up only: 64 would make 64 + 64 > 127, `Frame::proc`'s `int8_t`; the
+  library has 12 procedures of room before `Frame::proc` must widen).
+- **Library mode** (`LexMode::kLibrary`, `Parser::parse(src, toks, true)`): `$` starts a name; a `library: true`
+  word is defined with its words.yaml inputs and kind (else 7008); only those and `$` names are defined (else 7008);
+  nothing outside `TO ... END` (7017); `FAIL code thing` with a written code from `fail_codes` (else 7069); a public
+  word's calls are never marked tail (its `LIB_LEAVE` must run). `logogen check` does the text-level part of the same
+  (`model.check_library`).
+- **The child's program**: `checkProgram(src, len, caps, space, lib)`; with the switch on and an image the compiler
+  copies the image in first (`Program::lib_code` … `lib_procs`, `main_entry`), offsets the child's procedures by
+  `lib_procs` (`stepDef`, `stepProcCall`, `callNamed`), and a `library: true` word compiles to `kCall procOf(word)`
+  (`Compiler::libraryCall`, chosen in `stepNode`). The limits count the child's part only. `EffectKind::kLibEnter` /
+  `kLibLeave` open and close each public word; `kFail` is FAIL.
+- **Running**: `RunController::start` and `Simulator::plan` load at `main_entry`. `LIB_ENTER` keeps `ENDED` and the
+  LOOKFOR thing (two deep), `LIB_LEAVE` restores them and sends a changed LOOKFOR back (`skill_look`). `FAIL 7024` in a
+  program that uses `BLOCKED?` goes on (BLOCKED? is already TRUE from the move's own blocked end); any other FAIL ends
+  the run with its code, the thing and the child's calling line (the library has no line markers). The preview
+  (`Vm::setOpaqueLibrary`) turns a library call into today's skill effect; `FIND?` gives FALSE there.
+- **Found by the running cases:** `OUTSIDE?` was answered `[]` - three hand lists of yes / no questions (the runner's
+  answer, the list answers, the preview) missed it. One rule now, from the word table: a question whose name ends in
+  `?` is yes / no (`isYesNo`, `givesList` in `wire_types.h`, with `static_assert`s).
+- **Tests:** `test_logo_library` (the image, the reader's rules, the compiler from the image - a child of 64
+  procedures and the most steps that fit alone still fits, one more is 7010 - and the runs: 7050 on the calling line,
+  FAIL 7024 with and without `BLOCKED?`, ENDED / LOOKFOR restored, STOP and 7052 mid-word, LAUNCH 7057, the preview);
+  15 `library: on` running cases, recorded step by step, including 30 lost / seen cycles at `Vm::maxDepth()` ≤ 7.

@@ -488,3 +488,40 @@
   expect: ok
   reads: (LOOK AHEAD)
   version: v1.1
+
+# ---- Plan S2: the built-in library's words in a child's program (Tank Logo LLD §31.2)
+- name: a $ name is only the tank's own
+  source: $X 1
+  expect: {error: 7016, line: 1, col: 1}
+  version: v1.1
+
+- name: a child cannot define FIND
+  source: |
+    TO FIND :t
+    END
+  tank: {ai: true}
+  expect: {error: 7008, line: 1, col: 4}
+  version: v1.1
+
+- name: FAIL is only for the tank's own procedures
+  source: |
+    TO A
+      FAIL 7050 "x
+    END
+    A
+  expect: {error: 7069, line: 2, col: 3}
+  version: v1.1
+
+- name: FIND? needs the developer switch
+  source: SAY FIND? "ball
+  tank: {ai: true, things: {ball: [ball]}}
+  expect: {error: 7070, line: 1, col: 5}
+  version: v1.1
+
+- name: FIND? with the switch on
+  source: SAY FIND? "ball
+  tank: {ai: true, things: {ball: [ball]}}
+  library: on
+  expect: ok
+  reads: (SAY (FIND? "ball))
+  version: v1.1

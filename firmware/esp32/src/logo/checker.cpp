@@ -90,9 +90,30 @@ void Checker::needsAndLevel(const gen::WordSpec& w, uint16_t tok, const Caps& ca
   }
 }
 
+// 7069: FAIL outside the library, or in it with a code not in fail_codes; 7070: FIND? with the switch off
+// (Tank Logo LLD §31.2).
+void Checker::libraryWords(const gen::WordSpec& w, const Node* call, const Caps& caps) {
+  const DiagArg wa[] = {{"word", w.name}};
+  if (w.needs_library && !caps.library && !m_p.library()) error(7070, call->tok, wa, 1);
+  if (!w.library_only) return;
+  if (!m_p.library()) return error(7069, call->tok, wa, 1);
+  const Node* code = call->first;
+  if (!failCode(code)) error(7069, code != nullptr ? code->tok : call->tok, wa, 1);
+}
+
+// FAIL's code: a written number in words.yaml's fail_codes.
+bool Checker::failCode(const Node* code) {
+  if (code == nullptr || code->kind != NodeKind::kNumber) return false;
+  for (uint8_t k = 0; k < gen::kFailCodeCount; ++k) {
+    if (code->milli == static_cast<int32_t>(gen::kFailCodes[k]) * 1000) return true;
+  }
+  return false;
+}
+
 void Checker::visitCall(Node* n, int16_t def, const Caps& caps, CheckResult& r) {
   const gen::WordSpec& w = gen::kWords[n->ref];
   needsAndLevel(w, n->tok, caps);
+  libraryWords(w, n, caps);
   if (is(w.name, "OUTPUT") && def < 0) error(7026, n->tok);
   if (is(w.name, "BLOCKED?")) r.handles_obstacles = true;
   if (isGameWord(w.name)) r.game = true;  // Tank Logo LLD §27.2: anywhere in the program
@@ -285,6 +306,7 @@ void Checker::listWarning(const Node* list) {
 // A call in tail position reuses the frame only when both words are the same kind (grammar.md §8): in a word that
 // gives back a value that is OUTPUT's call; a command word called last there must return, then 7031 follows.
 void Checker::markTails(int16_t def, Node* body, CheckResult& r) {
+  if (m_p.proc(static_cast<uint8_t>(def)).word >= 0) return;  // a public library word: its kLibLeave must run
   const bool gives = m_p.proc(static_cast<uint8_t>(def)).gives_value;
   TailStack st;
   st.push(body->last);

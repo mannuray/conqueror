@@ -51,6 +51,7 @@ enum class EffectKind : uint8_t {
   kAsk, kSkill, kArea,  // the AI words (Tank Logo LLD §24.2); kAsk / kSkill carry AskQ / SkillKind in Effect::sub
   kLaunch,              // LAUNCH (Tank Logo LLD §26): Effect::entry is where its block's code starts
   kLookFor,             // LOOKFOR: a setting, like AREA (Tank Logo LLD §29.6)
+  kFail,                // FAIL code thing: the built-in library ends its word with an error (Tank Logo LLD §31.5)
   kCount
 };
 // "FORWARD" … ("WAIT UNTIL" for kUntilStart / kTick); `sub` picks the word of kAsk / kSkill ("SEE?", "FIND" …).
@@ -75,6 +76,7 @@ struct ProcEntry {
   uint8_t n_inputs = 0;
   bool gives_value = false;
   uint16_t name = 0;  // word constant with the name (messages)
+  int16_t word = -1;  // the built-in library: the library: true word this procedure is (FIND ...), else -1
 };
 
 class ListPool;

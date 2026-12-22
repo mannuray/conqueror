@@ -35,6 +35,14 @@ bool Parser::nameAllowed(uint16_t at) {
     error(7008, at, a, 1);
     return false;
   }
+  return notTwice(at);
+}
+
+// 7007: a name another definition already has.
+bool Parser::notTwice(uint16_t at) {
+  const Token& name = tokAt(at);
+  char nm[40];
+  tokenText(m_src, name, nm, sizeof nm);
   bool ok = true;
   for (uint8_t k = 0; k < m_n_procs; ++k) {
     const Token& o = tokAt(m_procs[k].name_tok);
@@ -105,7 +113,9 @@ uint16_t Parser::readDefinition(uint16_t i) {
     return i;
   }
   p.name_tok = i;
-  p.valid = nameAllowed(i);
+  p.word = m_library ? libraryName(i) : -1;
+  p.valid = p.word == -1 ? nameAllowed(i) : notTwice(i);
+  if (p.word == -2) p.word = -1;
   p.first_input_tok = ++i;
   while (tokAt(i).kind == Tok::kInput) {
     sameInput(p, i);
@@ -113,8 +123,35 @@ uint16_t Parser::readDefinition(uint16_t i) {
     ++i;
   }
   i = scanBody(p, i);
+  librarySignature(p);
   addProc(p);
   return i;
+}
+
+// Library mode (Tank Logo LLD §31.2): the library: true word a name defines (FIND ...), -2 for a $ name, else -1 (the
+// child's rules: 7008 for a word of the tank).
+int16_t Parser::libraryName(uint16_t at) const {
+  const Token& name = tokAt(at);
+  if (m_src[name.start] == '$') return -2;
+  const int16_t w = findWord(m_src, name);
+  return w >= 0 && gen::kWords[w].library ? w : -1;
+}
+
+// 7008: a library word defined with other inputs or kind than its words.yaml entry.
+void Parser::librarySignature(ProcInfo& p) {
+  if (p.word < 0) return;
+  const gen::WordSpec& w = gen::kWords[p.word];
+  if (p.n_inputs == w.n_inputs && p.gives_value == (w.kind == gen::WordKind::kReporter)) return;
+  const DiagArg a[] = {{"word", w.name}};
+  error(7008, p.name_tok, a, 1);
+  p.valid = false;
+}
+
+// 7017: the library has no main program - only definitions.
+void Parser::onlyDefinitions() {
+  for (const Node* c = m_root->first; c != nullptr; c = c->next) {
+    if (c->kind != NodeKind::kDef) return error(7017, c->tok);
+  }
 }
 
 void Parser::collectDefinitions() {
@@ -135,7 +172,8 @@ void Parser::collectDefinitions() {
   }
 }
 
-Node* Parser::parse(const char* src, const TokenList& toks) {
+Node* Parser::parse(const char* src, const TokenList& toks, bool library) {
+  m_library = library;
   m_src = src;
   m_toks = &toks;
   m_i = 0;
@@ -155,6 +193,7 @@ Node* Parser::parse(const char* src, const TokenList& toks) {
       case FK::kList: stepList(f); break;
     }
   }
+  if (m_library) onlyDefinitions();
   return m_root;
 }
 

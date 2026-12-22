@@ -19,6 +19,7 @@ struct Caps {
   bool ai = false;      // an AI program (vision words allowed)
   const ThingNames* things = nullptr;  // the AI helper's things; set = literal things are checked (7053)
   bool ai_learning = false;  // the AI helper is learning a word: AI words give 7056 (Tank Logo LLD §24.4)
+  bool library = false;  // the developer switch: the built-in library is in (FIND? allowed, else 7070, LLD §31)
   uint8_t version = 2;  // 2 = v1.1, lists built (Plan N10); 1: level-3 words other than OUTPUT reserved (7030)
 };
 
@@ -68,6 +69,8 @@ class Checker {
   void checkNotes(const Node* list);
   void notesError(uint8_t err, const Node* at);
   void markTails(int16_t def, Node* body, CheckResult& r);
+  void libraryWords(const gen::WordSpec& w, const Node* call, const Caps& caps);  // 7069 / 7070 (LLD §31.2)
+  static bool failCode(const Node* code);
   void checkLaunch(const Node* program);  // 7057 (checker_launch.cpp, Tank Logo LLD §26.3)
   void error(uint16_t code, uint16_t tok, const DiagArg* a = nullptr, uint8_t n = 0);
 

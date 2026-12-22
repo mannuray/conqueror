@@ -141,6 +141,20 @@ bool Mapper::lookFor() {
   return true;
 }
 
+// FAIL code thing (the built-in library only, Tank Logo LLD §31.5): the run ends with the code, the thing and the
+// calling line in its message (the library has no line markers: the line is the child's).
+bool Mapper::libFail() {
+  char thing[40] = "", line[8];
+  if (m_e.args[1].tag == VTag::kWord) {
+    uint16_t len = 0;
+    const char* s = m_p.wordText(m_e.args[1].n, len);
+    snprintf(thing, sizeof thing, "%.*s", static_cast<int>(len), s);
+  }
+  snprintf(line, sizeof line, "%u", static_cast<unsigned>(m_e.line));
+  const DiagArg a[] = {{"thing", thing}, {"line", line}};
+  return fail(static_cast<uint16_t>(whole(m_e.args[0].n)), a, 2);
+}
+
 bool Mapper::area() {
   int32_t m = 0;
   if (!number(0, m)) return false;

@@ -19,6 +19,7 @@ struct ProcInfo {
   uint8_t n_inputs = 0;
   bool gives_value = false;
   bool valid = false;
+  int16_t word = -1;  // library mode: the library: true word it defines (FIND ...), else -1
 };
 
 class Parser {
@@ -28,7 +29,10 @@ class Parser {
   static constexpr uint8_t kMaxStack = 128;
 
   Parser(NodePool& pool, Diagnostics& diags) : m_pool(pool), m_d(diags) {}
-  Node* parse(const char* src, const TokenList& toks);
+  // library: the tank's built-in library (Tank Logo LLD §31.2) - it defines its library: true words and $ names,
+  // and has nothing outside TO ... END.
+  Node* parse(const char* src, const TokenList& toks, bool library = false);
+  bool library() const { return m_library; }
   uint8_t procCount() const { return m_n_procs; }
   const ProcInfo& proc(uint8_t i) const { return m_procs[i]; }
   int16_t findProc(const Token& t) const;  // valid procedures only
@@ -59,6 +63,10 @@ class Parser {
   void collectDefinitions();
   uint16_t readDefinition(uint16_t i);
   bool nameAllowed(uint16_t at);
+  bool notTwice(uint16_t at);
+  int16_t libraryName(uint16_t at) const;  // library mode: the library word a name defines, -2 a $ name, -1 none
+  void librarySignature(ProcInfo& p);
+  void onlyDefinitions();
   uint16_t scanBody(ProcInfo& p, uint16_t i);
   void addProc(const ProcInfo& p);
   void sameInput(const ProcInfo& p, uint16_t at);
@@ -134,6 +142,7 @@ class Parser {
   const TokenList* m_toks = nullptr;
   uint16_t m_i = 0;
   bool m_abort = false;
+  bool m_library = false;
   uint16_t m_last_value_tok = 0xFFFF;
   ProcInfo m_procs[kMaxProcs];
   uint8_t m_n_procs = 0;

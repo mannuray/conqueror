@@ -33,7 +33,8 @@ bool Mapper::run() {
                                 &Mapper::wait,   &Mapper::led,   &Mapper::simple, &Mapper::sound, &Mapper::look,
                                 &Mapper::simple, &Mapper::arc,   &Mapper::pivot, &Mapper::play,   &Mapper::say,
                                 &Mapper::simple, &Mapper::simple, &Mapper::goHold, &Mapper::goHold, &Mapper::ask,
-                                &Mapper::skill,  &Mapper::area,  &Mapper::launch, &Mapper::lookFor};
+                                &Mapper::skill,  &Mapper::area,  &Mapper::launch, &Mapper::lookFor,
+                                &Mapper::libFail};
   static_assert(sizeof kMap / sizeof kMap[0] == static_cast<size_t>(EffectKind::kCount), "one per EffectKind");
   m_out = Action();
   m_out.line = m_e.line;

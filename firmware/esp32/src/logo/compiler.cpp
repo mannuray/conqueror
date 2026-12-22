@@ -23,7 +23,7 @@ constexpr WordUse kUses[] = {
     fx("LOOK", EffectKind::kLook), fx("HOME", EffectKind::kHome), fx("ARC", EffectKind::kArc),
     fx("PIVOT", EffectKind::kPivot), fx("PLAY", EffectKind::kPlay), fx("SAY", EffectKind::kSay),
     fx("GO", EffectKind::kGo), fx("HOLD", EffectKind::kHold), fx("AREA", EffectKind::kArea),
-    fx("LOOKFOR", EffectKind::kLookFor),
+    fx("LOOKFOR", EffectKind::kLookFor), fx("FAIL", EffectKind::kFail),
     {"REPEAT", WordRole::kRepeat, 0}, {"FOREVER", WordRole::kForever, 0}, {"IF", WordRole::kIf, 0},
     {"IFELSE", WordRole::kIfElse, 0}, {"WHILE", WordRole::kWhile, 0}, {"WAIT UNTIL", WordRole::kWaitUntil, 0},
     {"MAP", WordRole::kIter, static_cast<uint8_t>(IterKind::kMap)},
@@ -55,7 +55,7 @@ bool Compiler::compile(const Node* program, bool handles_obstacles, Program& out
   for (uint8_t i = 0; i < m_parser.procCount(); ++i) {
     const ProcInfo& pi = m_parser.proc(i);
     const int16_t name = wordConst(m_toks.t[pi.name_tok], 0);
-    out.procs[i] = ProcEntry{0, pi.n_inputs, pi.gives_value, static_cast<uint16_t>(name < 0 ? 0 : name)};
+    out.procs[i] = ProcEntry{0, pi.n_inputs, pi.gives_value, static_cast<uint16_t>(name < 0 ? 0 : name), pi.word};
   }
   out.n_procs = m_parser.procCount();
   pushWork(program, -1);
@@ -133,7 +133,10 @@ uint16_t Compiler::emit(OpCode op, uint8_t a, int32_t n) {
 
 void Compiler::patch(uint16_t at) { m_out->code[at].n = m_out->n_code; }
 
-void Compiler::line(const Node* n) { emit(OpCode::kLine, 0, m_toks.t[n->tok].line); }
+// The library has no line markers (Tank Logo LLD §31.3): the child's calling line stays for the whole word.
+void Compiler::line(const Node* n) {
+  if (!m_parser.library()) emit(OpCode::kLine, 0, m_toks.t[n->tok].line);
+}
 
 // 7010: the program does not fit (at the node, or at the start when there is none).
 void Compiler::full(const Node* n, const char* what) {

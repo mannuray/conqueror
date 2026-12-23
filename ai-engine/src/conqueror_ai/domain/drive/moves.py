@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Sequence
 from dataclasses import replace
 
 from conqueror_ai.domain.drive.chase import ChaseSkill
@@ -30,7 +31,14 @@ from conqueror_ai.domain.drive.recovery import TurnMeter
 from conqueror_ai.domain.drive.roam import SECOND_LOOK_GAP_S, nearer_candidate
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.route_follower import NO_WAY_OUT, POINT_DONE_M, RouteFollower
-from conqueror_ai.domain.drive.search_book import Cell, Confirmed, SearchBook, glimpse_known, looked_key
+from conqueror_ai.domain.drive.search_book import (
+    RULE_M,
+    Cell,
+    Confirmed,
+    SearchBook,
+    glimpse_known,
+    looked_key,
+)
 from conqueror_ai.domain.drive.shared import LOST_AFTER_S, PAN_LIMIT_DEG
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.person import PersonEst
@@ -188,8 +196,10 @@ class GotoMove(_Move):
         book: SearchBook | None = None,
         cost: CostSettings | None = None,
         rng: random.Random | None = None,
+        keep_near: Sequence[XY] = (),
     ) -> None:
-        """rng: unused (a route to a point draws no random numbers); kept for the callers."""
+        """rng: unused (a route to a point draws no random numbers); kept for the callers. keep_near: the
+        remembered things of the LOOKFOR kind - a spot near one is driven to near_m (design-notes §307)."""
         super().__init__(planner.lim, book, look_for, area, area_wait_m)
         # a spot behind after a SPIN: turn round on the spot over unseen floor, not a wide loop away from it
         # (owner 2026-12-16, design-notes §292); things on the map still stop the turn
@@ -212,6 +222,8 @@ class GotoMove(_Move):
             on_stuck=self._stuck,
         )
         self._was_stuck = False
+        self._keep_near = list(keep_near)
+        self._floor_spot = False  # LOOKFOR, plain floor not looked at yet: done once looked at (§307)
         self._t0: float | None = None
         self._target_edge: Cell | None = None  # the spot is an edge of the unseen floor (EDGES)
         self._edge_known = False
@@ -233,9 +245,25 @@ class GotoMove(_Move):
             return
         if frontier(cost, self.routes.half_w)[ij]:
             self._target_edge = looked_key(self.to)
+        self._floor_spot = (
+            self.near_m is not None
+            and self.look_for
+            and self._target_edge is None
+            and looked_key(self.to) not in self.book.looked.cells
+            and not any(math.dist(p, self.to) <= RULE_M for p in self._keep_near)
+        )
 
     def _stuck(self) -> None:
         self._was_stuck = True
+
+    def _floor_looked_at(self) -> bool:
+        """A plain floor spot (noted at the first tick with a map) a picture has now looked at, with no maybe
+        near it."""
+        return (
+            self._floor_spot
+            and looked_key(self.to) in self.book.looked.cells
+            and not any(math.dist(c.spot, self.to) <= RULE_M for c in self.book.candidates.pending())
+        )
 
     def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:
         """An edge driven to is reached however the GOTO ends; a spot it cannot get to (no_route,
@@ -341,6 +369,8 @@ class GotoMove(_Move):
         if self.for_s is not None and now_s - self._t0 >= self.for_s - 1e-9:
             return self._end("time", self._end_cam(at))
         if self.near_m is not None and self.planner.lens_distance(at, self.to) <= self.near_m:
+            return self._end("done", self._end_cam(at))
+        if self._floor_looked_at():  # as today's FIND drops a floor spot once looked at (§307)
             return self._end("done", self._end_cam(at))
         if self.look_for:
             if self._seen(now_s, inp.fix):

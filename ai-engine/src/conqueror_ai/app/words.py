@@ -148,7 +148,17 @@ def _goto(m: Make) -> Skill:
         book=m.book,
         cost=m.cost,
         rng=m.rng,
+        keep_near=_remembered(m),
     )
+
+
+def _remembered(m: Make) -> list[tuple[float, float]]:
+    """The remembered things (not gone) of the move's LOOKFOR kind (design-notes §307)."""
+    word = m.call.look_for
+    if word is None or m.memory is None:
+        return []
+    kind = kind_of(word)
+    return [(r.x_m, r.y_m) for r in m.memory.things() if not r.gone and kind(r.word)]
 
 
 def _approach(m: Make) -> Skill:

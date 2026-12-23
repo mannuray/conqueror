@@ -5038,7 +5038,7 @@ missions.
   differs by one cell (-155,-125 vs -125,-125) and the search sweeps the far side of the room before coming back to
   the ball - nearest-first floor order is sensitive to small differences. WANDER `room2-wander-s0` 60 vs 76 cells
   (two runs of three). Nothing touched. Next: the FIND search order (owner's design call).
-- **FIND design, proposed (2026-12-23, awaiting the owner's approval):** the library drives every UNSEEN floor spot
+- **FIND design (2026-12-23, owner approved: "yes"):** the library drives every UNSEEN floor spot
   to 35 cm; today's FIND drops a floor spot as soon as a picture has looked at it (`SearchGoal._still_wanted`, from
   up to 1 m). Ending every GOTO.NEAR once its spot is looked at would break the others: a maybe or a remembered
   thing must be reached to 45 cm for CHECK (from within 50 cm), an edge must be reached to see past it; and UNSEEN

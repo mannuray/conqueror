@@ -5152,7 +5152,7 @@ classDiagram
   (21-30 s per word, the library's whole EXPLORE gap). `no_route` marks the spot looked at and reached as before, so
   EDGES moves on. GOTO and GOTO.FOR (a child's "go there") and a GOTO.NEAR to any other spot keep the ways out. The
   stop rules (sonar `clear_m`, person, stale map) are unchanged.
-- **Speed: floor looked at is done (proposed, design-notes §307, Plan S3 Task 4).** `GotoMove(..., keep_near:
+- **Speed: floor looked at is done (approved 2026-12-23, design-notes §307, Plan S3 Task 4).** `GotoMove(..., keep_near:
   list[XY])` - `_goto` passes the spots of the word's kind in the thing memory (`Make.memory`, not gone). At the
   first tick with a map (`_note_edge`) the move also notes `_floor_spot`: `near_m` set, `look_for` on, the spot not
   an edge, its `looked_key` cell not in `book.looked`, and no spot of `keep_near` within `RULE_M`. Each tick after

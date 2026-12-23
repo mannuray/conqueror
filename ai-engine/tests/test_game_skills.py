@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from conqueror_ai.domain.drive import game_skills
+from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.game_skills import (
     BACK_OFF_M,
@@ -26,6 +27,8 @@ from conqueror_ai.domain.drive.game_skills import (
     FOLLOW_MIN_M,
     GAME_RAMP_CMS2,
     GAME_V_CAP_CMS,
+    PASS_M,
+    REACT_S,
     RUN_MAX_S,
     RUN_START_S,
     RUN_TRIES,
@@ -35,8 +38,11 @@ from conqueror_ai.domain.drive.game_skills import (
     EscapeSkill,
     FaceSkill,
     FollowSkill,
+    PassPlan,
     Progress,
+    _wrap,  # pyright: ignore[reportPrivateUsage]
     game_limits,
+    pass_plan,
 )
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.route import XY
@@ -942,3 +948,99 @@ def test_follow_route_keeps_the_play_area() -> None:
         f.tick(T0_S + 0.1 * k, inp)
     route = f._route  # pyright: ignore[reportPrivateUsage]
     assert route is not None and route.area == area
+
+
+# ---- ESCAPE's pass round the person (Plan G5, AI engine LLD §33)
+
+
+def costs_with(box_pts: list[tuple[float, float]] | None = None, at: XYTh = (0.0, 0.0, 0.0)) -> CostMaps:
+    """A cost map seen from `at`: open floor round the tank, and high marks where given."""
+    room = RoomMap()
+    t_us = round(T0_S * 1e6)
+    floor = [(x / 10, y / 10) for x in range(-15, 16) for y in range(-15, 16)]
+    room.update_picture(marks(floor=floor, high=box_pts or []), t_us, at[:2])
+    snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
+    return CostMaps(snap, None, None)
+
+
+def phi_of(plan: PassPlan, at: XYTh) -> float:
+    return math.atan2(at[1] - plan.centre[1], at[0] - plan.centre[0])
+
+
+def open_beyond(deg: float, centre: XY) -> Callable[[XYTh], bool]:
+    """A run opens from any exit at least `deg` round the circle (either side) from the start at angle pi."""
+
+    def run_open(pose: XYTh) -> bool:
+        phi = math.degrees(math.atan2(pose[1] - centre[1], pose[0] - centre[0]))
+        return abs(_wrap(phi - 180.0)) >= deg - 1e-6
+
+    return run_open
+
+
+def box_pts(cx: float, cy: float, half: float = 0.08) -> list[tuple[float, float]]:
+    return [
+        (cx + dx / 100, cy + dy / 100)
+        for dx in range(-8, 9, 2)
+        for dy in range(-8, 9, 2)
+        if abs(dx) <= half * 100
+    ]
+
+
+def test_pass_plan_radius_keeps_50_cm_from_the_spot() -> None:
+    p = pass_plan(LIM, (0.0, 0.0, 0.0), (0.6, 0.0), None, costs_with(), open_beyond(45, (0.6, 0.0)))
+    assert p is not None
+    assert p.r - LIM.body_half_w_m >= PASS_M - 1e-9
+    assert p.r == pytest.approx(max(0.6, PASS_M + LIM.body_half_w_m))
+
+
+def test_pass_plan_radius_grows_with_speed() -> None:
+    p = pass_plan(LIM, (0.0, 0.0, 0.0), (0.6, 0.0), (0.0, 0.1), costs_with(), open_beyond(45, (0.6, 0.0)))
+    assert p is not None and p.r == pytest.approx(PASS_M + LIM.body_half_w_m + 0.1 * REACT_S)
+
+
+def test_pass_plan_too_fast_is_none() -> None:
+    c = (0.7, 0.0)
+    assert pass_plan(LIM, (0.0, 0.0, 0.0), c, (0.0, 0.25), costs_with(), open_beyond(45, c)) is None
+
+
+def test_pass_plan_too_wide_is_none() -> None:
+    c = (1.3, 0.0)
+    assert pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), open_beyond(45, c)) is None
+
+
+def test_pass_plan_counter_clockwise_first() -> None:
+    c = (0.7, 0.0)
+    p = pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), open_beyond(45, c))
+    assert p is not None and p.side == 1 and p.arc_deg == pytest.approx(45.0)
+    assert (
+        p.exit[1] < 0.0
+    )  # counter-clockwise round the person from their west: the tank goes south (its right)
+    assert phi_of(p, p.exit) == pytest.approx(math.radians(-135.0), abs=1e-6)
+    away = math.atan2(p.exit[1] - c[1], p.exit[0] - c[0])
+    assert _wrap(math.degrees(p.exit[2] - away)) == pytest.approx(0.0, abs=1e-6)  # the exit faces away
+
+
+def test_pass_plan_goes_the_other_way_when_one_side_is_blocked() -> None:
+    c = (0.7, 0.0)
+    blocked = box_pts(0.7 - 0.7 * math.cos(math.radians(25)), -0.7 * math.sin(math.radians(25)))
+    p = pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(blocked), open_beyond(45, c))
+    assert p is not None and p.side == -1 and p.exit[1] > 0.0
+
+
+def test_pass_plan_never_crosses_a_known_box() -> None:
+    c = (0.7, 0.0)
+    both = box_pts(0.7 - 0.7 * math.cos(math.radians(25)), -0.7 * math.sin(math.radians(25))) + box_pts(
+        0.7 - 0.7 * math.cos(math.radians(25)), 0.7 * math.sin(math.radians(25))
+    )
+    assert pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(both), open_beyond(45, c)) is None
+
+
+def test_pass_plan_exit_is_the_first_open_point() -> None:
+    c = (0.7, 0.0)
+    p = pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), open_beyond(90, c))
+    assert p is not None and p.arc_deg == pytest.approx(90.0)
+
+
+def test_pass_plan_no_exit_is_none() -> None:
+    c = (0.7, 0.0)
+    assert pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), lambda pose: False) is None

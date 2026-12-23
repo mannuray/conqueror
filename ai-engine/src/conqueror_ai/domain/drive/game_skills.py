@@ -8,10 +8,14 @@ bridge's keep-out, game cap and caught sit under every command (bridge LLD R34).
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from conqueror_ai.domain.drive.clock import SkillClock
+from conqueror_ai.domain.drive.costmap import CostMap
+from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
+from conqueror_ai.domain.drive.footprint import Footprint
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
@@ -71,6 +75,80 @@ REPLAN_M = 0.15  # FOLLOW's goal moved this far: a new route
 GAME_V_CAP_CMS = 30.0  # a game drives at most this fast (owner, design-notes §263; LLD §28.26)
 GAME_RAMP_CMS2 = 25.0  # a game's speed ramp, cm/s per s (owner, §263)
 FOLLOW_SLOW_FROM_M = 0.30  # FOLLOW slows down only this far before its spot (owner, §263)
+# ESCAPE's pass round the person (AI engine LLD §33, owner 2026-12-23)
+PASS_M = 0.50  # never nearer than this, from the body's nearest edge to the person's pessimistic spot (owner)
+PASS_TOO_FAST = 0.20  # m/s: a person this quick cannot be passed - stay and face (owner)
+REACT_S = 1.0  # the radius allows this long of the person's crawling
+PASS_R_MAX = 1.2  # a wider circle is not a pass round them
+PASS_STEP_DEG = 15.0  # exits looked for this often along the arc
+PASS_MAX_DEG = 180.0  # ... up to half round
+PASS_ARC_STEP_M = 0.05  # the arc checked on the map this often
+
+
+@dataclass(frozen=True)
+class PassPlan:
+    """An arc round the person's spot `centre` at radius `r`: side +1 counter-clockwise (the person on the
+    tank's left), -1 clockwise; `arc_deg` of it to `exit`, a pose facing straight away from the centre."""
+
+    centre: XY
+    r: float
+    side: int
+    arc_deg: float
+    exit: XYTh
+
+
+def pass_plan(
+    lim: Limits,
+    at: XYTh,
+    centre: XY,
+    vel: XY | None,
+    costs: CostMaps,
+    run_open: Callable[[XYTh], bool],
+) -> PassPlan | None:
+    """The pass (LLD §33.2 steps 2-4): None when the person is too quick, the circle too wide, or no exit -
+    a point every PASS_STEP_DEG along the arc, the arc to it clear for the body on the map and in the play
+    area, where `run_open` says a run away opens. The shorter arc wins, counter-clockwise on a tie."""
+    speed = 0.0 if vel is None else math.hypot(*vel)
+    if speed >= PASS_TOO_FAST - 1e-9:
+        return None
+    r = max(math.dist(at[:2], centre), PASS_M + lim.body_half_w_m + speed * REACT_S)
+    if r > PASS_R_MAX + 1e-9:
+        return None
+    cost, foot = costs.base(), Footprint(lim)
+    phi0 = math.atan2(at[1] - centre[1], at[0] - centre[0])
+    best: PassPlan | None = None
+    for side in (1, -1):
+        prev: XYTh = _arc_pose(centre, r, phi0, side)
+        for k in range(1, round(PASS_MAX_DEG / PASS_STEP_DEG) + 1):
+            if best is not None and k * PASS_STEP_DEG >= best.arc_deg - 1e-9:
+                break  # no shorter exit this way
+            a0, a1 = (
+                phi0 + side * math.radians((k - 1) * PASS_STEP_DEG),
+                phi0 + side * math.radians(k * PASS_STEP_DEG),
+            )
+            n = max(1, math.ceil(r * abs(a1 - a0) / PASS_ARC_STEP_M))
+            poses = [_arc_pose(centre, r, a0 + (a1 - a0) * j / n, side) for j in range(1, n + 1)]
+            if not foot.allowed(cost, prev, poses) or not _inside(cost, foot, poses):
+                break  # this way is blocked from here on
+            prev = poses[-1]
+            out = (prev[0], prev[1], a1)  # facing straight away from the person
+            if run_open(out):
+                best = PassPlan(centre, r, side, k * PASS_STEP_DEG, out)
+                break
+    return best
+
+
+def _arc_pose(centre: XY, r: float, phi: float, side: int) -> XYTh:
+    """On the circle at angle phi, heading along it (counter-clockwise for side +1)."""
+    return (centre[0] + r * math.cos(phi), centre[1] + r * math.sin(phi), phi + side * math.pi / 2)
+
+
+def _inside(cost: CostMap, foot: Footprint, poses: list[XYTh]) -> bool:
+    """No point of the body's outline in a lethal cell (an obstacle, or outside the play area)."""
+    pts = foot.world_all(poses).reshape(-1, 2)
+    return bool((cost.outline_cost(pts, unknown_counts=False) < 1.0).all())
+
+
 FRESH_US = 300_000  # ESCAPE starts only on an estimate this recent (the bridge's deadman; final review M1)
 
 

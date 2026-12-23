@@ -57,3 +57,8 @@ ai-engine/.venv/bin/python tools/sim/compare.py tools/sim/sets/today.yaml --libr
 the same result, at most 1.2x today's time, no touch; WANDER visits at least as many cells; EXPLORE leaves no edge
 where today's left none. `again` = a laptop stall (7052 `stalled`) on either side: run that case again. A library run
 is many engine words: touches and cells are the run's totals (the engine prints `sim: total ...` once a second).
+
+Each case and version runs **3 times** by default (`--runs N`, design-notes §307: one run is too noisy to judge), in
+`DIR/CASE/VERSION/rK`; the table shows a summary of each side - the most common code, the median time, cells and
+edges left, the most touches - and judges those; runs a laptop stall spoiled are left out. A full `both` round is
+about 3 h on the Ubuntu laptop. `--runs 1` keeps the old layout.

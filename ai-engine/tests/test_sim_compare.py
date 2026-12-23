@@ -191,3 +191,39 @@ def test_a_run_of_many_words_sums_and_keeps_a_bridge_ended_words_touches(tmp_pat
     row = compare._row(_case("find"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
     compare._read_engine(log, row)  # pyright: ignore[reportPrivateUsage]
     assert (row["touches"], row["visited"], row["edges_left"]) == (3, 9, 2)
+
+
+def test_summary_takes_medians_the_common_code_and_the_most_touches() -> None:
+    """design-notes §307: one run is too noisy to judge - three, judged on a summary of each side."""
+    s = compare.summary(
+        [
+            _r(0, 50.0, touches=0, visited=30, edges=0),
+            _r(0, 168.0, touches=1, visited=80, edges=2),
+            _r(7050, 55.0, touches=0, visited=33, edges=0),
+        ]
+    )
+    assert (s["code"], s["seconds"], s["touches"], s["visited"], s["edges_left"]) == (0, 55.0, 1, 33, 0)
+    assert s["runs"] == 3
+
+
+def test_summary_leaves_out_stalled_runs_and_is_again_when_all_are() -> None:
+    s = compare.summary([_r(7052, 9.0, why="stalled"), _r(0, 20.0), _r(0, 30.0)])
+    assert (s["code"], s["seconds"], s["why"]) == (0, 25.0, "")
+    s = compare.summary([_r(7052, 9.0, why="stalled"), _r(7052, 8.0, why="stalled")])
+    assert s["why"] == "stalled"
+    assert compare.verdict(_case("find"), _r(0, 10.0), s) == "again"
+
+
+def test_the_table_judges_the_summaries() -> None:
+    rows = [{"case": "open-find", "version": "off", **_r(0, 10.0)} for _ in range(3)]
+    rows += [{"case": "open-find", "version": "on", **_r(0, s)} for s in (11.0, 40.0, 11.5)]
+    line = compare.table(rows, {"open-find": _case("find")}).splitlines()[2]
+    assert "11.5 s" in line and "3 runs" in line
+    assert line.endswith("| pass |")
+
+
+def test_runs_go_in_their_own_folders(tmp_path: Path) -> None:
+    case = compare.cases(compare.load_set(SET))[0]
+    row = compare.run_case(case, "off", tmp_path, wall_s=1.0, engine_cmd=["sleep", "999"], run=2)
+    assert (tmp_path / case.name / "off" / "r2" / "program.logo").exists()
+    assert row["run"] == 2

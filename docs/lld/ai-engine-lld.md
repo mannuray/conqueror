@@ -5511,3 +5511,168 @@ The §292 / §295 runs again on the tank: `GOTO.FOR [0 100] 10` with `EDGES` alo
   fakes through `ModelSpec.factory`, not `ModelSpec.fake`; one waiting request, not a dict; `START_LIMIT_S` 180 s.
 - **Still to do:** the floor check (§32.7, Plan M1 Task 5) on a quiet laptop, with a word taught while pictures
   stream.
+
+## 33. ESCAPE goes round the person (Spec 10 revision 2026-12-23; design-notes §262, §311 — draft)
+
+### 33.1 What changes
+
+Today an ESCAPE with no open run (every direction away blocked: a corner, the person between the tank and the room)
+faces the person and ends `no_way` (S11). The owner (§262, §311): **go round the person when there is room** - a baby
+moves, so the plan is the reverse of a missile's: a missile keeps the line of sight steady to hit; ESCAPE keeps it
+turning so it never closes. Approved: approach A (a route round them, checked every tick), passing no nearer than
+**50 cm** on the pessimistic distance, a crawler faster than the tank's pass means stay and face, the camera on the
+person while passing.
+
+The pass is an **orbit**: the tank drives an arc round the person's spot with the person abeam (90° off the heading)
+at a fixed radius, until a run away opens from where it is; then the run and the search go on as today (§28.24-§28.27).
+With the person abeam the line of sight turns at v / r and the distance holds - the collision course (a steady
+bearing, a shrinking distance) cannot happen while they stay put; a moving person is caught by a check every tick.
+
+Nothing else changes: the bridge's keep-out (R34) is the same and already allows it (forward with the person beyond
+±60° of ahead; turns on the spot beyond 15 cm), every other word keeps S4, the run's rules (B: forward only with the
+person ≥ 90° off the heading; `RUN_MAX_S`) stay. Spec 10 gets a correction: S4 relaxed for ESCAPE's pass only.
+
+### 33.2 The pass, step by step
+
+1. **When.** `_start_run` finds no open run option (all lengths and turns, §28.25) and the pass was not tried yet in
+   this ESCAPE, the person seen and fresh (`FRESH_US`), the pessimistic distance `d` ≥ `PASS_M` 0.50 m.
+   Otherwise: as today (search → `no_way`).
+2. **The crawl allowance.** `PersonWatch.velocity(now_us)` (new): the person's floor spot per used picture (from the
+   pose at that picture, as the out-of-view estimate), a straight-line fit over the last `VEL_US` 0.6 s; `None` with
+   fewer than 3 spots or a spread of times under 0.3 s. Its speed `s` (m/s; `None` → 0). **Too fast:** `s` ≥
+   `PASS_TOO_FAST` 0.20 m/s (about the tank's pass speed on an arc, ~20-25 cm/s) → no pass (stay and face, as today).
+3. **The radius.** The tank's centre on a circle round the person's spot `P` (the sighting's floor point) of radius
+   `r = max(r_now, PASS_M + body_half_w + s * REACT_S)` with `r_now` the centre's distance now and `REACT_S` 1.0 s
+   (the person may close this much before a tick's check reacts and the tank turns away). Beyond `PASS_R_MAX` 1.2 m:
+   no pass.
+4. **Which way and how far.** Left (counter-clockwise round `P`) then right; along each, points `Q_k` every
+   `PASS_STEP_DEG` 15° of the arc up to `PASS_MAX_DEG` 180°. A `Q_k` is **the exit** when (a) the arc to it is clear:
+   every 5 cm of arc, `cost.dist_m(point) ≥ body_half_w + keep_out_m`, inside the play area, and its outline not
+   lethal (`outline_cost` < 1 at the body's corners with the heading the tangent); and (b) a run is open from it:
+   `_run_spot` from the pose `(Q_k, away from P)`. The nearer exit of the two sides wins (left on a tie). No exit: no
+   pass. The pass is tried once per ESCAPE (`_passed`).
+5. **Turn to the tangent.** A turn on the spot (`_spin_to`) to the arc's tangent at the tank (the person at +90° for
+   a left pass, -90° for a right one) - `Planner.can_spin(..., blind_spin=True)` as the run's turn; the bridge allows
+   it beyond 15 cm.
+6. **Drive the arc** (`OrbitSkill`, new, in `game_skills.py`): forward at `v_pass` (`Limits.v_min_cms` 18 cm/s, the
+   game's ramp) with `w = v / r` plus two corrections, each tick from the **live** estimate (camera on the person):
+   the radius error (`k_r` * (r - r_meas)) and the bearing error (`k_b` * (±90° - bearing)); `w` capped at the
+   game's turn rate. The camera pans to the person (`_cam_to`, up to `ESCAPE_PAN_DEG` 90; the person sits a little
+   behind abeam with the outward bias). It ends **done** at the exit (the arc angle reached), and **aborted** on the
+   check below, the wall rule (`Progress`), or the person not seen for `LOST_S`.
+7. **The check every tick (the reverse missile rule).** From the live estimate and `velocity`: over the next
+   `LOOK_S` 1.0 s, the tank on its arc and the person moving straight at their velocity, the nearest centre
+   distance less `body_half_w`; **abort** when it is under `PASS_M` - 0.05 m, or the person's bearing comes within
+   `PASS_AHEAD_DEG` 60° of ahead (they moved in front: the keep-out's own ahead), or `d` < `PASS_M` - 0.10 m now.
+   An abort halts, faces them (a `FaceSkill`, as the search) and ends `no_way` ("no way past") - S11's stay and
+   face; the bridge's keep-out and caught stay underneath.
+8. **At the exit** the run starts as today (`_start_run`, its tries cleared: the run options are new from here),
+   then the search back.
+
+The pass counts its forward time with the run's (`RUN_MAX_S` 2.8 s and the bridge's R34.17 count forward time only
+when the person is behind or out of view; on the arc they are in view at the side, so the bridge does not count it -
+the engine does not either). A 180° arc at r 0.75 m is ~2.4 m, ~13 s at 18 cm/s: `PASS_MAX_S` 15 s ends it aborted.
+
+### 33.3 Constants
+
+| Name | Value | Why |
+|---|---|---|
+| `PASS_M` | 0.50 m | the owner: no nearer than 50 cm (pessimistic, from the body's nearest edge - the sidestep's S11 distance) |
+| `PASS_TOO_FAST` | 0.20 m/s | faster than the tank's pass: stay and face (the owner) |
+| `REACT_S` | 1.0 s | the radius allows this long of crawling |
+| `PASS_R_MAX` | 1.2 m | a wider circle is not a pass round them |
+| `PASS_STEP_DEG` / `PASS_MAX_DEG` | 15° / 180° | exits looked for along the arc |
+| `LOOK_S` | 1.0 s | the check's look ahead |
+| `PASS_AHEAD_DEG` | 60° | the person this near ahead: abort (the bridge's keep-out ahead) |
+| `PASS_MAX_S` | 15 s | a pass that takes longer ends aborted |
+| `VEL_US` | 0.6 s | the velocity fit's window |
+
+### 33.4 Classes
+
+```mermaid
+classDiagram
+  class EscapeSkill {
+    +PASS_M = 0.50
+    -_passed : bool
+    -_pass : OrbitSkill
+    -_start_run(now_s, at, inp) SkillOut
+    -_pass_plan(at, inp) PassPlan or None
+    -_passing(now_s, at, inp) SkillOut
+  }
+  class PassPlan {
+    +centre : XY
+    +r : float
+    +side : int  (+1 left, -1 right)
+    +arc_deg : float
+    +exit : XYTh
+  }
+  class OrbitSkill {
+    +plan : PassPlan
+    +tick(now_s, inp) SkillOut
+    -_closing(at, est, vel) bool
+  }
+  class PersonWatch {
+    +velocity(now_us) XY or None
+    -_spots : deque
+  }
+  EscapeSkill --> PassPlan : _pass_plan
+  EscapeSkill --> OrbitSkill : the pass
+  OrbitSkill ..> PersonWatch : SkillInput.person, person_vel
+  EscapeSkill --> RoamSkill : the run (unchanged)
+  EscapeSkill --> FaceSkill : the search, an abort
+```
+
+`SkillInput` gains `person_vel: XY | None` (the World fills it from `PersonWatch.velocity`), so the skill stays pure.
+
+### 33.5 States
+
+```mermaid
+stateDiagram-v2
+  [*] --> watch
+  watch --> back: within 80 cm, in view
+  back --> run: 30 cm or a wall
+  run --> pass: no open run, not passed yet, seen, d >= 50 cm, slow enough, an exit
+  run --> search: a run ended / no open run and no pass
+  pass --> run: the exit reached (run tries cleared)
+  pass --> face_no_way: closing, ahead, too near, lost, a wall, 15 s
+  face_no_way --> [*]: no_way "no way past"
+  search --> [*]: done / lost / no_way
+```
+
+```mermaid
+sequenceDiagram
+  participant E as EscapeSkill
+  participant O as OrbitSkill
+  participant W as World / PersonWatch
+  participant B as bridge keep-out (R34)
+  E->>E: no open run from here
+  E->>W: velocity, the person's spot
+  E->>E: PassPlan (radius, side, exit) or none
+  E->>B: turn on the spot to the tangent (allowed beyond 15 cm)
+  loop each tick
+    O->>W: live estimate, velocity
+    O->>O: closing within 1 s? ahead? too near?
+    O->>B: forward on the arc, camera on the person (forward allowed: person beyond 60 deg of ahead)
+  end
+  O-->>E: done at the exit / aborted
+  E->>E: the run away (today's), then the search back
+```
+
+### 33.6 Tests (to write first)
+
+`test_game_skills.py` (the sim's `SimWorld` person, as today's ESCAPE tests):
+- cornered with the person ahead 70 cm and floor beside them: no run opens, the pass goes round (the person abeam
+  all the way, the pessimistic distance never under 50 cm), then the run and the search; ends `done`.
+- the left side blocked by a box: the pass goes right.
+- no room either side (walls within the radius): no pass, `no_way` as today.
+- the person 45 cm away: no pass (`no_way`).
+- the person crawling at 0.3 m/s: no pass (too fast).
+- the person steps into the arc during the pass (moves 0.3 m/s towards the arc): abort within one tick of the
+  prediction, facing them, `no_way` "no way past"; never nearer than 40 cm.
+- the person moves ahead of the tank (bearing within 60°): abort.
+- lost during the pass (1 s unseen): abort.
+- the pass is tried once per ESCAPE.
+- a run that opens straight away: no pass (today's behaviour unchanged - the existing ESCAPE tests pass as they are).
+`test_person.py`: `velocity` of a spot moving 0.2 m/s along x reads ~(0.2, 0) after 0.6 s; `None` with two spots; a
+still person reads under 0.05 m/s with the distance noise of `sigma_m`.
+The sim case set gains `room2-escape-cornered` (the tank in a corner, the person 70 cm out).

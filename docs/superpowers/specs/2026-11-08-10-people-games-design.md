@@ -125,6 +125,11 @@ and run again.
   during game mode the bridge **holds all motion** (like a catch) until a person presses STOP / starts again - ending
   the program alone is not enough.
 
+- **Correction (owner, 2026-12-23, design-notes §262 / §311): ESCAPE goes round the person.** For ESCAPE only, S4
+  ("never towards") is relaxed for one pass: when no run away is open and there is room, it drives an arc round the
+  person with them abeam, never nearer than **50 cm** (pessimistic), checked every tick against where the person is
+  heading (it stops and faces them when they close in); a crawler faster than the pass (~20 cm/s): stay and face, as
+  S11. The camera stays on the person. AI engine LLD §33. Every other word keeps S4.
 - **Revision 2026-11-13 (owner, design-notes §248): a tight game, the margin counted once.** The rules' numbers are
   on the engine's pessimistic distance (the camera's reading less 2σ, ~20 cm near), so S2's "30 cm" was ~50 cm in
   the room and the tank was cornered at ~50 cm. Now, on the pessimistic distance (typical real ≈ +20 cm; the number

@@ -5119,3 +5119,14 @@ Option 1 of §309: before every floor run, besides `uptime`, check the laptop's 
 `memory_pressure`) and free it (close what is using it) when swap is high or pressure is not normal. The Spec 12
 floor check (Plan M1 Task 5) measures the drive-frame gaps on a laptop with memory free; the keep-alive process
 (§309 option 2) is designed only if 7052s remain then. Next in the order (§306): ESCAPE goes round the person.
+
+## 311. ESCAPE goes round the person: approach A (owner 2026-12-23: "yes")
+
+The owner chose A of three (A: a route round them checked every tick; B: a steering rule only; C: wait for a gap),
+with: no nearer than **50 cm** (pessimistic; S4 relaxed for ESCAPE's pass only, Spec 10 corrected), a crawler faster
+than the pass → stay and face, the camera on the person while passing. My calls in the LLD (AI engine LLD §33, draft
+for the owner's approval): the pass is an orbit with the person abeam at a fixed radius (radius = max(now, 50 cm +
+half the body + speed x 1 s)), left first, exits every 15° of arc up to 180° where a run opens; the person's velocity
+from a straight-line fit of their floor spots over 0.6 s; too fast from 0.20 m/s; the check each tick looks 1 s
+ahead and aborts under 45 cm, with the person within 60° of ahead, under 40 cm now, lost 1 s, a wall or 15 s; an
+abort faces them and ends `no_way` ("no way past"); one pass per ESCAPE; the bridge unchanged.

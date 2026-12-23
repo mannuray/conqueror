@@ -1544,6 +1544,7 @@ async def test_drive_frames_keep_coming_with_real_pictures(monkeypatch: pytest.M
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
     from conqueror_ai.app import word_questions as wq
+    from conqueror_ai.app.models import LocalModels
     from conqueror_ai.app.perception import Perception
     from tests.test_objects_app import GREY_JPEG
     from tests.test_perception import world as cal_world
@@ -1571,8 +1572,7 @@ async def test_drive_frames_keep_coming_with_real_pictures(monkeypatch: pytest.M
         BridgeLink("127.0.0.1", b.ws_port),
         MjpegSource("127.0.0.1", b.stream_port),
         w,
-        Models(),  # type: ignore[arg-type]
-        None,
+        LocalModels(Models(), None),  # type: ignore[arg-type]
         None,
     )
     link = SkillLink(f"ws://127.0.0.1:{b.ws_port}/ws", NAMES.wire())

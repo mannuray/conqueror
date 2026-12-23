@@ -5005,6 +5005,15 @@ Owner: finish the development work first, then run the pending tank and floor ch
    decide. Found: `boxes-explore-s1`'s whole gap (50 s vs 25 s) is one GOTO.NEAR to an `EDGES` spot the bed closed
    off - 5 s waiting for a route, then the ways out, `no_route` after 28 s (today's EXPLORE picks another edge at
    once); a FIND that gives up spends ~11 s on 135 questions (25 `POS`, a MAYBES and a GLIMPSES before every step).
+   Repeats (`2026-12-23-repeat-1..3`, Ubuntu, 3 more runs of 6 cases): every library EXPLORE run loses its time the
+   same way - 1-6 GOTO.NEARs to an EDGES spot ending `no_route` after 24-34 s each (EXPLORE median 2.2-2.5x); the finds
+   1.0-1.4x with no long words (more floor spots driven to: 33-35 cells vs 20-22 in `boxes-find-s0-t0`). Owner
+   2026-12-23 approved ending such a GOTO at once when its route disappears, and the sim's pass rule on 3 runs per case
+   (medians). A traced run then showed the route never disappears: the cost map keeps a way over unseen floor, the
+   planner stops for the thing in front (sonar ~45 cm, not yet on the map), the progress watch calls it stuck after
+   3 s, the ways out run ~5 s, and that repeats 2-3 times before `no way out` (28 s, 30 s, 21 s in one run). So the
+   approved rule would change nothing; the fix goes back to the owner: a GOTO.NEAR to an edge that gets stuck ends
+   `no_route` at once instead of running the ways out.
 2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, draft; §296).
 3. **The drive stalls Spec 12 leaves** (100-226 ms, §296) - profile a run (py-spy), then design.
 4. **Talk to it** - requests turned into Tank Logo by a language model (§264); its own spec.

@@ -28,6 +28,9 @@ SKY_HOLD_US = 1_000_000  # a sky box takes the last measured distance this long 
 RESTART_US = 1_000_000  # a picture this much older than the last: the tank restarted, its clock began again
 PICS_US = 1_000_000  # a sighting's pics: the pictures with the person this far back (design-notes §273)
 PICS_WIRE_MAX = 9  # ... sent capped at this
+VEL_US = 600_000  # the person's velocity: a straight-line fit of their spots this far back (LLD §33.2)
+VEL_SPAN_US = 300_000  # ... over at least this long
+VEL_MIN_SPOTS = 3  # ... and this many spots
 CONFIRM_PICS = 2  # a close sighting in fewer pictures: no block on a blind turn (bridge kConfirmPics, R34.19)
 
 
@@ -155,6 +158,7 @@ class PersonWatch:
     def __init__(self, front_m: float = 0.13) -> None:
         self.front_m = front_m  # the tank's centre to its front edge (Limits.body_front_m)
         self._spot: tuple[float, float] | None = None  # the last sighting's floor point (LLD §28.24)
+        self._spots: deque[tuple[int, tuple[float, float]]] = deque()  # (t_us, spot) for the velocity (§33)
         self._raw: deque[tuple[int, float]] = deque()  # (t_us, raw distance) of the median window
         self._med: deque[tuple[int, float]] = deque()  # (t_us, median) for coming / going
         self._seen: PersonEst | None = None  # the last estimate with the person in sight
@@ -178,6 +182,7 @@ class PersonWatch:
             self._seen = None
             self._ranged = None
             self._spot = None
+            self._spots.clear()
             self._pics.clear()
         self._last_us = t_us
         if cam is None:
@@ -207,6 +212,10 @@ class PersonWatch:
         coming = self._coming(t_us, med)
         self._seen = PersonEst(True, rep, bearing, coming, sure, t_us, r.edge, self._count(t_us), r.reason)
         self._spot = None if at is None else self._point(at, rep, bearing)
+        if self._spot is not None:
+            self._spots.append((t_us, self._spot))
+            while t_us - self._spots[0][0] > VEL_US:
+                self._spots.popleft()
         return self._seen
 
     def _count(self, t_us: int) -> int:
@@ -256,6 +265,20 @@ class PersonWatch:
             a = math.degrees(math.atan2(self._spot[1] - fy, self._spot[0] - fx) - at[2])
             bearing = (a + 180.0) % 360.0 - 180.0
         return PersonEst(False, d, bearing, s.coming, max(0.0, s.sure - gone_s), last, pics=s.pics)
+
+    def velocity(self, now_us: int) -> tuple[float, float] | None:
+        """The person's floor velocity (m/s, the room's frame): a straight-line fit of their spots over the
+        last VEL_US (AI engine LLD §33.2); None with fewer than VEL_MIN_SPOTS or spread over less than
+        VEL_SPAN_US.
+        The spots are pessimistic (§28.2), so a person coming reads at once and one going a little late."""
+        pts = [(t, xy) for t, xy in self._spots if now_us - t <= VEL_US]
+        if len(pts) < VEL_MIN_SPOTS or pts[-1][0] - pts[0][0] < VEL_SPAN_US:
+            return None
+        ts = [(t - pts[0][0]) / 1e6 for t, _ in pts]
+        mt = sum(ts) / len(ts)
+        var = sum((t - mt) ** 2 for t in ts)
+        slope = [sum((t - mt) * xy[k] for t, (_, xy) in zip(ts, pts, strict=True)) / var for k in (0, 1)]
+        return slope[0], slope[1]
 
     def _window(self, t_us: int, d: float) -> float:
         """The nearest over the 0.3 s window (final review I1: a median let a far parent hide a flickering

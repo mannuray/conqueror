@@ -457,6 +457,7 @@ class World:
         now_us = pose.t_us if pose is not None else self._person_us
         at_now = None if pose is None else (pose.x_m, pose.y_m, pose.th_rad)
         person = None if now_us is None else self.person.latest(max(now_us, self._person_us or 0), at_now)
+        vel = None if now_us is None else self.person.velocity(max(now_us, self._person_us or 0))
         if pose is None:
             return make_input(
                 at=None,
@@ -467,6 +468,7 @@ class World:
                 fresh=fresh,
                 glimpses=glimpses,
                 person=person,
+                person_vel=vel,
             )
         if self.area_m is not None and self.area is None:
             self.area = (pose.x_m, pose.y_m, self.area_m)
@@ -491,6 +493,7 @@ class World:
             fresh=fresh,
             glimpses=glimpses,
             person=person,
+            person_vel=vel,
             prev_costs=self._costs,
         )
         self._costs = inp.costs

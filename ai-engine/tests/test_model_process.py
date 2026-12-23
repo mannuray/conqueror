@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from conqueror_ai.adapters import model_process
-from conqueror_ai.adapters.model_process import ModelClient, ModelSpec, Result
+from conqueror_ai.adapters.model_process import ModelClient, ModelSpec, Reply, Result
 from conqueror_ai.app.models import ModelError, ModelsDown
 from conqueror_ai.domain.vocabulary import Vocabulary
 from tests.model_fakes import RAMP
@@ -210,5 +210,120 @@ async def test_the_event_loop_is_free_while_the_child_works() -> None:
             late.append(time.monotonic() - t - 0.005)
         await waiting
         assert len(late) > 20 and max(late) < 0.020
+    finally:
+        await c.close()
+
+
+# ---- teaching while pictures stream (final review C1 / I1 / I2 / I3)
+
+
+def names(out: object) -> list[str]:
+    from conqueror_ai.app.models import ModelOut
+
+    assert isinstance(out, ModelOut)
+    return [d.cls for d in out.dets]
+
+
+async def test_a_late_reply_never_answers_the_waiting_request(boxes: ModelClient) -> None:
+    loop = asyncio.get_running_loop()
+    fut: asyncio.Future[Reply] = loop.create_future()
+    boxes._waiting = (7, fut)  # pyright: ignore[reportPrivateUsage]
+    boxes.on_reply(Result(id=6, slot=0, dets=[], has_inv=False))  # the timed-out request's reply
+    assert not fut.done()
+    mine = Result(id=7, slot=1, dets=[], has_inv=False)
+    boxes.on_reply(mine)
+    assert fut.done() and fut.result() is mine
+    boxes._waiting = None  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_prepare_waits_for_the_picture_in_flight() -> None:
+    c = await started("busy")
+    try:
+        picture = asyncio.create_task(c.run(RGB, None, depth=False))
+        await asyncio.sleep(0.05)  # the picture is in the child
+        await c.prepare(Path("cup"), VOCAB)
+        assert names(await picture) == ["busy"]
+        await c.switch()
+        assert names(await c.run(RGB, None, depth=False)) == ["cup"]
+    finally:
+        await c.close()
+
+
+async def test_a_switch_during_a_picture_reaches_the_child() -> None:
+    c = await started("busy")
+    try:
+        await c.prepare(Path("cup"), VOCAB)
+        picture = asyncio.create_task(c.run(RGB, None, depth=False))
+        await asyncio.sleep(0.05)
+        await c.switch()
+        assert names(await picture) == ["busy"]
+        assert names(await c.run(RGB, None, depth=False)) == ["cup"]
+    finally:
+        await c.close()
+
+
+async def test_a_teach_while_pictures_stream_changes_the_detector() -> None:
+    """The live loop: a picture as soon as the last one is done, and the teach between."""
+    c = await started("busy")
+    seen: list[list[str]] = []
+    stop = asyncio.Event()
+
+    async def stream() -> None:
+        while not stop.is_set():
+            try:
+                seen.append(names(await c.run(RGB, None, depth=False)))
+            except ModelsDown:
+                await asyncio.sleep(0.01)
+
+    task = asyncio.create_task(stream())
+    try:
+        await asyncio.sleep(0.4)
+        await c.prepare(Path("cup"), VOCAB)
+        await asyncio.sleep(0.1)
+        await c.switch()
+        n = len(seen)
+        end = time.monotonic() + 5
+        while len(seen) < n + 2:
+            assert time.monotonic() < end
+            await asyncio.sleep(0.05)
+        assert seen[-1] == ["cup"]
+    finally:
+        stop.set()
+        await task
+        await c.close()
+
+
+async def test_a_restarted_child_keeps_the_taught_word(boxes: ModelClient) -> None:
+    await boxes.prepare(Path("cup"), VOCAB)
+    await boxes.switch()
+    os.kill(boxes.pid, signal.SIGKILL)
+    await asyncio.sleep(0.3)
+    await ready_again(boxes)
+    assert names(await boxes.run(RGB, None, depth=False)) == ["cup"]
+
+
+async def test_a_switch_after_a_restart_still_changes_the_detector(boxes: ModelClient) -> None:
+    """Prepared in one child, switched in the next: the next child never had the word loaded."""
+    await boxes.prepare(Path("cup"), VOCAB)
+    os.kill(boxes.pid, signal.SIGKILL)
+    await asyncio.sleep(0.3)
+    await ready_again(boxes)
+    await boxes.switch()
+    assert names(await boxes.run(RGB, None, depth=False)) == ["cup"]
+
+
+async def test_a_switch_while_a_child_starts_reaches_it() -> None:
+    """The restart's child is loading the old word when the switch comes: it must not stay with it."""
+    c = await started("slowload")
+    try:
+        await c.prepare(Path("cup"), VOCAB)
+        os.kill(c.pid, signal.SIGKILL)
+        end = time.monotonic() + 10
+        while c.state != "starting":
+            assert time.monotonic() < end, c.state
+            await asyncio.sleep(0.01)
+        await c.switch()
+        await ready_again(c)
+        assert names(await c.run(RGB, None, depth=False)) == ["cup"]
     finally:
         await c.close()

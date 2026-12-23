@@ -21,7 +21,7 @@ import multiprocessing as mp
 import signal
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, replace
 from multiprocessing import resource_tracker, shared_memory
 from multiprocessing.connection import Connection
@@ -246,7 +246,10 @@ class ModelClient:
         self._waiting: tuple[int, asyncio.Future[Reply]] | None = None
         self._next_id = 0
         self._slot = 0
-        self._prepared: tuple[Path, Vocabulary] | None = None
+        self._prepared: tuple[Path, Vocabulary, int] | None = None  # model, vocab, the child that loaded it
+        self._turn = asyncio.Lock()  # one request in the pipe; a teach waits for the picture in flight
+        self._teaching = 0  # teach requests waiting for their turn: pictures are skipped meanwhile
+        self._child = 0  # counts the children started
         self._failures: deque[float] = deque()
         self._restart_task: asyncio.Task[None] | None = None
         self._said_s = -math.inf
@@ -284,12 +287,14 @@ class ModelClient:
             raise ModelsDown(self.state, failed=False)
         if rgb.shape != (H, W, 3) or rgb.dtype != np.uint8:
             raise ModelsDown("size", failed=False)
-        if self._waiting is not None:  # one picture in flight (§32.3)
+        if self._turn.locked() or self._teaching:  # one picture in flight (§32.3), a teach goes next
             raise ModelsDown("busy", failed=False)
         assert self._pics is not None and self._deps is not None
-        slot, self._slot = self._slot, 1 - self._slot
-        np.copyto(self._pics[slot], rgb)
-        reply = await self._ask(lambda i: Picture(i, slot, cam, depth and self.has_depth), PICTURE_LIMIT_S)
+        async with self._turn:
+            slot, self._slot = self._slot, 1 - self._slot
+            np.copyto(self._pics[slot], rgb)
+            want = depth and self.has_depth
+            reply = await self._ask(lambda i: Picture(i, slot, cam, want), PICTURE_LIMIT_S)
         if isinstance(reply, Failed):
             raise ModelsDown(f"failed: {reply.msg}", failed=True)
         if not isinstance(reply, Result):
@@ -304,33 +309,35 @@ class ModelClient:
         return ModelOut(reply.dets, inv)
 
     async def prepare(self, model: Path, vocab: Vocabulary) -> None:
-        if self.state != "ready" or self._waiting is not None:
-            raise ModelError(f"the picture models are {self.state} - try again in a minute")
-        self.state = "loading"
-        try:
-            reply = await self._ask(lambda i: Prepare(i, model, vocab), LOAD_LIMIT_S)
-        except ModelsDown as e:
-            raise ModelError(f"the picture models stopped while loading it ({e.reason})") from None
-        finally:
-            if self.state == "loading":
-                self.state = "ready"
-        if isinstance(reply, Failed):
-            raise ModelError(reply.msg)
-        self._prepared = (model, vocab)
+        async with self._teach_turn():
+            if self.state != "ready":
+                raise ModelError(f"the picture models are {self.state} - try again in a minute")
+            await self._load(model, vocab)
+            self._prepared = (model, vocab, self._child)
 
     async def switch(self) -> None:
+        """Never dropped: the spec takes the word first, so a child that starts later loads it; a child
+        that is ready gets it now (loaded again if it is not the child that prepared it)."""
         if self._prepared is None:
             return
-        model, vocab = self._prepared
+        model, vocab, child = self._prepared
         self._prepared = None
-        self.spec = replace(
-            self.spec, model=model, vocab=vocab
-        )  # a restarted child loads the taught word too
-        await self._quietly(lambda i: Switch(i))
+        self.spec = replace(self.spec, model=model, vocab=vocab)
+        async with self._teach_turn():
+            if self.state != "ready":
+                return  # starting (_spawn sees the new spec), restarting or down: the next child loads it
+            # a child that fails here restarts with the spec
+            with contextlib.suppress(ModelsDown, ModelError):
+                if child != self._child:
+                    await self._load(model, vocab)
+                await self._ask(lambda i: Switch(i), PICTURE_LIMIT_S)
 
     async def discard(self) -> None:
         self._prepared = None
-        await self._quietly(lambda i: Discard(i))
+        async with self._teach_turn():
+            if self.state == "ready":
+                with contextlib.suppress(ModelsDown):
+                    await self._ask(lambda i: Discard(i), PICTURE_LIMIT_S)
 
     async def close(self) -> None:
         if self._closed:
@@ -371,12 +378,28 @@ class ModelClient:
         finally:
             self._clear_waiting(rid)
 
-    async def _quietly(self, make: Callable[[int], object]) -> None:
-        """Switch / Discard: a child that is not ready gets the spec's detector when it starts anyway."""
-        if self.state != "ready" or self._waiting is not None:
-            return
-        with contextlib.suppress(ModelsDown):
-            await self._ask(make, PICTURE_LIMIT_S)
+    @contextlib.asynccontextmanager
+    async def _teach_turn(self) -> AsyncGenerator[None]:
+        """A teach request waits for the picture in flight (at most PICTURE_LIMIT_S); pictures wait for it."""
+        self._teaching += 1
+        try:
+            async with self._turn:
+                yield
+        finally:
+            self._teaching -= 1
+
+    async def _load(self, model: Path, vocab: Vocabulary) -> None:
+        """The child loads a detector for the word beside the one it uses. ModelError: it could not."""
+        self.state = "loading"
+        try:
+            reply = await self._ask(lambda i: Prepare(i, model, vocab), LOAD_LIMIT_S)
+        except ModelsDown as e:
+            raise ModelError(f"the picture models stopped while loading it ({e.reason})") from None
+        finally:
+            if self.state == "loading":
+                self.state = "ready"
+        if isinstance(reply, Failed):
+            raise ModelError(reply.msg)
 
     def _on_readable(self) -> None:
         conn = self._conn
@@ -405,12 +428,22 @@ class ModelClient:
     # ---- the child's life
 
     async def _spawn(self) -> None:
+        """A child from the spec; started again if a switch changed the spec while it loaded."""
+        while True:
+            spec = self.spec
+            await self._spawn_one(spec)
+            if self.spec is spec:
+                return
+            await self._stop_child(gently=True)
+
+    async def _spawn_one(self, spec: ModelSpec) -> None:
         assert self._loop is not None and self._pics_block is not None and self._deps_block is not None
         self.state = "starting"
+        self._child += 1
         parent, child = self._ctx.Pipe(duplex=True)
         proc = self._ctx.Process(
             target=serve_models,
-            args=(child, self.spec, self._pics_block.name, self._deps_block.name),
+            args=(child, spec, self._pics_block.name, self._deps_block.name),
             name="cq-models",
             daemon=True,
         )
@@ -428,7 +461,8 @@ class ModelClient:
         if isinstance(said, Failed):
             raise RuntimeError(f"the picture models did not load: {said.msg}")
         self.has_detector, self.has_depth = said.has_detector, said.has_depth
-        self.state = "ready"
+        if self.spec is spec:
+            self.state = "ready"
 
     def _child_died(self) -> None:
         if self._ready is not None and not self._ready.done():  # starting: _spawn says it

@@ -5704,3 +5704,33 @@ ESCAPE is simulated.) LLD §33 approved by the owner 2026-12-23 ("yes").
   the pass matters only when every direction within ±80° of away is blocked.
 - **For the floor check:** a back-off that ends a few cm from a wall leaves no pass (the arc's first stretch slides
   along it and the body rule refuses it); find a corner where the sides are blocked but room opens beside the person.
+
+### 33.8 Final review corrections (2026-12-24, before merge)
+
+The branch's review found that the orbit as written in §33.2 step 6 cannot be driven, and three more faults; the
+owner's choices (A, 50 cm pessimistic, a faster crawler stays and faces, the camera on them) are unchanged.
+- **C1 - the pass speed.** At `v_min` (18 cm/s) the inner track would run under its slowest smooth speed
+  (`inner_min_cms` 17.7), so the ramp clamps any arc to `r_min_m(18)` = 5.7 m (1.8°/s): the tank drove the tangent
+  line, ~25-40 cm outside the arc checked on the map, and every pass beyond ~45° ended lost. Now the pass drives at
+  **`v_pass` = the slowest speed whose tightest arc `r_min_m(v)` is at most `PASS_ARC_SPARE` 0.8 x r** (room for the
+  corrections): `v = inner_min * R / (R - track/2)` with `R = 0.8 r` - ~22 cm/s at r 0.62 m, ~19 cm/s at 1.5 m -
+  never above the game cap (above it, or under `r_floor_m`: no pass). `_closing` predicts at the same speed.
+  The turn rate is capped at **`PASS_W_MAX` 40°/s**, under `GATE_DPS` (45), so pictures keep coming while passing.
+- **C1 / I3 - the map each tick.** Each tick the command's roll-out (`curves.roll_out`, the ramp's next
+  `horizon_s`) must pass the body rule (`Footprint.allowed`) and miss lethal cells (obstacles, outside the play area);
+  else abort "no room on the arc" - the live centre moves with the person, so the arc driven is not the arc planned.
+- **I1 - the abeam bearing from the centre.** The bearing term used `Sight.bearing` (from the front edge, 13 cm ahead
+  of the centre): on a true orbit it reads 90° + atan(0.13 / r), 98-102°, so the term turned the tank in all the way
+  round. It is now the bearing from the tank's centre (`Sight.heading(at) - th`), whose abeam is exactly 90°.
+- **I2 - noise.** A still person's spot jitters with the range; a fitted speed under **`VEL_FLOOR` 0.10 m/s** counts
+  as still in the check, and the "closing in" / "too near" aborts need **`PASS_CONFIRM` 3 ticks in a row** (~0.3 s;
+  a real crawler at 0.25 m/s closes ~8 cm in that time, inside the 5 cm + `REACT_S` margins).
+- **I4 - a fresh sighting after the turn.** The turn to the tangent skips pictures (`GATE_DPS`); the orbit stands
+  still until a sighting newer than the turn's end (at most `LOST_S`, else aborted lost), as FACE's `_turned_at`.
+- **`PASS_R_MAX` 1.2 → 1.5 m** (re-graded from the review's minor): a back-off from the 80 cm trigger leaves the tank
+  ~1.2-1.25 m from the person's spot, so 1.2 m made the common case "no pass". At 1.5 m a 180° arc is ~4.7 m (~25 s):
+  `PASS_MAX_S` 15 → **30 s**.
+- Tests added first: the orbit drives 90° at the minimum radius and 150° at 0.9 m with the radius within 3 cm and the
+  edge gap never under `PASS_M` - 0.02; with seeded range noise (3 cm) and velocity noise (0.05 m/s) it completes; a
+  box on the arc's way aborts "no room on the arc"; it waits for a sighting newer than the turn; a full pass through
+  `EscapeSkill` of 75° or more.

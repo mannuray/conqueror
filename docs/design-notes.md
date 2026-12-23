@@ -5136,3 +5136,5 @@ abort faces them and ends `no_way` ("no way past"); one pass per ESCAPE; the bri
   run opens - the person's velocity from their spots, an arc with them abeam (92-103° in the harness), the 1 s check
   each tick, then today's run and search; an abort faces them, `no_way` "no way past". Floor check with an adult
   pending (a corner whose sides are blocked; a back-off that ends against a wall leaves no pass).
+- Owner 2026-12-24: "yes" - `plan-g5-escape-pass` merged into main (1460 passed, 1 skipped). Floor check with an adult
+  with the tank checks. Next in the order (§306): Talk to it (§264), its own spec - design discussion started.

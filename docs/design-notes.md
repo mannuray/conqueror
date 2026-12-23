@@ -5014,9 +5014,20 @@ Owner: finish the development work first, then run the pending tank and floor ch
    3 s, the ways out run ~5 s, and that repeats 2-3 times before `no way out` (28 s, 30 s, 21 s in one run). So the
    approved rule would change nothing; the fix goes back to the owner: a GOTO.NEAR to an edge that gets stuck ends
    `no_route` at once instead of running the ways out.
-2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, draft; §296).
+2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, approved 2026-12-23; AI engine LLD §32; §296, §308).
 3. **The drive stalls Spec 12 leaves** (100-226 ms, §296) - profile a run (py-spy), then design.
 4. **Talk to it** - requests turned into Tank Logo by a language model (§264); its own spec.
 5. **ESCAPE goes round the person** (§262) - last.
 Waiting for the floor checks, not development: deleting the old engine words (AI engine LLD §31.5), the stored
 missions.
+
+## 308. Spec 12 approved; its LLD drafted (owner 2026-12-23: "yes")
+
+(Numbered §308: the `lib-speed` branch holds §307, the library's speed.)
+- The owner approved Spec 12 as written (the models in a child process, pictures over shared memory, one in
+  flight, the teach in prepare / switch / discard, skipped pictures never reach the World, at most 3 restarts in
+  60 s). Its LLD is AI engine LLD §32, draft for the owner's approval; the plan follows it.
+- My calls in the LLD: a `Models` port with two adapters (`LocalModels` in the process for tests and offline tools,
+  `ModelClient` for the live tools); `decode` stays in the engine (`cv2.imdecode` releases the GIL; the floor probe
+  decides); the child sends the depth at the model's 518 x 392 and the engine resizes it; `World` / `MapRun` get
+  `depth_elsewhere` instead of a `DepthFn` in the live tools; a first start may take 60 s (CoreML's first compile).

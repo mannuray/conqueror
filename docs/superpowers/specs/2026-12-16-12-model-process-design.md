@@ -1,6 +1,6 @@
 # Spec 12 - The picture models in their own process
 
-Status: draft for the owner's approval (2026-12-16). Source: design-notes §295. A builder check (2026-12-16) asked four questions; each is settled below as my call (§4.2a, §4.2b, §4.3).
+Status: approved by the owner (2026-12-23, design-notes §308); drafted 2026-12-16. Source: design-notes §295. A builder check (2026-12-16) asked four questions; each is settled below as my call (§4.2a, §4.2b, §4.3).
 
 ## 1. Why
 

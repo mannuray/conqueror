@@ -5190,3 +5190,257 @@ classDiagram
   _Move --> SearchBook
   GotoMove --|> _Move
 ```
+
+## 32. The picture models in their own process (Spec 12; design-notes §295-§296, §308 — draft for the owner's approval)
+
+Spec: `docs/superpowers/specs/2026-12-16-12-model-process-design.md` (approved 2026-12-23). The detector
+(YOLO-World + the colour ball finder) and the depth model (Depth Anything V2 Small) leave the engine's process: a
+child process loads them and serves one picture at a time, so CoreML's `predict` never holds the event loop's GIL.
+Nothing else changes: the same boxes, the same depth array, the same map, words, recordings and `--replay`; the
+300 ms deadman, the link-loss stop and every safety rule stay exactly as they are.
+
+### 32.1 What changes
+
+| Where | Today | After |
+|---|---|---|
+| `Perception` | `det: Detector`, `depth: DepthFn`, each called with `asyncio.to_thread` | one `models: Models`; `await models.run(rgb, cam, depth=want)` |
+| `Perception.reload_detector` | swaps the detector object | gone; the teach goes through `Models.prepare / switch / discard` |
+| `PageHub.apply_words` | `make_detector` in a thread, then `reload_detector` | `prepare` → `set_things` → `switch` (refused: `discard`) |
+| `World` / `MapRun` | holds the `DepthFn`; `depth_due*` ask "is there one?" | also `depth_elsewhere: bool` - the live tools pass `depth=None, depth_elsewhere=models.has_depth`; offline (replays, `cq-map FOLDER`) keep the `DepthFn` |
+| `DepthCoreml` | `infer` = resize in, predict, resize out | `infer_raw` (resize in, predict: 518 x 392) + `infer` (that, resized back) for the offline tools |
+| `objects.detectors()` | builds the detector and the floor classes | the floor classes move to `floor_classes(vocab, balls_path)`; `detectors()` calls it |
+| `cq-drive serve`, `cq-drive`, `cq-map --live`, `cq-objects --live` | load the models in the engine | `start_models(spec)` → a `ModelClient` (one helper, one code path) |
+| the sim (`SimPerception`) | `reload_detector` does nothing | the same three steps, doing nothing (no models in the sim) |
+
+Offline tools (replays, `person_test`, `person_walk`, calibration) keep calling the models in the process: no event
+loop to protect.
+
+### 32.2 Classes
+
+- **`Models`** (port, `app/models.py`, `typing.Protocol`) - what Perception and PageHub need:
+  - `has_detector: bool`, `has_depth: bool`
+  - `async run(rgb: NDArray[uint8], cam: CameraModel | None, depth: bool) -> ModelOut` - raises `ModelsDown`
+    when there is no result for this picture (the child died, timed out, is loading, or is given up)
+  - `async prepare(model: Path, vocab: Vocabulary) -> None` - raises `ModelError(msg)` (a bad model: nothing changed)
+  - `async switch() -> None`, `async discard() -> None`
+  - `async close() -> None`
+- **`ModelOut`** (frozen dataclass): `dets: list[Detection]`, `inv: NDArray[float32] | None` (the picture's size,
+  as `DepthFn` gives it today).
+- **`ModelSpec`** (frozen dataclass, pickled to the child): `model: Path`, `vocab: Vocabulary`, `balls: Path`,
+  `depth_model: Path | None`. The child builds the detector with today's `detectors(model, vocab, balls)` and the
+  depth with `load_depth(depth_model)` - the same code as now, in the other process.
+- **`LocalModels(det, depth, make_detector)`** (`app/models.py`): the in-process `Models`, as today
+  (`asyncio.to_thread`); Perception's and PageHub's tests use it with fakes, so the suite needs no child.
+- **`ModelClient(spec)`** (`adapters/model_process.py`): the engine's side. Starts the child (`multiprocessing`,
+  context `spawn`), owns the shared memory and the pipe, matches replies to requests, restarts the child (§32.5).
+- **`ModelServer`** (same module; `serve_models(conn, spec, shm_names)` is the child's entry point): loads the
+  models, says `Ready`, then serves requests one at a time, in order, until its pipe closes.
+- **`Slots`** (same module): the two shared-memory blocks and their two slots each way (§32.3).
+- Messages (frozen dataclasses, pickled over the pipe): `Ready(has_detector, has_depth)`, `Picture(id, slot, h, w,
+  cam, depth)`, `Result(id, slot, dets, has_inv)`, `Failed(id, msg)`, `Prepare(id, model, vocab)`, `Switch(id)`,
+  `Discard(id)`, `Done(id)`.
+
+```mermaid
+classDiagram
+    class Models {
+        <<Protocol>>
+        +has_detector: bool
+        +has_depth: bool
+        +run(rgb, cam, depth) ModelOut
+        +prepare(model, vocab)
+        +switch()
+        +discard()
+        +close()
+    }
+    class ModelOut {
+        +dets: list~Detection~
+        +inv: ndarray | None
+    }
+    class LocalModels {
+        -det: Detector | None
+        -depth: DepthFn | None
+        -make_detector
+        -pending: Detector | None
+    }
+    class ModelClient {
+        -spec: ModelSpec
+        -proc: Process
+        -conn: Connection
+        -slots: Slots
+        -waiting: dict~int, Future~
+        -state: str
+        -restarts: deque~float~
+        +start() awaits Ready
+    }
+    class ModelServer {
+        -det: Detector | None
+        -next_det: Detector | None
+        -depth: DepthCoreml | None
+        +serve()
+    }
+    class ModelSpec {
+        +model: Path
+        +vocab: Vocabulary
+        +balls: Path
+        +depth_model: Path | None
+    }
+    class Slots {
+        +pictures: SharedMemory
+        +depths: SharedMemory
+        +write_picture(slot, rgb)
+        +read_depth(slot) ndarray
+    }
+    class Perception {
+        -models: Models
+        +_picture()
+    }
+    class PageHub {
+        -models: Models
+        +apply_words(vocab, model)
+    }
+    Models <|.. LocalModels
+    Models <|.. ModelClient
+    Models ..> ModelOut
+    Perception --> Models
+    PageHub --> Models
+    ModelClient --> Slots
+    ModelClient --> ModelSpec
+    ModelClient ..> ModelServer : spawns, pipe + shared memory
+    ModelServer --> Slots
+```
+
+### 32.3 What crosses, and how
+
+- **Pictures in:** one `SharedMemory` block of 2 slots x 640 x 480 x 3 `uint8` (1.8 MB). The engine copies the
+  decoded picture into the free slot (`np.copyto`, releases the GIL) and sends a `Picture` message with the slot,
+  the size and the `CameraModel` (a dataclass of numbers and the `Calibration`; pickled - a few hundred bytes).
+  A picture of another size is refused by the engine before sending (`ModelsDown("size")`) - the camera sends VGA.
+- **Depth out:** a second block of 2 slots x 392 x 518 `float32` (1.6 MB). The child writes the model's raw output
+  (`DepthCoreml.infer_raw`); the engine resizes it to the picture's size with `cv2.resize` (releases the GIL) and
+  `astype(float64)` as `load_depth`'s function does today, so `inv` is the same array as now.
+- **Boxes out:** in the `Result` message itself (a short list of `Detection`s, pickled).
+- **The pipe:** `multiprocessing.Pipe(duplex=True)`. The engine reads it with `loop.add_reader(conn.fileno())`:
+  when readable, one `conn.recv()` (a small message; no thread blocked on it) and the matching future is resolved.
+  A reply whose id is not waited for (a timed-out request) is dropped.
+- **One picture in flight (Spec 12 §4.2a):** Perception sends the next picture only after the last one's reply; the
+  second slot each way only keeps a buffer from being rewritten while it is read, never pipelining.
+- **`decode` stays in the engine** (Spec 12 §7, my call): the engine needs the RGB for the map and the feed
+  anyway; `decode` runs in a thread (`cv2.imdecode` releases the GIL). The floor check's probe says whether it matters.
+
+### 32.4 One picture, and teaching a word
+
+```mermaid
+sequenceDiagram
+    participant P as Perception (event loop)
+    participant C as ModelClient
+    participant S as ModelServer (child)
+    participant W as World
+    P->>P: decode (thread)
+    P->>C: run(rgb, cam, depth=due)
+    C->>C: copy rgb into slot k
+    C->>S: Picture(id, k, cam, depth)
+    Note over P,C: the loop is free: drive frames, telemetry, questions
+    S->>S: detect (YOLO-World + balls), depth infer_raw into depth slot k
+    S-->>C: Result(id, k, dets, has_inv)
+    C->>C: cv2.resize depth slot k to 640x480
+    C-->>P: ModelOut(dets, inv)
+    P->>W: on_picture (under the guard), then see (thread), apply
+    alt no reply in 2 s, or the child died
+        C-->>P: raises ModelsDown
+        P->>P: a failed picture (the word gets its error, design-notes §291)
+        C->>S: kill, start a new child (§32.5)
+    end
+```
+
+```mermaid
+sequenceDiagram
+    participant H as PageHub.apply_words
+    participant C as ModelClient
+    participant S as ModelServer
+    participant B as bridge
+    H->>H: floor_classes(vocab, balls) - in the engine, no model
+    H->>C: prepare(model, vocab) (30 s limit)
+    C->>S: Prepare - load the new detector beside the old
+    alt the model is bad (vocab.check_model)
+        S-->>C: Failed(msg)
+        C-->>H: raises ModelError: the teach fails, nothing changed
+    end
+    S-->>C: Done
+    H->>B: set_things(names)
+    alt refused (ThingsRefused)
+        H->>C: discard() - the old detector stays (review M7)
+    else accepted
+        H->>C: switch() - the new detector from the next picture
+        H->>H: names, world.set_floor_classes, the pages' list
+    end
+```
+
+While the child loads in `prepare`, a picture gets `ModelsDown("loading")` at once (not queued): it is skipped
+(§32.5). Teaching is refused while a word runs, so between words only the person estimate ages.
+
+### 32.5 Failures, skipped pictures and restarts
+
+- **A skipped picture** (`ModelsDown`): Perception returns the reason `"no model"`; the picture never reaches
+  `world.on_picture`, never pokes the person stream, and does not set `last_picture_s` - so the person estimate only
+  ages (the bridge's hold on an old estimate covers the games) and a moving word ends `stale` on its own rules. The
+  feed still gets the raw picture with no boxes, so `/ai` shows the camera is alive.
+- **The first failure** (the child died, or no reply in `PICTURE_LIMIT_S` = 2.0 s) is a failed picture:
+  `ModelsDown` is raised as an error, as `picture_failed` is today (design-notes §291), and the reader gets it once;
+  the pictures after it are skipped until the child is ready again.
+- **Restart:** the client kills the child (`terminate`, then `kill` after 1 s), drops the waiting futures, and
+  starts a new one; its `Ready` comes after the models load (~3 s; `START_LIMIT_S` = 60 s for a first CoreML
+  compile). At most `RESTARTS` = 3 in `RESTART_WINDOW_S` = 60 s; then the client is **down**: every picture is
+  skipped, moves end `stale`, questions that need sightings answer "not seen", the engine log says so once a minute,
+  and a start is tried again after 60 s. No new page or feed field (Spec 12 §4.3).
+- **Start-up:** `start_models` awaits `Ready`; `cq-drive serve` says it is ready only after it, as it waits for the
+  models today. A child that never says `Ready` in 60 s is the same error a missing model is today (said, and the
+  engine runs without that model - `Ready` says which models loaded).
+- **Stop:** `close()` on Ctrl-C and at the end: closes the pipe, joins the child for 2 s, kills it, unlinks the
+  shared memory. The child also ends when `recv` raises `EOFError` (the engine died); the shared-memory blocks are
+  created by the engine and unlinked by it (the child only attaches).
+
+```mermaid
+stateDiagram-v2
+    [*] --> STARTING
+    STARTING --> READY: Ready
+    STARTING --> RESTARTING: died, or 60 s
+    READY --> READY: Picture / Result
+    READY --> LOADING: prepare()
+    LOADING --> READY: Done / Failed
+    READY --> RESTARTING: died, or no reply in 2 s
+    LOADING --> RESTARTING: died, or 30 s
+    RESTARTING --> STARTING: under 3 restarts in 60 s
+    RESTARTING --> DOWN: 3 restarts in 60 s
+    DOWN --> STARTING: after 60 s
+    READY --> [*]: close()
+    DOWN --> [*]: close()
+```
+
+In every state but READY, `run` raises `ModelsDown` at once.
+
+### 32.6 Tests
+
+- `test_model_process.py` (a real `spawn` child; the child's `ModelSpec` names a fake detector and a fake depth via
+  a test hook - `ModelSpec.fake: str | None`, only the tests set it, never a CLI):
+  - `run` gives the same `ModelOut` as `LocalModels` with the same fakes (boxes equal, depth `allclose`);
+  - a reply with an old id is dropped, the waiting request still gets its own;
+  - the child killed mid-request: that `run` raises `ModelsDown`, a later `run` works after the restart;
+  - a fake that sleeps 3 s: `run` raises within 2.2 s; 3 such in 60 s: DOWN, every `run` raises at once;
+  - `prepare` + `switch`: the next picture uses the new detector; `discard`: the old one stays; a bad model's
+    `prepare` raises `ModelError` and the next picture uses the old one;
+  - `close` ends the child and unlinks the shared memory (no leaked block).
+- `test_perception.py` with `LocalModels` / a fake `Models`: a `ModelsDown` picture never reaches the World, does not
+  set `last_picture_s`, still reaches the feed; the first failure raises to the reader once.
+- `test_serve.py` (the teach, as its `apply_words` tests do now): the order - `prepare` fails → nothing changed; `set_things` refused → `discard`, the old
+  names stay; accepted → `switch`, then names and floor classes.
+- `test_world.py`: `depth_elsewhere=True` with `depth=None` gives the same `depth_due_next()` as a `DepthFn`.
+- Slow (`@pytest.mark.models`, needs the model files, not in the default run): 20 pictures through the real child;
+  the event loop's lateness on a 5 ms sleep stays under 15 ms at p95 (today ~100 ms), and the boxes and depth equal
+  the in-process models'.
+
+### 32.7 The floor check (Spec 12 §6)
+
+The §292 / §295 runs again on the tank: `GOTO.FOR [0 100] 10` with `EDGES` alongside, `WANDER 30`, `FIND "ball`,
+`follow_game`. Pass: no 7052; the drive ticks' longest gap well under 300 ms (target under 150 ms);
+`PYTHONASYNCIODEBUG` slow steps under 100 ms; FIND reaches the ball. Then the probe measures what stalls remain
+(seeing, the tick) - the next item (design-notes §306 item 3).

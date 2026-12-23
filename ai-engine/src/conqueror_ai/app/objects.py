@@ -202,24 +202,28 @@ def report(res: ReplayResult) -> str:
 async def run_live(
     host: str,
     cal: Calibration,
-    det: Detector,
-    floor_classes: frozenset[str],
-    depth: DepthFn | None = None,
+    model: Path,
+    vocab: Vocabulary,
+    balls: Path,
+    depth_model: Path | None = None,
     cfg: MapConfig | None = None,
 ) -> None:
     """The tank through Perception (LLD §19.5): telemetry and the newest picture; the detector and the depth
-    model in worker threads (latest picture wins); boxes, depth, marks, the angle and the plan to the view."""
+    model in their own process (LLD §32; latest picture wins); boxes, depth, marks, the angle and the plan to
+    the view."""
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
     from conqueror_ai.adapters.rerun_view import RerunView
-    from conqueror_ai.app.models import LocalModels
+    from conqueror_ai.app.models import start_models
     from conqueror_ai.app.perception import Perception
     from conqueror_ai.app.world import World
     from conqueror_ai.domain.drive.limits import Limits
 
     view = RerunView(spawn=True)
-    world = World(cal, cfg or MapConfig(), depth, floor_classes, {}, Limits(), None)
-    p = Perception(BridgeLink(host), MjpegSource(host), world, LocalModels(det, depth), None)
+    models = await start_models(model, vocab, balls, depth_model)
+    floor = floor_classes(vocab, balls)
+    world = World(cal, cfg or MapConfig(), None, floor, {}, Limits(), None, depth_elsewhere=models.has_depth)
+    p = Perception(BridgeLink(host), MjpegSource(host), world, models, None)
     stop = asyncio.Event()
     p.start(stop)
     try:
@@ -243,6 +247,7 @@ async def run_live(
     finally:
         stop.set()
         await p.close()
+        await models.close()
 
 
 def detector_words() -> tuple[Path, Vocabulary]:
@@ -272,6 +277,24 @@ def floor_classes(vocab: Vocabulary, balls_path: Path) -> frozenset[str]:
     return vocab.floor_classes | frozenset(f"ball:{b.name}" for b in load_balls(balls_path))
 
 
+def load_models(spec: ModelSpec) -> Loaded:
+    """The model process's real models (AI engine LLD §32.2): today's detector and the depth model's raw
+    output; a depth model that is missing or does not load is said, and left out, as `load_depth` does."""
+    det = None if spec.model is None else detectors(spec.model, spec.vocab, spec.balls)[0]
+    if spec.depth_model is None:
+        return det, None
+    if not spec.depth_model.exists():
+        print(f"no depth model at {spec.depth_model} - running without depth")
+        return det, None
+    from conqueror_ai.adapters.depth_coreml import DepthCoreml
+
+    try:
+        return det, DepthCoreml(spec.depth_model).infer_raw
+    except Exception as e:  # a broken file or a CoreML error
+        print(f"the depth model at {spec.depth_model} didn't load ({e}) - running without depth")
+        return det, None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", type=Path, nargs="?")
@@ -290,35 +313,26 @@ def main() -> None:
         cal = calibration_store.load(a.calibration, VGA)
         from conqueror_ai.adapters.detector_config import load_vocabulary
 
-        det, floor = detectors(a.model, load_vocabulary(a.vocabulary), a.balls)
+        vocab = load_vocabulary(a.vocabulary)
         cfg = load_map_config(MAP_CONFIG)
     except (FileNotFoundError, ValueError, KeyError) as err:
         raise SystemExit(str(err)) from None
+    if a.live:  # the models in their own process (LLD §32)
+        try:
+            with contextlib.suppress(KeyboardInterrupt):
+                asyncio.run(
+                    run_live(a.host, cal, a.model, vocab, a.balls, None if a.no_depth else a.depth_model, cfg)
+                )
+        except RuntimeError as err:  # models that won't load: said plainly
+            raise SystemExit(str(err)) from None
+        return
+    try:
+        det, floor = detectors(a.model, vocab, a.balls)
+    except (FileNotFoundError, ValueError, KeyError) as err:
+        raise SystemExit(str(err)) from None
     depth = None if a.no_depth else load_depth(a.depth_model)
-    if a.live:
-        with contextlib.suppress(KeyboardInterrupt):
-            asyncio.run(run_live(a.host, cal, det, floor, depth, cfg))
-    else:
-        print(report(run_replay(a.folder, cal, det, floor, depth, cfg)))
+    print(report(run_replay(a.folder, cal, det, floor, depth, cfg)))
 
 
 if __name__ == "__main__":
     main()
-
-
-def load_models(spec: ModelSpec) -> Loaded:
-    """The model process's real models (AI engine LLD §32.2): today's detector and the depth model's raw
-    output; a depth model that is missing or does not load is said, and left out, as `load_depth` does."""
-    det = None if spec.model is None else detectors(spec.model, spec.vocab, spec.balls)[0]
-    if spec.depth_model is None:
-        return det, None
-    if not spec.depth_model.exists():
-        print(f"no depth model at {spec.depth_model} - running without depth")
-        return det, None
-    from conqueror_ai.adapters.depth_coreml import DepthCoreml
-
-    try:
-        return det, DepthCoreml(spec.depth_model).infer_raw
-    except Exception as e:  # a broken file or a CoreML error
-        print(f"the depth model at {spec.depth_model} didn't load ({e}) - running without depth")
-        return det, None

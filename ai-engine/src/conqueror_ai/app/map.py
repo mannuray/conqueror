@@ -24,7 +24,7 @@ from conqueror_ai.adapters import calibration_store
 from conqueror_ai.adapters.home_store import HomeError, HomeStore
 from conqueror_ai.adapters.map_config import load_map_config
 from conqueror_ai.adapters.session import SessionRecorder, replay
-from conqueror_ai.app.models import LocalModels
+from conqueror_ai.app.models import LocalModels, Models, start_models
 from conqueror_ai.app.objects import (
     CALIBRATION,
     DEFAULT_HOST,
@@ -35,11 +35,13 @@ from conqueror_ai.app.objects import (
     decode,
     load_depth,
 )
+from conqueror_ai.app.paths import BALLS
 from conqueror_ai.app.perception import Perception
 from conqueror_ai.app.world import MapRun, World
 from conqueror_ai.domain.camera import Calibration
 from conqueror_ai.domain.depth import MapConfig
 from conqueror_ai.domain.types import Frame
+from conqueror_ai.domain.vocabulary import Vocabulary
 
 if TYPE_CHECKING:
     from conqueror_ai.adapters.bridge_ws import BridgeLink
@@ -103,13 +105,14 @@ async def run_live(
     view: RerunView | None,
     seconds: float | None = None,
     stop: asyncio.Event | None = None,
+    models: Models | None = None,
 ) -> MapRun:
     """The tank through Perception (LLD §19.5): telemetry feeds the pose and the sensor; each new picture (the
     newest wins) through the depth model and Seeing in worker threads and onto the map. Ends after `seconds`
     or when `stop` is set."""
     asked = stop or asyncio.Event()
     halt = asyncio.Event()
-    p = Perception(link, cam, World.around(run), LocalModels(None, run.depth), rec)
+    p = Perception(link, cam, World.around(run), models or LocalModels(None, run.depth), rec)
     p.start(halt)
     t0 = next_status = time.monotonic()
     updates = 0
@@ -166,13 +169,13 @@ def main() -> None:
         cfg = load_map_config(MAP_CONFIG)
     except (FileNotFoundError, ValueError, KeyError) as err:
         raise SystemExit(str(err)) from None
-    depth = None if a.no_depth else load_depth(a.depth_model)
     if a.live:
         try:
-            live(a, cal, cfg, depth)
-        except HomeError as err:  # a damaged or mismatched home: said plainly (Z8 review I2)
+            live(a, cal, cfg, None if a.no_depth else a.depth_model)
+        except (HomeError, RuntimeError) as err:  # a damaged home, models that won't load: said plainly
             raise SystemExit(str(err)) from None
         return
+    depth = None if a.no_depth else load_depth(a.depth_model)
     show: Show | None = None
     if not a.no_view:
         from conqueror_ai.adapters.rerun_view import RerunView
@@ -200,7 +203,8 @@ def home_run_map(
     return MapRun(cal, cfg, depth, room=None if home is None else home.room_for_run(cfg.map))
 
 
-def live(a: argparse.Namespace, cal: Calibration, cfg: MapConfig, depth: DepthFn | None) -> None:
+def live(a: argparse.Namespace, cal: Calibration, cfg: MapConfig, depth_model: Path | None) -> None:
+    """--live: the depth model in its own process (LLD §32), the map in this one."""
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
     from conqueror_ai.adapters.rerun_view import RerunView
@@ -213,15 +217,21 @@ def live(a: argparse.Namespace, cal: Calibration, cfg: MapConfig, depth: DepthFn
     if a.home is not None:
         from conqueror_ai.app.home import home_store
 
-        run = home_run_map(home_store(), a.home, cal, cfg, depth)
+        run = home_run_map(home_store(), a.home, cal, cfg, None)
     else:
-        run = MapRun(cal, cfg, depth)
-    print("watching the map - drive with the phone; Ctrl-C ends it (cq-map never drives)")
+        run = MapRun(cal, cfg, None)
 
     async def until_ctrl_c() -> MapRun:
         stop = asyncio.Event()
         asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stop.set)
-        return await run_live(BridgeLink(a.host), MjpegSource(a.host), run, rec, view, stop=stop)
+        models = await start_models(None, Vocabulary(()), BALLS, depth_model)  # no detector in cq-map
+        try:
+            run.depth_elsewhere = models.has_depth
+            print("watching the map - drive with the phone; Ctrl-C ends it (cq-map never drives)")
+            link, cam = BridgeLink(a.host), MjpegSource(a.host)
+            return await run_live(link, cam, run, rec, view, stop=stop, models=models)
+        finally:
+            await models.close()
 
     try:
         print(report(asyncio.run(until_ctrl_c())))

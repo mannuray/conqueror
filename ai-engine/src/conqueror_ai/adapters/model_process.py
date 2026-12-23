@@ -42,7 +42,7 @@ from conqueror_ai.domain.vocabulary import Vocabulary
 
 PICTURE_LIMIT_S = 2.0  # a picture's reply (§32.5)
 LOAD_LIMIT_S = 30.0  # a taught word's detector loading (§32.4)
-START_LIMIT_S = 60.0  # a child's Ready: a first CoreML compile is slow
+START_LIMIT_S = 180.0  # a child's Ready: only catches a hung child (loading took ~70 s on a busy Mac)
 RESTARTS = 3  # restarts allowed in RESTART_WINDOW_S; one more failure is down
 RESTART_WINDOW_S = 60.0
 DOWN_RETRY_S = 60.0  # down: a start is tried again after this

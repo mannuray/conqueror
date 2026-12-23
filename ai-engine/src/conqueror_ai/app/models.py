@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -19,7 +19,10 @@ from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.see import DepthFn
 from conqueror_ai.domain.vocabulary import Vocabulary
 
-__all__ = ["LocalModels", "MakeDetector", "ModelError", "ModelOut", "Models", "ModelsDown"]
+if TYPE_CHECKING:
+    from conqueror_ai.adapters.model_process import ModelClient
+
+__all__ = ["LocalModels", "MakeDetector", "ModelError", "ModelOut", "Models", "ModelsDown", "start_models"]
 
 MakeDetector = Callable[[Path, Vocabulary], Detector]  # a taught word's model -> its detector (§22.4)
 
@@ -89,3 +92,16 @@ class LocalModels:
 
     async def close(self) -> None:
         return None
+
+
+async def start_models(
+    model: Path | None, vocab: Vocabulary, balls: Path, depth_model: Path | None
+) -> ModelClient:
+    """The live tools' models (cq-drive serve, cq-drive, cq-map --live, cq-objects --live): a child process
+    with the detector (None: none, cq-map) and the depth model (None: none, --no-depth), ready to use.
+    RuntimeError: the child could not load them (the message says why)."""
+    from conqueror_ai.adapters.model_process import ModelClient, ModelSpec
+
+    client = ModelClient(ModelSpec(model, vocab, balls, depth_model))
+    await client.start()
+    return client

@@ -903,3 +903,110 @@ def test_a_glimpse_toward_the_things_own_fix_is_not_new() -> None:
     m = goto((0.0, -1.0), look_for=True, area_c=(0.0, 0.0, 1.5), book=book)
     outs, _ = drive(m, open_snap(), 30.0, fix=fix, glimpses=[g], from_s=1.0)
     assert end(outs).ended == "done"
+
+
+def _held(m: GotoMove, snap: MapSnapshot, seconds: float) -> list[SkillOut]:
+    """Ticks with the tank held where it is (a thing in front not on the map yet): it gets stuck."""
+    at = (0.0, 0.0, 0.0)
+    outs: list[SkillOut] = []
+    for i in range(round(seconds / TICK)):
+        o = m.tick(i * TICK, make_input(at=at, snap=snap, map_ok=True))
+        outs.append(o)
+        if o.result is not None:
+            break
+    return outs
+
+
+def test_goto_near_to_an_edge_stuck_ends_no_route_without_the_ways_out() -> None:
+    """design-notes §307: an edge is a place to look from - stuck short of it, it is given up at once."""
+    snap, target = _edge_room()
+    b = _run_book()
+    m = GotoMove(Planner(LIM), target, near_m=0.35, book=b.search_book(None))
+    outs = _held(m, snap, CostSettings().stuck_s + 1.0)
+    assert end(outs).ended == "no_route"
+    assert len(outs) * TICK <= CostSettings().stuck_s + 0.3  # on the tick it got stuck: no way out ran
+    assert outs[-1].cmd == STOP
+    assert looked_key(target) in b.looked.cells
+    assert looked_key(target) in b.edges_reached
+
+
+def test_goto_to_an_edge_stuck_keeps_the_ways_out() -> None:
+    """A child's GOTO (and GOTO.FOR) keeps its patience and the ways out (design-notes §307)."""
+    snap, target = _edge_room()
+    m = GotoMove(Planner(LIM), target, book=_run_book().search_book(None))
+    outs = _held(m, snap, CostSettings().stuck_s + 1.0)
+    assert outs[-1].result is None
+    assert m.follower.phase == "recover"
+
+
+def test_goto_near_to_a_spot_not_on_an_edge_stuck_keeps_the_ways_out() -> None:
+    m = GotoMove(Planner(LIM), (1.5, 0.0), near_m=0.35, book=SearchBook())
+    outs = _held(m, open_snap(), CostSettings().stuck_s + 1.0)
+    assert outs[-1].result is None
+    assert m.follower.phase == "recover"
+
+
+# ---- a floor spot looked at (design-notes §307, Plan S3 Task 4)
+FLOOR_SPOT = (2.0, 0.0)
+
+
+def _near_end(m: GotoMove, snap: MapSnapshot, to: tuple[float, float]) -> float:
+    """Drive the move to its end (done); the lens's distance from the spot then."""
+    outs, tank = drive(m, snap, 40.0)
+    assert end(outs).ended == "done"
+    return Planner(LIM).lens_distance(tank.at, to)
+
+
+def test_goto_near_looking_for_ends_done_once_its_floor_spot_is_looked_at() -> None:
+    book = SearchBook()
+    m = GotoMove(Planner(LIM), FLOOR_SPOT, near_m=0.35, look_for=True, book=book)
+    assert _near_end(m, open_snap(), FLOOR_SPOT) > 0.6
+    assert looked_key(FLOOR_SPOT) in book.looked.cells
+
+
+def test_goto_near_without_lookfor_drives_to_near_m() -> None:
+    m = GotoMove(Planner(LIM), FLOOR_SPOT, near_m=0.35, book=SearchBook())
+    assert _near_end(m, open_snap(), FLOOR_SPOT) <= 0.35 + 0.05
+
+
+def test_goto_near_looking_for_to_an_edge_drives_to_near_m() -> None:
+    snap, target = _edge_room()
+    m = GotoMove(Planner(LIM), target, near_m=0.35, look_for=True, book=_run_book().search_book(None))
+    assert _near_end(m, snap, target) <= 0.35 + 0.05
+
+
+def test_goto_near_looking_for_to_a_maybe_drives_to_near_m() -> None:
+    book = SearchBook()
+    book.candidates.add((2.1, 0.0))
+    m = GotoMove(Planner(LIM), FLOOR_SPOT, near_m=0.45, look_for=True, book=book)
+    assert _near_end(m, open_snap(), FLOOR_SPOT) <= 0.45 + 0.05
+
+
+def test_goto_near_looking_for_to_a_remembered_thing_drives_to_near_m() -> None:
+    m = GotoMove(
+        Planner(LIM), FLOOR_SPOT, near_m=0.45, look_for=True, book=SearchBook(), keep_near=[(2.0, 0.1)]
+    )
+    assert _near_end(m, open_snap(), FLOOR_SPOT) <= 0.45 + 0.05
+
+
+def test_goto_near_looking_for_a_spot_already_looked_at_drives_to_near_m() -> None:
+    book = SearchBook()
+    book.looked.cells.add(looked_key(FLOOR_SPOT))
+    m = GotoMove(Planner(LIM), FLOOR_SPOT, near_m=0.35, look_for=True, book=book)
+    assert _near_end(m, open_snap(), FLOOR_SPOT) <= 0.35 + 0.05
+
+
+def test_a_goto_near_word_keeps_near_the_remembered_things_of_its_kind() -> None:
+    from conqueror_ai.domain.memory import Remembered, ThingMemory
+
+    memory = ThingMemory(
+        [
+            Remembered("ball:red", 2.0, 0.1, 0.0, "r"),
+            Remembered("cup", 1.0, 1.0, 0.0, "r"),
+            Remembered("ball:red", 3.0, 0.0, 0.0, "r", gone=True),
+        ]
+    )
+    call = SkillCall("goto_near", None, None, FLOOR_SPOT, None, None, near_m=0.45, look_for="ball")
+    m = word_skill(call, LIM, None, memory, 0, SearchBook())
+    assert isinstance(m, GotoMove)
+    assert _near_end(m, open_snap(), FLOOR_SPOT) <= 0.45 + 0.05

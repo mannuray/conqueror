@@ -5020,3 +5020,49 @@ Owner: finish the development work first, then run the pending tank and floor ch
 5. **ESCAPE goes round the person** (§262) - last.
 Waiting for the floor checks, not development: deleting the old engine words (AI engine LLD §31.5), the stored
 missions.
+
+## 307. The library's speed: Plan S3 (owner 2026-12-23: "yes")
+
+- **EXPLORE:** a GOTO.NEAR to an edge of unseen floor that gets stuck ends `no_route` at once, instead of running
+  the ways out (the trace in §306: the route never disappears; the thing in front is not on the map yet). GOTO and
+  GOTO.FOR, a child's "go there", keep their patience and the ways out. AI engine LLD §31.8.
+- **The sim's pass rule:** three runs per case and version, judged on medians (Tank Logo LLD §31.9). A full round
+  takes ~3 h on the Ubuntu laptop.
+- **FIND** (1.0-1.4x, more floor spots driven to): its cause first, then a design of its own.
+- Plan: `docs/superpowers/plans/2026-12-23-plan-s3-library-speed.md`.
+- **Round S3-1 (2026-12-23, Ubuntu, 6 cases x 3 runs a side, `sim/results/2026-12-23-s3-r1`):** EXPLORE
+  `boxes-explore-s1` passes (median 36.9 s vs 33.0 s, was 2.48x); `room2-explore-s1` 1.60x (was 2.24x) - its edge
+  words ending `no_route` take 8-12 s, not 24-34 s; what is left is longer drives and more floor covered (83 cells
+  vs 67). FIND: `boxes-find-s0-t0` 1.33x, `room2-find-s3-t0` 1.20x (just over), `room2-find-s0-t1` 52 s in one run
+  and 168-172 s in two (133-136 cells): the runs are the same word for word until 35 s, then UNSEEN's nearest spot
+  differs by one cell (-155,-125 vs -125,-125) and the search sweeps the far side of the room before coming back to
+  the ball - nearest-first floor order is sensitive to small differences. WANDER `room2-wander-s0` 60 vs 76 cells
+  (two runs of three). Nothing touched. Next: the FIND search order (owner's design call).
+- **FIND design (2026-12-23, owner approved: "yes"):** the library drives every UNSEEN floor spot
+  to 35 cm; today's FIND drops a floor spot as soon as a picture has looked at it (`SearchGoal._still_wanted`, from
+  up to 1 m). Ending every GOTO.NEAR once its spot is looked at would break the others: a maybe or a remembered
+  thing must be reached to 45 cm for CHECK (from within 50 cm), an edge must be reached to see past it; and UNSEEN
+  mixes floor and edges, so the library cannot pick the distance. Owner 2026-12-23: write up option A, the engine
+  rule narrowed - a GOTO.NEAR ends `done` once its spot has been looked at only when LOOKFOR is on, the spot is
+  plain floor (not an edge of unseen floor), its 30 cm cell was not looked at when the move started, and no maybe
+  (pending candidate) or remembered thing of the word's kind is within `RULE_M` (30 cm). A child's GOTO.NEAR without
+  LOOKFOR is unchanged; with LOOKFOR to plain floor it may end sooner (once the camera has looked at the spot).
+  Not chosen: B, UNSEEN without edges and the library asking EDGES after (every word keeps its meaning, but floor
+  first, edges last, unlike today's nearest-of-either). AI engine LLD §31.8; Plan S3 Task 4.
+- **Round S3-2 (2026-12-23, Task 4 in, 6 cases x 3 a side, `sim/results/2026-12-23-s3-r2`): 3 of 6 pass** -
+  `boxes-explore-s1` 1.11x, `room2-explore-s1` 1.17x (was 2.24x before S3), `boxes-find-s0-t0` 1.09x (49.6 vs 45.4 s;
+  one run of three 84.8 s); `room2-find-s0-t1` 1.28x with no long run now (69-74 s vs 53-58 s, was 52 / 168 / 172);
+  `room2-find-s3-t0` (gives up, 7054) 1.34x (110-155 s vs 95-108 s); WANDER `room2-wander-s0` 54-65 cells vs 69-79
+  (not touched by S3). Nothing touched. Next: the full set, 3 runs a side.
+- **Full round S3 (2026-12-23, Ubuntu, all 42 cases x 3 runs a side, medians, `sim/results/2026-12-23-s3-full`):
+  21 of 42 pass, 39 of 42 end as today's words, 0 touches** - the same totals as round 7 (one run a side), but a
+  different mix: now passing `boxes-find-s0-t0`, `boxes-walled`, `boxes-explore-s0`, `room2-find-s0-t0`,
+  `room2-find-s1-t1`, `room2-find-s3-t0`, `room2-explore-s0` (was 2.49x and the wrong end); now failing
+  `open-find-s1-t1` 1.24x, `room2-find-s2-t0` 1.42x, `room2-outside` 1.59x (FINDs that give up, 7054, still search
+  longer), `open-wander-s0` / `boxes-wander-s0` (70 vs 71, 59 vs 61 cells), `boxes-outside` (ends 7024 after 72 s,
+  today 7054), `room2-find-s2-t1` (ends 7052 in the median run; today 0). Of the 21 that fail: 12 on time (the FINDs
+  that give up 1.24-1.59x, two finds 1.38-1.94x, three EXPLOREs 1.21-1.51x), 6 WANDERs on cells (44-63 vs 53-77),
+  3 on how they end (`open-walled` 7050 vs 7024, `boxes-outside`, `room2-find-s2-t1`). The Ubuntu laptop was not
+  idle (a kernel ACPI interrupt storm, `irq/9-acpi`), so the times are loose; the 7052s are the drive stalls
+  (design-notes §306 item 3). For the owner: tune more (the FIND that gives up, WANDER's cells) or merge `lib-speed`.
+

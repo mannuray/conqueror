@@ -2650,6 +2650,10 @@ sequenceDiagram
 - Pass, every start: the same result (found / 7050 / 7054 / 7024), time ≤ 1.2× today's, no touch; WANDER without
   touches, visiting at least as many cells; EXPLORE ending with no edges left where today's ends `done`. Runs are
   compared by result, time and touches, not step by step.
+- **Three runs per case (owner 2026-12-23, design-notes §307):** one run is too noisy to judge (the same case took
+  52 s and 168 s). `compare.py --runs N` (default 3) runs each case and version N times (`DIR/CASE/VERSION/rK`) and
+  judges a summary of each side: the most common code, the median seconds, visited and edges left, the largest
+  touches; a run stalled by the laptop is left out, and a side with every run stalled is `again`.
 - Known differences to watch (not failures by themselves): `SPIN` `"no_room` where today's turn curves round; the
   engine's one glimpse per 3 s.
 - Then the floor checks of Z6, Z8, Z9 and Z10 with the switch on (the owner runs them).

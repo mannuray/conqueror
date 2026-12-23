@@ -5145,6 +5145,34 @@ classDiagram
   `RULE_M` (now in `search_book`) of a spot given up; a glimpse toward the move's own spot or the thing's own fix is
   not new (`_new_glimpse`, as RoamSkill's `_known`). **Round 7: 21 of 42 pass, 39 of 42 end as today's words, nothing
   touched, no 7041** (`sim/results/2026-12-23-library-r7/table.md`); what is left is time and WANDER's cells.
+- **Speed: an edge looked for, not fought for (2026-12-23, design-notes §306-§307, Plan S3).** A GOTO.NEAR whose
+  spot is an edge of unseen floor (`_target_edge`, noted at the first tick with a map) ends `no_route` the first
+  time its `RouteFollower` gets stuck (no progress for `stuck_s`, `on_stuck`), instead of running the ways out: the
+  thing in front is not on the map yet, the route over unseen floor stays, and the ways out drove at it 2-3 times
+  (21-30 s per word, the library's whole EXPLORE gap). `no_route` marks the spot looked at and reached as before, so
+  EDGES moves on. GOTO and GOTO.FOR (a child's "go there") and a GOTO.NEAR to any other spot keep the ways out. The
+  stop rules (sonar `clear_m`, person, stale map) are unchanged.
+- **Speed: floor looked at is done (approved 2026-12-23, design-notes §307, Plan S3 Task 4).** `GotoMove(..., keep_near:
+  list[XY])` - `_goto` passes the spots of the word's kind in the thing memory (`Make.memory`, not gone). At the
+  first tick with a map (`_note_edge`) the move also notes `_floor_spot`: `near_m` set, `look_for` on, the spot not
+  an edge, its `looked_key` cell not in `book.looked`, and no spot of `keep_near` within `RULE_M`. Each tick after
+  `_observe` (which marks the pictures' floor): `_floor_spot` and the cell now in `book.looked` and no pending
+  candidate within `RULE_M` → `_end("done", cam)` (the camera on the spot, as a `done` by distance). The stop rules
+  run first, as now.
+- **Full round after Plan S3 (2026-12-23, `sim/results/2026-12-23-s3-full`, 3 runs a side, medians):** 21 of 42
+  pass, 39 of 42 end as today's words, 0 touches (round 7: 21 / 39 / 0 on one run a side). Left: the FIND that gives
+  up (1.24-1.59x), WANDER's cells, `boxes-outside` ending 7024. Design-notes §307.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Driving
+  Driving --> Done: lens within near_m
+  Driving --> Done: floor spot looked at (LOOKFOR, not an edge, no maybe / remembered thing near)
+  Driving --> NoRoute: stuck, the spot an edge (§307)
+  Driving --> Recover: stuck, any other spot
+  Recover --> Driving
+  Recover --> NoRoute: no way out
+```
 
 ```mermaid
 classDiagram

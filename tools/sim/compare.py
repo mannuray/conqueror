@@ -1,12 +1,13 @@
 """The sim comparison (AI engine LLD §31.6, Plan S1): a set of cases run through the laptop Logo runner.
 
-    python tools/sim/compare.py SET.yaml --library off|on|both --out DIR [--only CASE]
+    python tools/sim/compare.py SET.yaml --library off|on|both --out DIR [--only CASE] [--runs N]
 
 Each case: a free port, host_link.py (the runner), `cq-drive serve --sim ROOM`, a wall limit of the
 word's limit + 120 s (then `timeout`). Writes DIR/results.jsonl (one line per case and version) and
 DIR/table.md; `both` runs each case off then on (the same seed) and the table gains a pass column (Tank Logo
-LLD §31.9). Real time: run it on a quiet laptop (README.md) - a 7052 while the laptop starved a canary
-process (a wake > 100 ms late) is marked `stalled`, not a result.
+LLD §31.9). --runs N (default 3, design-notes §307): each case and version N times, in DIR/CASE/VERSION/rK,
+judged on a summary of each side (`summary`). Real time: run it on a quiet laptop (README.md) - a 7052 while
+the laptop starved a canary process (a wake > 100 ms late) is marked `stalled`, not a result.
 """
 
 from __future__ import annotations
@@ -19,9 +20,11 @@ import os
 import re
 import signal
 import socket
+import statistics
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -180,8 +183,12 @@ def run_case(
     wall_s: float | None = None,
     engine_cmd: list[str] | None = None,
     seed: int = 0,
+    run: int | None = None,
 ) -> dict[str, Any]:
+    """run: the repeat's number (DIR/CASE/VERSION/rK); None - a single run, DIR/CASE/VERSION."""
     folder = out / case.name / version
+    if run is not None:
+        folder = folder / f"r{run}"
     folder.mkdir(parents=True, exist_ok=True)
     prog = folder / "program.logo"
     prog.write_text(case.program)
@@ -212,6 +219,8 @@ def run_case(
         _stop(engine)
         _stop(canary)
     row = _row(case, version, time.monotonic() - t0)
+    if run is not None:
+        row["run"] = run
     _read_engine(log, row)
     if text is None:
         row["why"] = "timeout"
@@ -233,12 +242,42 @@ def run_case(
     return row
 
 
+def _median(values: list[Any]) -> Any:
+    got = [v for v in values if v is not None]
+    return (
+        None
+        if not got
+        else statistics.median_low(got)
+        if all(isinstance(v, int) for v in got)
+        else (round(statistics.median(got), 1))
+    )
+
+
+def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """One side of a case over its runs (design-notes §307): the most common code, the median seconds, visited
+    and edges left, the most touches (one touch in any run counts). Runs the laptop stalled are left out; all
+    stalled - `stalled` (the verdict says again)."""
+    ok = [r for r in rows if r.get("why") != "stalled"] or rows
+    code = Counter(r["code"] for r in ok).most_common(1)[0][0]
+    out = dict(next(r for r in ok if r["code"] == code))
+    out.pop("run", None)
+    out["seconds"] = _median([r["seconds"] for r in ok])
+    out["visited"] = _median([r.get("visited") for r in ok])
+    out["edges_left"] = _median([r.get("edges_left") for r in ok])
+    touches = [r["touches"] for r in ok if r.get("touches") is not None]
+    out["touches"] = max(touches) if touches else None
+    out["runs"] = len(rows)
+    return out
+
+
 def _cell(r: dict[str, Any] | None) -> str:
     if r is None:
         return ""
     code = "—" if r["code"] is None else str(r["code"])
     parts = [f"{code} · {r['seconds']} s"]
     parts += [f"{k} {r[k]}" for k in ("touches", "visited", "edges_left") if r.get(k) is not None]
+    if r.get("runs", 1) > 1:
+        parts.append(f"{r['runs']} runs")
     if r.get("why"):
         parts.append(f"**{r['why']}**")
     return ", ".join(parts)
@@ -267,7 +306,10 @@ def verdict(case: Case, off: dict[str, Any], on: dict[str, Any]) -> str:
 def table(rows: list[dict[str, Any]], by_name: dict[str, Case] | None = None) -> str:
     """One row per case, one column per version; with both versions and the cases, a pass column."""
     versions = list(dict.fromkeys(r["version"] for r in rows))
-    by: dict[tuple[str, str], dict[str, Any]] = {(r["case"], r["version"]): r for r in rows}
+    runs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        runs.setdefault((r["case"], r["version"]), []).append(r)
+    by = {k: summary(v) for k, v in runs.items()}
     both = by_name is not None and versions == ["off", "on"]
     head = versions + (["pass"] if both else [])
     lines = ["| case | " + " | ".join(head) + " |", "|---|" + "---|" * len(head)]
@@ -286,6 +328,7 @@ def main() -> None:
     p.add_argument("--library", default="off", choices=["off", "on", "both"])
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--only", default=None, help="one case by name")
+    p.add_argument("--runs", type=int, default=3, help="runs per case and version, judged on medians")
     args = p.parse_args()
     s = load_set(args.set)
     todo = [c for c in cases(s) if args.only in (None, c.name)]
@@ -296,12 +339,14 @@ def main() -> None:
     rows: list[dict[str, Any]] = []
     with (args.out / "results.jsonl").open("a") as f:
         for c in todo:
-            for v in versions:
-                row = run_case(c, v, args.out, seed=int(s.get("seed", 0)))
-                rows.append(row)
-                f.write(json.dumps(row) + "\n")
-                f.flush()
-                print(json.dumps(row), flush=True)
+            for k in range(1, args.runs + 1):
+                for v in versions:
+                    run = None if args.runs == 1 else k
+                    row = run_case(c, v, args.out, seed=int(s.get("seed", 0)), run=run)
+                    rows.append(row)
+                    f.write(json.dumps(row) + "\n")
+                    f.flush()
+                    print(json.dumps(row), flush=True)
     (args.out / "table.md").write_text(table(rows, {c.name: c for c in todo}))
 
 

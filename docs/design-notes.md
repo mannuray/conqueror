@@ -4966,8 +4966,27 @@ On `plan-s2-followups`, each with a test that failed first (or, for a boundary, 
    then rename the four words and every `$` word); a compile-time check that the word table fits `procOf`'s
    `uint8_t`; on `/settings` a switch change reaches every open page and shows no "Done" (it had no confirm dialog).
    `/logo` 35 507 B of 35 840.
-2. **Tuning, round 4** (`4c3f6fe`): the library's floor search reaches a spot from ~40 cm (`GOTO.NEAR` 35) instead
-   of driving onto it, as today's FIND and the library's EXPLORE (round 3: giving up took 1.4-2.8x today's time).
-   Only the library side ran (`--library on`); today's rows are round 3's (nothing in them changed).
+2. **Tuning, rounds 4-7** (only the library side ran, `--library on`; today's rows are round 3's, nothing in them
+   changed; tables in `ai-engine/sim/results/2026-12-23-library-r4` .. `-r7`):
+   - round 4 (`4c3f6fe`): the floor search reaches a spot from ~40 cm (`GOTO.NEAR :spot 35`) instead of driving onto
+     it, as today's FIND (round 3: giving up took 1.4-2.8x). **18 of 42** - it opened a loop: with the lens already
+     within 35 cm the move ended `done` before the camera turned, the spot stayed unseen and `UNSEEN` offered it
+     ~200 times until 7041. Fixed (`7f09aed`): a GOTO.NEAR that ends `done` looks at its spot.
+   - round 5: **18 of 42**, two more loops where the engine ended a move for something the library then (rightly)
+     did not act on: an edge spot ruled out came back as a maybe each time the thing was seen outside the area and
+     the move ended `nearer` ~600 times (MAYBES hides it); a glimpse toward the spot being driven to ended it every
+     3 s. Fixed (`20227bf`): the run's given-up spots are shared with every word (`SearchBook.given_up`, kept in the
+     word's log for `--replay`) and a move makes no maybe within `RULE_M` of one; a glimpse toward the move's own
+     spot is that spot, as RoamSkill's.
+   - round 6: **17 of 42, 36 end as today's**; one loop left - glimpses of a ball already fixed outside the area
+     ended the move ~55 times. Fixed (`83bfd88`): a glimpse toward the thing's own fix is that thing.
+   - **round 7 (`ee7d767`): 21 of 42 pass, 39 of 42 end as today's words, nothing touched, no 7041.** The three
+     different ends are today's side: `room2-explore-s0` (the library ends 0 as the case expects, today's 7024),
+     `room2-find-s1-t1` (today's run lost its link, 7052), `open-walled` (7050 vs 7024, the listed difference).
+     `boxes-find-s3-t1` ended 7052 on both sides (the sim's link lost at 8 s - says nothing). What is left is time
+     (finds 1.2-3.2x, EXPLORE in `boxes` / `room2` 1.9-4x) and WANDER's cells (47-63 vs 52-76) - the owner picks
+     whether to tune these or try the library on the floor.
+   The engine suite needs the sim's runner built (`tools/sim/build_runner.sh`) for `test_sim_compare`'s timeout
+   test; without it the link ends at once ("no end line").
 3. **Cleanup:** `plan-s1-sim` and `plan-s11-library` deleted on GitHub (both fully in main), the merged worktree
    removed.

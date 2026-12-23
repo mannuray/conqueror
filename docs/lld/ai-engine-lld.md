@@ -5914,3 +5914,26 @@ its `messages.create`): the request carries the cached system block, the effort,
 the fallback; `refusal` → Cannot; `max_tokens` → Failed; a reply over 8 KB → Failed; bad JSON → Failed; an
 authentication error → Failed "no model set up"; a timeout → Failed "no answer". `test_talk_examples.py`
 (skipped without the built runner): every example program checks clean with `cq-logo-run --check`.
+
+### 34.8 As built (Plan T1, 2026-12-24, branch `plan-t1-talk`)
+
+- **Files.** `domain/talk.py` (the types, the `ProgramWriter` port, the limits); `app/talk_prompt.py` (`LogoPrompt`, the
+  examples' loader; the taught things last so the prefix stays cached when a word is taught); `talk/examples.yaml`
+  (22 examples: 19 programs, 3 cannots, one library example); `adapters/claude_writer.py` (`ClaudeWriter`,
+  `TalkConfig`, `config/talk.yaml`); `app/talk.py` (`Talk`); the feed server queues `{"t":"_closed"}` when a page
+  goes; `PageHub` routes `ask` / `fix` / `start_over` / `_closed` to `Talk`; `serve.make_talk` builds it from
+  `config/talk.yaml` (with or without credentials). The SDK is `anthropic` 2.25.0 (httpx2): `beta.messages.create`
+  with `betas` / `fallbacks` / `output_config` / `cache_control` / `timeout` checked by inspection; no credentials
+  raise a plain `TypeError` at the call - mapped, with `AuthenticationError` / `PermissionDeniedError` /
+  `CredentialsError`, to "no model set up". `cq-logo-run --check FILE [--library on|off] [--things a,b]` plays a
+  connected engine (hello, the things list) so engine words check as on a tank with the engine in.
+- **Tests.** `test_talk_prompt.py` 7, `test_talk_examples.py` 19 (every example program checks clean with the tank's
+  own checker), `test_claude_writer.py` 18 (a fake client: the request's shape, every reply and SDK error),
+  `test_talk.py` 15, a feed-server and two serve cases, `test_talk_measure.py` 3; the host runner's
+  `test_check_json_is_the_tanks_check_reply`.
+- **The measuring tool** `tools/talk/measure.py` with `tools/talk/requests.yaml` (34 requests: moves, shapes, sounds,
+  FIND / WANDER / EXPLORE - four of them in the sim -, HOWFAR, the game words, follow-ups, 6 that must be refused or
+  must not drive at someone); the real model only with `--billed`.
+- **Rulings while building:** the runner's existing `--library` flag; `--check` plays a connected engine; any other
+  API status error answers "the model said <status>"; the prompt's things are every word and name of the session's
+  names; a game request is judged by its words (the check reply has no game flag); only engine words run in the sim.

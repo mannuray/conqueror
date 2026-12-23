@@ -5163,3 +5163,7 @@ right words (no person in the sim); no fixed pass mark - the owner judges the me
   `docs/superpowers/plans/2026-12-24-plan-t1-talk-to-it.md` (7 build tasks: `cq-logo-run --check`, the prompt and
   examples, `ClaudeWriter`, `Talk` on the feed, Ask on `/logo`, the measuring tool, docs; then the tank check), for
   the owner's review.
+- Plan T1 built 2026-12-24 on `plan-t1-talk` (AI engine LLD §34.8, Tank Logo LLD §32.5): Ask the tank on `/logo`,
+  the program writer on Claude (Opus 5.5, low effort, a cached prompt from the Logo spec, 22 checked examples), one
+  conversation per page, the AI draft checked and run by the tank, one fix; the measuring tool waits for the owner's
+  yes (it is billed). Tank check pending.

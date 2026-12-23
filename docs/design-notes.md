@@ -5159,3 +5159,7 @@ right words (no person in the sim); no fixed pass mark - the owner judges the me
   draft for the owner's approval. My calls there: the server-side refusal fallback on; one ask in flight per page;
   15 s per ask and per fix; ASK disabled while a program runs; asks recorded with `--record` (no credentials); a
   curated examples file checked by the tank's checker; `cq-logo-run --check` for the measuring tool.
+- The owner approved the LLD (AI engine LLD §34, Tank Logo LLD §32; 2026-12-24: "yes"). Plan T1:
+  `docs/superpowers/plans/2026-12-24-plan-t1-talk-to-it.md` (7 build tasks: `cq-logo-run --check`, the prompt and
+  examples, `ClaudeWriter`, `Talk` on the feed, Ask on `/logo`, the measuring tool, docs; then the tank check), for
+  the owner's review.

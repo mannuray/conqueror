@@ -5743,7 +5743,7 @@ owner's choices (A, 50 cm pessimistic, a faster crawler stays and faces, the cam
   on the arc", a person walking into the arc aborts never under 40 cm, the orbit waits for a sighting after its turn,
   a pass of ~60° through `EscapeSkill`, a back-off from 80 cm still passes, one pass per ESCAPE.
 
-## 34. Talk to it: the program writer (Spec 13; design-notes §264, §312 — draft)
+## 34. Talk to it: the program writer (Spec 13; design-notes §264, §312 — approved 2026-12-24; Plan T1)
 
 ### 34.1 What changes
 

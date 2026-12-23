@@ -2713,7 +2713,7 @@ sequenceDiagram
   15 `library: on` running cases, recorded step by step, including 30 lost / seen cycles at `Vm::maxDepth()` ≤ 7 (the
   harness's trace holds 16 KB: at 2 KB it had cut that case after its 14th cycle).
 
-## 32. Ask the tank on `/logo` (Spec 13; AI engine LLD §34; design-notes §312 — draft)
+## 32. Ask the tank on `/logo` (Spec 13; AI engine LLD §34; design-notes §312 — approved 2026-12-24; Plan T1)
 
 ### 32.1 What changes
 

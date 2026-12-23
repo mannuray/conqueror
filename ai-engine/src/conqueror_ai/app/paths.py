@@ -14,6 +14,7 @@ VOCABULARY = ENGINE / "config" / "vocabulary.yaml"
 BALLS = ENGINE / "config" / "balls.yaml"
 MAP_CONFIG = ENGINE / "config" / "map.yaml"
 DRIVE = ENGINE / "config" / "drive.yaml"
+TALK_CONFIG = ENGINE / "config" / "talk.yaml"  # Talk to it (Spec 13, AI engine LLD §34.5)
 DEPTH_MODEL = MODELS / "DepthAnythingV2SmallF16.mlpackage"
 HOMES = ENGINE / "homes"  # git-ignored: each home's map and things (Plan Z8)
 VGA = (640, 480)

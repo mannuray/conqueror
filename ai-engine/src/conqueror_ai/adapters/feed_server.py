@@ -133,7 +133,8 @@ class FeedServer:
         except (ConnectionClosed, TimeoutError):
             pass
         finally:
-            self._pages.pop(page.n, None)
+            if self._pages.pop(page.n, None) is not None or writer is not None:
+                self._requests.put_nowait((page.n, {"t": "_closed"}))  # Talk drops its conversation (§34)
             if writer is not None:
                 writer.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

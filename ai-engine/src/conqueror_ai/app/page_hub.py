@@ -15,6 +15,7 @@ from conqueror_ai.adapters.skill_link import SkillLink
 from conqueror_ai.app.asker import quietly
 from conqueror_ai.app.feed import FeedPublisher, Telemetry
 from conqueror_ai.app.room_feed import RoomFeed, RoomWorld
+from conqueror_ai.app.talk import Talk
 from conqueror_ai.app.teach import Reply, Teacher
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.names import Names
@@ -51,6 +52,9 @@ class PageHub:
         self.floor_of: FloorOf | None = None  # a word list's floor classes (§22.4), no model loaded
         self.ball_names: list[str] = []  # the names of the word "ball" (balls.yaml), kept when names change
         self._teaching: set[asyncio.Task[None]] = set()
+        self.talk: Talk | None = (
+            None  # asks from the /logo pages (Spec 13, LLD §34); set by the composition root
+        )
 
     def learning(self) -> bool:
         return self.teacher is not None and self.teacher.learning is not None
@@ -91,7 +95,11 @@ class PageHub:
                     room = None if self.publisher is None else self.publisher.room
                     if room is not None:
                         self.server.reply(page, room.on_name(msg))
+                elif self.talk is not None:  # ask / fix / start_over / a page closed (LLD §34.3)
+                    self.talk.on_message(page, msg)
         finally:
+            if self.talk is not None:
+                await self.talk.close()
             for task in list(self._teaching):  # Ctrl-C: the teach takes its word out again
                 task.cancel()
             await asyncio.gather(*self._teaching, return_exceptions=True)

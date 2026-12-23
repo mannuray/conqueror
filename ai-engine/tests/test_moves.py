@@ -892,3 +892,14 @@ def test_a_words_log_keeps_the_spots_given_up() -> None:
     """A replay starts from the same memory: the spots given up change what a move does (sim round 5)."""
     book = SearchBook(given_up=[(1.2, 0.0)])
     assert SearchBook.from_json(book.to_json([]), []).given_up == [(1.2, 0.0)]
+
+
+def test_a_glimpse_toward_the_things_own_fix_is_not_new() -> None:
+    """Sim round 6: the ball seen outside the area (its edge spot given up), each glimpse of it ended the move
+    (~55 times) - a glimpse toward where the thing was last fixed is that thing, not something new."""
+    book = SearchBook(given_up=[(1.2, 0.0)])
+    fix = TargetFix(1, 3.0, 0.0, 0.0)
+    g = Glimpse("ball", (0.0, 0.0), math.radians(-5), math.radians(5), 0)
+    m = goto((0.0, -1.0), look_for=True, area_c=(0.0, 0.0, 1.5), book=book)
+    outs, _ = drive(m, open_snap(), 30.0, fix=fix, glimpses=[g], from_s=1.0)
+    assert end(outs).ended == "done"

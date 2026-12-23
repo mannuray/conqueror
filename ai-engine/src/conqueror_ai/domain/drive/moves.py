@@ -292,6 +292,8 @@ class GotoMove(_Move):
     def _new_glimpse(self, inp: SkillInput) -> bool:
         c = self.book.candidates
         spots = [p.spot for p in c.pending()] + c.ruled_out() + [self.to]  # the spot driven to, as RoamSkill
+        if inp.fix is not None:  # where the thing was last fixed (seen outside the area: sim round 6, §305.2)
+            spots.append((inp.fix.x_m, inp.fix.y_m))
         return any(
             not glimpse_known(g, spots) and not self.book.glimpses.looked_again(g) for g in inp.glimpses
         )

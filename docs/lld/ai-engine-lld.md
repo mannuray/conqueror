@@ -5687,8 +5687,9 @@ ESCAPE is simulated.) LLD §33 approved by the owner 2026-12-23 ("yes").
   little late). `domain/drive/skill.py`: `SkillInput.person_vel`. `app/world.py` fills it.
   `domain/drive/game_skills.py`: `PassPlan`, `pass_plan()`, `OrbitSkill`, and in `EscapeSkill` the `pass` state
   (`_pass_plan`, `_opens`, `_to_pass`, `_passing`, `_pass_aborted`); the search ends "no way past" after an abort.
-- **Gains:** `PASS_K_R` 60 °/s per metre of radius error, `PASS_K_B` 1 °/s per degree off abeam; the turn capped at
-  `spin_dps`. In the harness the person stays 92-103° off the heading while the tank drives the arc.
+- **Gains:** `PASS_K_R` 60 °/s per metre of radius error, `PASS_K_B` 1 °/s per degree off abeam (the abeam bearing from
+  the tank's centre, §33.8); the turn capped at `PASS_W_MAX` 40°/s. (The first build's "92-103° while the tank drives
+  the arc" described a straight line - the arc could not be driven at `v_min`; §33.8.)
 - **Tests:** `test_person_watch.py` 5 (velocity along x, three spots over 0.3 s, a still jittering person under
   0.05 m/s, old spots forgotten, no pose no velocity), `test_person_world.py` 1, `test_game_skills.py` 9 for
   `pass_plan` (the 50 cm radius, it grows with speed, too fast, too wide, counter-clockwise first, the other way when
@@ -5734,3 +5735,10 @@ owner's choices (A, 50 cm pessimistic, a faster crawler stays and faces, the cam
   edge gap never under `PASS_M` - 0.02; with seeded range noise (3 cm) and velocity noise (0.05 m/s) it completes; a
   box on the arc's way aborts "no room on the arc"; it waits for a sighting newer than the turn; a full pass through
   `EscapeSkill` of 75° or more.
+- **The exit one step on** (found by the long-pass tests): the first point where a run opens is often at the very end
+  of what blocks it, and the run from there was planned but dropped while driving. `pass_plan` now takes the next
+  `PASS_STEP_DEG` too when that step is clear and a run opens there as well; the tie between the sides is decided on
+  the first open point. Tests: the orbit 90° at the minimum radius and 150° at 0.9 m (radius within 3 cm, the side gap
+  never under 48 cm), 6 seeds of 3 cm range and 0.05 m/s velocity noise all complete, a box on the way aborts "no room
+  on the arc", a person walking into the arc aborts never under 40 cm, the orbit waits for a sighting after its turn,
+  a pass of ~60° through `EscapeSkill`, a back-off from 80 cm still passes, one pass per ESCAPE.

@@ -83,6 +83,13 @@ PASS_R_MAX = 1.2  # a wider circle is not a pass round them
 PASS_STEP_DEG = 15.0  # exits looked for this often along the arc
 PASS_MAX_DEG = 180.0  # ... up to half round
 PASS_ARC_STEP_M = 0.05  # the arc checked on the map this often
+LOOK_S = 1.0  # the check each tick looks this far ahead (the tank on its arc, the person at their velocity)
+PASS_CLOSE_SPARE_M = 0.05  # ... and aborts when the gap would go under PASS_M less this
+PASS_NEAR_SPARE_M = 0.10  # the estimate's own distance under PASS_M less this: abort now
+PASS_AHEAD_DEG = 60.0  # the person this near ahead: abort (the bridge's keep-out ahead, R34)
+PASS_MAX_S = 15.0  # a pass longer than this ends aborted
+PASS_K_R = 60.0  # deg/s of turn per metre of radius error
+PASS_K_B = 1.0  # deg/s of turn per degree of bearing error (the person abeam)
 
 
 @dataclass(frozen=True)
@@ -400,6 +407,83 @@ class FaceSkill(_Base):
         return far_round and self.sight.dist(at) >= TURN_FROM_M and self._looks < FACE_LOOKS
 
 
+class OrbitSkill(_Base):
+    """ESCAPE's pass (LLD §33.2 steps 6-7): forward at v_min on an arc round the person (their live spot),
+    them abeam, the camera on them; done once `plan.arc_deg` is swept round them; NO_WAY (aborted) when the
+    next LOOK_S would bring them within PASS_M - 0.05, they are within PASS_AHEAD_DEG of ahead, their
+    distance is under PASS_M - 0.10 now, they are lost, or PASS_MAX_S passes. The caller
+    keeps the wall rule."""
+
+    def __init__(self, lim: Limits, plan: PassPlan, pan: float | None, seen_us: int | None) -> None:
+        super().__init__(lim)
+        self.plan = plan
+        self._pan = pan
+        self.sight.xy, self.sight.t_us = plan.centre, seen_us
+        self._t0: float | None = None
+        self._phi: float | None = None
+        self._swept = 0.0  # degrees round the person so far
+        self.state = "pass"
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        self._clock(now_s, inp)
+        at = inp.at
+        if at is None or self.sight.xy is None:
+            return self._halt()
+        if self._t0 is None:
+            self._t0 = now_s
+        c = self.sight.xy
+        phi = math.atan2(at[1] - c[1], at[0] - c[0])
+        if self._phi is not None:
+            self._swept += self.plan.side * _wrap(math.degrees(phi - self._phi))
+        self._phi = phi
+        cam = self._cam_to(at, ESCAPE_PAN_DEG)
+        if self._swept >= self.plan.arc_deg - 1e-9:
+            return self._end(Result.DONE, "", cam)
+        why = self._abort(now_s, at, inp)
+        if why:
+            return self._end(Result.NO_WAY, why, cam)
+        v = self.lim.v_min_cms
+        r_meas = math.dist(at[:2], c)
+        side = self.plan.side
+        w = side * math.degrees(v / 100.0 / self.plan.r)
+        w += side * PASS_K_R * (r_meas - self.plan.r)  # too far out: turn in, towards the centre's side
+        w -= PASS_K_B * (side * 90.0 - self.sight.bearing(at))  # them ahead of abeam: turn away
+        w = max(-self.lim.spin_dps, min(self.lim.spin_dps, w))
+        return self._out(Command(v, w), cam)
+
+    def _abort(self, now_s: float, at: XYTh, inp: SkillInput) -> str:
+        assert self._t0 is not None and self.sight.xy is not None
+        if self.sight.lost:
+            return "the person is not in view"
+        if now_s - self._t0 >= PASS_MAX_S - 1e-9:
+            return "the pass took too long"
+        if abs(self.sight.bearing(at)) < PASS_AHEAD_DEG:
+            return "the person moved ahead"
+        p = inp.person
+        if p is not None and p.seen and p.d_m is not None and p.d_m < PASS_M - PASS_NEAR_SPARE_M:
+            return "the person is too near"
+        if self._closing(at, inp.person_vel):
+            return "the person is closing in"
+        return ""
+
+    def _closing(self, at: XYTh, vel: XY | None) -> bool:
+        """The reverse missile rule: over LOOK_S, the tank on this arc and the person straight at `vel`."""
+        assert self.sight.xy is not None
+        vx, vy = vel or (0.0, 0.0)
+        x, y, th = at
+        v = self.lim.v_min_cms / 100.0
+        w = self.plan.side * v / self.plan.r
+        steps = 10
+        dt = LOOK_S / steps
+        for k in range(1, steps + 1):
+            th += w * dt
+            x, y = x + v * math.cos(th) * dt, y + v * math.sin(th) * dt
+            px, py = self.sight.xy[0] + vx * k * dt, self.sight.xy[1] + vy * k * dt
+            if math.dist((x, y), (px, py)) - self.lim.body_half_w_m < PASS_M - PASS_CLOSE_SPARE_M:
+                return True
+        return False
+
+
 class Progress:
     """The wall rule (LLD §28.24): a move commanded at least WALL_S, and in the last WALL_S the pose moved
     less than WALL_M and turned less than WALL_DEG - a wall, or the bridge holding the tracks."""
@@ -467,6 +551,11 @@ class EscapeSkill(_Base):
         self._th: float | None = None
         self._progress = Progress()
         self._start_s: float | None = None  # the first tick: the start waits from here (START_WAIT_S)
+        self._passed = False  # the pass round the person was tried (once per ESCAPE, LLD §33)
+        self._pass_failed = False  # ... and aborted: the search ends "no way past"
+        self._plan: PassPlan | None = None
+        self._pass_th: float | None = None  # the pass's first turn: to the arc's tangent
+        self._orbit: OrbitSkill | None = None
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         self._clock(now_s, inp)
@@ -485,6 +574,8 @@ class EscapeSkill(_Base):
             return self._turning(now_s, at, inp)
         if self.state == "run":
             return self._running(now_s, at, inp)
+        if self.state == "pass":
+            return self._passing(now_s, at, inp)
         return self._search(now_s, at, inp)
 
     def _start(self, now_s: float, at: XYTh, inp: SkillInput) -> SkillOut:
@@ -560,6 +651,9 @@ class EscapeSkill(_Base):
         self._progress = Progress()
         option = None if self._tries >= RUN_TRIES else self._run_spot(at, inp)
         if option is None:
+            plan = self._pass_plan(at, inp)
+            if plan is not None:
+                return self._to_pass(now_s, at, inp, plan)
             return self._to_search(at)
         key, spot = option
         self._tried.add(key)
@@ -567,6 +661,72 @@ class EscapeSkill(_Base):
         self._spot, self._run = spot, None
         self.state, self._pan = "turn", 0.0  # A (owner §261): ESCAPE turns its back itself, the camera ahead
         return self._turning(now_s, at, inp, cam=(0.0, self.lim.drive_tilt_deg))
+
+    def _pass_plan(self, at: XYTh, inp: SkillInput) -> PassPlan | None:
+        """No run opens (LLD §33.2 step 1): a pass, once, before any run counted, with them seen fresh and at
+        least PASS_M away."""
+        p, snap = inp.person, inp.snap
+        if self._passed or self._ran or inp.costs is None or self.sight.xy is None:
+            return None
+        if p is None or not p.seen or p.d_m is None or p.d_m < PASS_M - 1e-9:
+            return None
+        if snap is None or snap.t_us - p.t_us > FRESH_US:
+            return None
+        self._passed = True
+        xy, vel, costs = self.sight.xy, inp.person_vel, inp.costs
+        return pass_plan(self.lim, at, xy, vel, costs, lambda q: self._opens(q, inp))
+
+    def _opens(self, pose: XYTh, inp: SkillInput) -> bool:
+        """A run away opens from `pose`: one length (the shortest the run would use first, at most 0.50 m) in
+        each of RUN_TURNS_DEG - few route plans per exit looked at."""
+        if inp.costs is None or self.sight.xy is None:
+            return False
+        length = min(self.run_m, RUN_SHORTER_M[0])
+        away = math.atan2(pose[1] - self.sight.xy[1], pose[0] - self.sight.xy[0])
+        cost, routes = inp.costs.base(), RoutePlanner(self.lim)
+        for turn in RUN_TURNS_DEG:
+            th = away + math.radians(turn)
+            spot = (pose[0] + length * math.cos(th), pose[1] + length * math.sin(th))
+            way = routes.route(cost, (pose[0], pose[1]), spot)
+            if way is not None and self._away_all_the_way(pose, way):
+                return True
+        return False
+
+    def _to_pass(self, now_s: float, at: XYTh, inp: SkillInput, plan: PassPlan) -> SkillOut:
+        """Turn on the spot to the arc's tangent (them abeam), then the orbit."""
+        self._plan, self.state, self._progress = plan, "pass", Progress()
+        phi = math.atan2(at[1] - plan.centre[1], at[0] - plan.centre[0])
+        self._pass_th = phi + plan.side * math.pi / 2
+        return self._passing(now_s, at, inp)
+
+    def _passing(self, now_s: float, at: XYTh, inp: SkillInput) -> SkillOut:
+        assert self._plan is not None
+        cam = self._cam_to(at, ESCAPE_PAN_DEG)
+        if self._progress.stuck(now_s):  # a turn or a forward move the bridge holds: no pass
+            return self._pass_aborted(at)
+        if self._pass_th is not None:
+            out = self._spin_to(at, self._pass_th)
+            if out is not None:
+                return SkillOut(out.cmd, cam)
+            self._pass_th = None
+            self._orbit = OrbitSkill(self.lim, self._plan, self._pan, self.sight.t_us)
+        assert self._orbit is not None
+        out = self._orbit.tick(now_s, inp)
+        if out.cam is not None:
+            self._pan = out.cam[0]
+        if out.result == Result.DONE:  # round them: the runs are new from here
+            self._tried.clear()
+            self._tries = 0
+            return self._start_run(now_s, at, inp)
+        if out.result is not None:
+            return self._pass_aborted(at)
+        self.cmd = out.cmd
+        return SkillOut(out.cmd, out.cam)
+
+    def _pass_aborted(self, at: XYTh) -> SkillOut:
+        """Stay and face them (S11): the search's FACE, then no_way "no way past"."""
+        self._pass_failed = True
+        return self._to_search(at)
 
     def _turning(
         self, now_s: float, at: XYTh, inp: SkillInput, cam: tuple[float, float] | None = None
@@ -687,7 +847,7 @@ class EscapeSkill(_Base):
         out = self._face.tick(now_s, inp)
         self.cmd = out.cmd
         if out.result == Result.DONE and not self._ran:
-            return self._end(Result.NO_WAY, "no way to run", out.cam)
+            return self._end(Result.NO_WAY, "no way past" if self._pass_failed else "no way to run", out.cam)
         if out.result is not None:
             return self._end(out.result, out.detail, out.cam)
         return SkillOut(out.cmd, out.cam)

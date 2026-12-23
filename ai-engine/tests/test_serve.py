@@ -26,6 +26,7 @@ from conqueror_ai.adapters.taught_words import TaughtWords
 from conqueror_ai.app import serve, words
 from conqueror_ai.app.feed import FeedPublisher
 from conqueror_ai.app.home import HOME_SAVE_S
+from conqueror_ai.app.models import ModelError
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
 from conqueror_ai.app.teach import Reply, Teacher
@@ -68,6 +69,9 @@ class FakePerception:
         self.started = self.closed = False
         self._pulling = False
         self.listeners: list[Callable[[], None]] = []
+        self.prepared: list[tuple[Path, list[str]]] = []  # the teach's three steps (LLD §32.4)
+        self.switched = self.discarded = 0
+        self.prepare_error: Exception | None = None
 
     def start(self, stop: asyncio.Event) -> None:
         self.t0 = time.monotonic()
@@ -98,8 +102,16 @@ class FakePerception:
     async def close(self) -> None:
         self.closed = True
 
-    def reload_detector(self, det: object) -> None:
-        self.reloaded = det
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None:
+        if self.prepare_error is not None:
+            raise self.prepare_error
+        self.prepared.append((model, [x.word for x in vocab.words]))
+
+    async def switch(self) -> None:
+        self.switched += 1
+
+    async def discard(self) -> None:
+        self.discarded += 1
 
     def listen(self, fn: Callable[[], None]) -> None:
         self.listeners.append(fn)
@@ -374,18 +386,13 @@ async def test_apply_words_updates_names_floor_things_and_pages(bridge: FakeBrid
     server = FeedServer("127.0.0.1", 0)
     pub = FeedPublisher(server, NAMES.page_list)
     s = await serving(bridge, w=w, feed=(server, pub))
-    made: list[tuple[Path, list[str]]] = []
-
-    def make_detector(model: Path, vocab: Vocabulary) -> tuple[object, frozenset[str]]:
-        made.append((model, [x.word for x in vocab.words]))
-        return "new detector", frozenset({"toy", "cup"})
-
-    s.app.make_detector = make_detector  # pyright: ignore[reportAttributeAccessIssue]
+    s.app.floor_of = lambda v: frozenset({"toy", "cup"})
     try:
         vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, names=("mug",), measured=False)))
         await s.app.apply_words(vocab, Path("/taught/model"))
-        assert made == [(Path("/taught/model"), [x.word for x in vocab.words])]
-        assert s.p.reloaded == "new detector"  # pyright: ignore[reportAttributeAccessIssue]
+        fp = s.p
+        assert fp.prepared == [(Path("/taught/model"), [x.word for x in vocab.words])]
+        assert (fp.switched, fp.discarded) == (1, 0)
         assert s.app.names.resolve("mug") == "cup"
         assert w.map_run.p.floor_classes() == frozenset({"toy", "cup"})
         assert {"word": "cup", "names": ["mug"]} in s.app.link.things
@@ -429,16 +436,37 @@ async def test_a_page_teach_is_answered(bridge: FakeBridge) -> None:
 async def test_a_refused_things_list_fails_the_teach(bridge: FakeBridge) -> None:
     """Final review M7: the tank did not take the new list - the teach fails and nothing is swapped."""
     s = await serving(bridge)
-    s.app.make_detector = lambda m, v: ("new detector", frozenset({"toy", "cup"}))  # pyright: ignore[reportAttributeAccessIssue]
+    s.app.floor_of = lambda v: frozenset({"toy", "cup"})
     try:
         bridge.things_nack = "TOO_BIG"
         vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, measured=False)))
         with pytest.raises(ThingsRefused):
             await s.app.apply_words(vocab, Path("/taught/model"))
-        assert not hasattr(s.p, "reloaded") and s.app.names.resolve("cup") is None
+        fp = s.p
+        assert (fp.switched, fp.discarded) == (0, 1) and s.app.names.resolve("cup") is None
         assert {"word": "cup", "names": []} not in s.app.link.things
     finally:
         bridge.things_nack = None
+        await s.close()
+
+
+async def test_a_model_that_does_not_load_fails_the_teach_and_changes_nothing(bridge: FakeBridge) -> None:
+    """LLD §32.4: the child could not load the taught model - the teach fails before the tank hears of it."""
+    w = world()
+    s = await serving(bridge, w=w)
+    s.app.floor_of = lambda v: frozenset({"toy", "cup"})
+    fp = s.p
+    fp.prepare_error = ModelError("no 'cup'")
+    floor_before = w.map_run.p.floor_classes()
+    try:
+        vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, measured=False)))
+        with pytest.raises(ModelError):
+            await s.app.apply_words(vocab, Path("/taught/model"))
+        await asyncio.sleep(0.1)
+        assert (fp.switched, fp.discarded) == (0, 0) and s.app.names.resolve("cup") is None
+        assert w.map_run.p.floor_classes() == floor_before
+        assert not any(t["word"] == "cup" for m in msgs(bridge, "skill_things") for t in m["things"])
+    finally:
         await s.close()
 
 

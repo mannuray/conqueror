@@ -31,8 +31,8 @@ from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel, FloatArray
 from conqueror_ai.domain.drive.curves import STOP, Command
 from conqueror_ai.domain.names import Names
-from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.sim_world import ROOMS, SimWorld, load_room
+from conqueror_ai.domain.vocabulary import Vocabulary
 
 TICK_S = 0.1  # one sim tick: a picture and a telemetry line
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -217,8 +217,14 @@ class SimPerception:
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.gather(*self.tasks, return_exceptions=True)
 
-    def reload_detector(self, det: Detector) -> None:
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None:
         return None  # no detector in the sim: the sightings come from the room
+
+    async def switch(self) -> None:
+        return None
+
+    async def discard(self) -> None:
+        return None
 
 
 @dataclass

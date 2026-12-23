@@ -49,13 +49,17 @@ class MapRun:
         p: ObjectPipeline | None = None,
         lim: Limits | None = None,
         room: RoomMap | None = None,
+        depth_elsewhere: bool = False,
     ) -> None:
-        """p: cq-drive's pipeline with its detectors (Plan Z5); none: the pose and pictures' cameras only.
+        """depth_elsewhere: the depth model runs in the model process (LLD §32): pictures get depth as when
+        `depth` is given, but the map never calls it. p: cq-drive's pipeline with its detectors (Plan Z5);
+        none: the pose and pictures' cameras only.
         lim: the tank's body for the floor under it (Plan Z6); the default body when none. room: a map handed
         in (Plan Z8 loads one); none: a new one."""
         self.cfg = cfg
         self.lim = lim or Limits()
         self.depth = depth
+        self.depth_elsewhere = depth_elsewhere
         self.p = p or ObjectPipeline(cal, frozenset())
         self.room = room if room is not None else RoomMap(cfg.map)
         self.sonar = SonarModel(max_m=cfg.ranges.sonar_max_m)
@@ -115,11 +119,15 @@ class MapRun:
         return used
 
     def depth_due(self) -> bool:
-        return self.depth is not None and depth_due(self.used, self.cfg.depth.every_n)
+        return self.has_depth and depth_due(self.used, self.cfg.depth.every_n)
 
     def depth_due_next(self) -> bool:
         """Depth for the next picture if the map uses it (asked before detecting, as cq-drive does)."""
-        return self.depth is not None and depth_due(self.used + 1, self.cfg.depth.every_n)
+        return self.has_depth and depth_due(self.used + 1, self.cfg.depth.every_n)
+
+    @property
+    def has_depth(self) -> bool:
+        return self.depth is not None or self.depth_elsewhere
 
     def apply(self, seen: Seen, t_us: int) -> None:
         """A seen picture onto the map."""
@@ -168,10 +176,13 @@ class World:
         memory: ThingMemory | None = None,
         area_m: float | None = None,
         run_id: str = "",
+        depth_elsewhere: bool = False,
     ) -> None:
         """kind: the thing a find seeks (None: no goal - wander, explore, cq-map). room, memory: handed in
         (Plan Z8 loads them). area_m: the play area round the first pose."""
-        self.map_run = MapRun(cal, cfg, depth, p=ObjectPipeline(cal, floor), lim=lim, room=room)
+        self.map_run = MapRun(
+            cal, cfg, depth, p=ObjectPipeline(cal, floor), lim=lim, room=room, depth_elsewhere=depth_elsewhere
+        )
         self.memory = memory if memory is not None else ThingMemory()
         self.book = RunBook()  # the run's memory (LLD §29.3); `skill_run` starts a new one
         self.skill_clock: Callable[[], float] | None = None  # the skills' clock (the serve sets it)
@@ -255,7 +266,9 @@ class World:
     @classmethod
     def around(cls, run: MapRun) -> World:
         """A World with no goal round a MapRun made elsewhere (cq-map's live view hands one in)."""
-        w = cls(run.p.cal, run.cfg, run.depth, frozenset(), {}, run.lim, None)
+        w = cls(
+            run.p.cal, run.cfg, run.depth, frozenset(), {}, run.lim, None, depth_elsewhere=run.depth_elsewhere
+        )
         w.map_run = run
         return w
 

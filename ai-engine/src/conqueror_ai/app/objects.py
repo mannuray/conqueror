@@ -211,13 +211,14 @@ async def run_live(
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
     from conqueror_ai.adapters.rerun_view import RerunView
+    from conqueror_ai.app.models import LocalModels
     from conqueror_ai.app.perception import Perception
     from conqueror_ai.app.world import World
     from conqueror_ai.domain.drive.limits import Limits
 
     view = RerunView(spawn=True)
     world = World(cal, cfg or MapConfig(), depth, floor_classes, {}, Limits(), None)
-    p = Perception(BridgeLink(host), MjpegSource(host), world, det, depth, None)
+    p = Perception(BridgeLink(host), MjpegSource(host), world, LocalModels(det, depth), None)
     stop = asyncio.Event()
     p.start(stop)
     try:
@@ -302,3 +303,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

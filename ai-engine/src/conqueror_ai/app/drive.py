@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
 from conqueror_ai.app.home import end_home, home_store, start_home
+from conqueror_ai.app.models import LocalModels
 from conqueror_ai.app.objects import detector_words, detectors, load_depth
 from conqueror_ai.app.paths import BALLS, CALIBRATION, DEFAULT_HOST, DEPTH_MODEL, DRIVE, MAP_CONFIG, VGA
 from conqueror_ai.app.perception import (
@@ -240,7 +241,7 @@ async def _session(
     seed = random.randrange(1 << 31)  # wander's choices: logged, so a replay makes the same ones
     skill = make_skill(m, kit.lim, kit.cfg.cost, world.memory, seed)
     stop = asyncio.Event()
-    p = Perception(link, cam, world, kit.det, kit.depth, kit.rec)
+    p = Perception(link, cam, world, LocalModels(kit.det, kit.depth), kit.rec)
     tick_lock = threading.Lock()  # each picture goes into the World between the skill's ticks (S-E6)
     p.guard(tick_lock)
     p.start(stop, drive.run(stop))

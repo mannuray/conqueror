@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -15,36 +14,22 @@ import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.domain.camera import CameraModel
+from conqueror_ai.domain.model_types import ModelError, ModelOut, ModelsDown
 from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.see import DepthFn
-from conqueror_ai.domain.types import Detection
 from conqueror_ai.domain.vocabulary import Vocabulary
+
+__all__ = ["LocalModels", "MakeDetector", "ModelError", "ModelOut", "Models", "ModelsDown"]
 
 MakeDetector = Callable[[Path, Vocabulary], Detector]  # a taught word's model -> its detector (§22.4)
 
 
-class ModelsDown(Exception):
-    """No model result for this picture. failed: this picture's request failed (the child died or timed out) -
-    the reader gets it as an error; otherwise the picture is just skipped (loading, restarting, down)."""
-
-    def __init__(self, reason: str, failed: bool) -> None:
-        super().__init__(reason)
-        self.reason, self.failed = reason, failed
-
-
-class ModelError(Exception):
-    """A taught word's model that did not load: the teach fails, nothing changed."""
-
-
-@dataclass(frozen=True)
-class ModelOut:
-    dets: list[Detection] = field(default_factory=list[Detection])
-    inv: NDArray[np.floating] | None = None  # the picture's size, as DepthFn gives it; None: depth not run
-
-
 class Models(Protocol):
-    has_detector: bool
-    has_depth: bool
+    @property
+    def has_detector(self) -> bool: ...
+
+    @property
+    def has_depth(self) -> bool: ...
 
     async def run(self, rgb: NDArray[np.uint8], cam: CameraModel | None, depth: bool) -> ModelOut: ...
 

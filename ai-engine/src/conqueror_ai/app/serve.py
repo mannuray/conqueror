@@ -42,7 +42,7 @@ from conqueror_ai.app.asker import Asker, Notes, quietly
 from conqueror_ai.app.feed import FeedPublisher, make_feed
 from conqueror_ai.app.game_serve import PersonStream, person_message
 from conqueror_ai.app.home import HomeKeeper
-from conqueror_ai.app.page_hub import MakeDetector, PageHub
+from conqueror_ai.app.page_hub import FloorOf, PageHub
 from conqueror_ai.app.paths import DEFAULT_HOST
 from conqueror_ai.app.room_feed import RoomWorld
 from conqueror_ai.app.run_book import RunBook
@@ -54,7 +54,6 @@ from conqueror_ai.app.words import SkillMaker, make_word_skill
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.skill import Result
 from conqueror_ai.domain.names import Names
-from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.places import Places, name_check
 from conqueror_ai.domain.types import Pose
 from conqueror_ai.domain.vocabulary import Vocabulary
@@ -86,7 +85,11 @@ class ServePerception(Protocol):
 
     async def close(self) -> None: ...
 
-    def reload_detector(self, det: Detector) -> None: ...
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None: ...
+
+    async def switch(self) -> None: ...
+
+    async def discard(self) -> None: ...
 
     def listen(self, fn: Callable[[], None]) -> None: ...
 
@@ -187,12 +190,12 @@ class ServeApp:
         self.pages.teacher = t
 
     @property
-    def make_detector(self) -> MakeDetector | None:
-        return self.pages.make_detector
+    def floor_of(self) -> FloorOf | None:
+        return self.pages.floor_of
 
-    @make_detector.setter
-    def make_detector(self, m: MakeDetector | None) -> None:
-        self.pages.make_detector = m
+    @floor_of.setter
+    def floor_of(self, f: FloorOf | None) -> None:
+        self.pages.floor_of = f
 
     async def on_learning(self, word: str | None) -> None:
         await self.pages.on_learning(word)
@@ -410,7 +413,8 @@ def _build(
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
     from conqueror_ai.adapters.rerun_view import RerunView, SkillView
     from conqueror_ai.adapters.session import SessionRecorder
-    from conqueror_ai.app.objects import detector_words, detectors, load_depth
+    from conqueror_ai.app.models import LocalModels
+    from conqueror_ai.app.objects import detector_words, detectors, floor_classes, load_depth
     from conqueror_ai.app.paths import BALLS, CALIBRATION, DEPTH_MODEL, DRIVE, MAP_CONFIG, MODEL, TAUGHT, VGA
     from conqueror_ai.app.perception import Perception
     from conqueror_ai.app.seeing_pass import PASS_FILE
@@ -429,7 +433,8 @@ def _build(
         rec = SessionRecorder(record, {"host": host, "what": "cq-drive serve", "date": when})
     feed = make_feed(page_port, names.page_list)  # the /ai pages (§22); 0: off
     on_frame = feed[1].on_frame if feed is not None else None
-    perception = Perception(BridgeLink(host), MjpegSource(host), world, det, depth, rec, on_frame)
+    models = LocalModels(det, depth, make_detector=lambda m, v: detectors(m, v, BALLS)[0])
+    perception = Perception(BridgeLink(host), MjpegSource(host), world, models, rec, on_frame)
     tick_view = None
     if view:
         try:
@@ -440,7 +445,7 @@ def _build(
     seeing = SeeingPass(PASS_FILE, MODEL.name, cal.date)  # games only after the seeing test (§28.6)
     app = ServeApp(link, perception, world, names, home, record, view=tick_view, feed=feed, seeing=seeing)
     app.pages.ball_names = load_ball_names(BALLS)
-    app.make_detector = lambda m, v: detectors(m, v, BALLS)
+    app.floor_of = lambda v: floor_classes(v, BALLS)
 
     async def installed() -> None:  # the new model is in taught/: the same choice as at start (§22.4)
         m, v = detector_words()

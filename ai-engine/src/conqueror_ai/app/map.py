@@ -24,6 +24,7 @@ from conqueror_ai.adapters import calibration_store
 from conqueror_ai.adapters.home_store import HomeError, HomeStore
 from conqueror_ai.adapters.map_config import load_map_config
 from conqueror_ai.adapters.session import SessionRecorder, replay
+from conqueror_ai.app.models import LocalModels
 from conqueror_ai.app.objects import (
     CALIBRATION,
     DEFAULT_HOST,
@@ -108,7 +109,7 @@ async def run_live(
     or when `stop` is set."""
     asked = stop or asyncio.Event()
     halt = asyncio.Event()
-    p = Perception(link, cam, World.around(run), None, run.depth, rec)
+    p = Perception(link, cam, World.around(run), LocalModels(None, run.depth), rec)
     p.start(halt)
     t0 = next_status = time.monotonic()
     updates = 0

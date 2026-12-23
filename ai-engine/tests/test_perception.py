@@ -5,17 +5,23 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 
 from conqueror_ai.adapters.bridge_ws import BridgeLink
 from conqueror_ai.adapters.mjpeg_source import MjpegSource
-from conqueror_ai.app.perception import Perception
+from conqueror_ai.app.models import LocalModels, ModelOut, Models, ModelsDown
+from conqueror_ai.app.perception import FrameHook, Perception
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.see import depth_due
 from conqueror_ai.domain.types import Detection, Frame
+from conqueror_ai.domain.vocabulary import Vocabulary
 from tests.fake_bridge import FakeBridge
 from tests.test_map_app import CFG
 from tests.test_objects import CAL
@@ -40,8 +46,7 @@ async def test_telemetry_flows_while_the_detector_runs() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         world(),
-        SlowDetector(),
-        None,
+        LocalModels(SlowDetector(), None),
         None,
     )
     try:
@@ -67,7 +72,7 @@ async def test_a_crashed_link_is_reported() -> None:
 
     cam.run = broken  # type: ignore[method-assign]
     stop = asyncio.Event()
-    p = Perception(BridgeLink("127.0.0.1", 1), cam, world(), None, None, None)
+    p = Perception(BridgeLink("127.0.0.1", 1), cam, world(), LocalModels(None, None), None)
     p.start(stop)
     await asyncio.sleep(0.2)
     failed = p.failure()
@@ -86,8 +91,7 @@ async def test_one_picture_goes_through_once() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         world(),
-        None,
-        None,
+        LocalModels(None, None),
         None,
     )
     try:
@@ -112,8 +116,7 @@ async def test_an_undecodable_picture_is_no_picture() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         world(),
-        None,
-        None,
+        LocalModels(None, None),
         None,
     )
     try:
@@ -155,8 +158,7 @@ async def test_guard_runs_before_tracker() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         w,
-        PersonAndToyDetector(),
-        None,
+        LocalModels(PersonAndToyDetector(), None),
         None,
     )
     try:
@@ -179,8 +181,7 @@ async def test_on_frame_called_with_depth_or_none() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         world(),
-        None,
-        None,
+        LocalModels(None, None),
         None,
         on_frame=lambda cap_us, rgb, dets, inv, _cls: seen.append(
             (cap_us, rgb.shape, len(dets), inv is None)
@@ -210,8 +211,7 @@ async def test_on_frame_after_seeing_with_its_classes() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         World(CAL, CFG, depth, frozenset(), {}, Limits(), None),
-        None,
-        depth,
+        LocalModels(None, depth),
         None,
         on_frame=lambda cap_us, rgb, dets, inv, classes: got.append(classes is not None),
     )
@@ -248,8 +248,7 @@ async def test_the_picture_goes_to_the_page_even_when_seeing_fails() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         w,
-        None,
-        depth,
+        LocalModels(None, depth),
         None,
         on_frame=lambda cap_us, rgb, dets, inv, classes: got.append(classes is None),
     )
@@ -280,8 +279,7 @@ async def test_pictures_go_into_the_world_with_no_reader() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         w,
-        None,
-        None,
+        LocalModels(None, None),
         None,
     )
     try:
@@ -321,8 +319,7 @@ async def test_a_picture_never_goes_into_the_world_while_the_guard_is_held() -> 
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         w,
-        None,
-        None,
+        LocalModels(None, None),
         None,
     )
     p.guard(lock)
@@ -357,8 +354,7 @@ async def test_closing_while_waiting_for_the_guard_leaves_it_free() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         world(),
-        None,
-        None,
+        LocalModels(None, None),
         None,
     )
     p.guard(lock)
@@ -388,8 +384,7 @@ async def test_a_question_taking_the_guard_on_the_loop_never_hangs() -> None:
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
         world(),
-        None,
-        None,
+        LocalModels(None, None),
         None,
     )
     p.guard(lock)
@@ -440,3 +435,88 @@ async def test_a_picture_error_from_before_a_word_does_not_fail_it() -> None:
     assert await p.next_picture(0.2) is None  # no picture, not the old error
     stop.set()
     task.cancel()
+
+
+class FakeModels:
+    """The Models port with scripted answers: each run takes the next of `outs` (an Exception is raised); the
+    last one repeats. It writes down the depth flag and the World's picture count at each call."""
+
+    def __init__(
+        self, outs: list[ModelOut | Exception], w: World | None = None, has_depth: bool = False
+    ) -> None:
+        self.outs, self.w = outs, w
+        self.has_detector, self.has_depth = True, has_depth
+        self.asked: list[tuple[bool, int, bool]] = []  # depth asked, the World's count, a camera given
+
+    async def run(self, rgb: NDArray[np.uint8], cam: CameraModel | None, depth: bool) -> ModelOut:
+        self.asked.append((depth, -1 if self.w is None else self.w.map_run.used, cam is not None))
+        out = self.outs.pop(0) if len(self.outs) > 1 else self.outs[0]
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None: ...
+
+    async def switch(self) -> None: ...
+
+    async def discard(self) -> None: ...
+
+    async def close(self) -> None: ...
+
+
+async def _with(
+    models: Models, w: World, fn: Callable[[Perception], Awaitable[None]], on_frame: FrameHook | None = None
+) -> None:
+    bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
+    await bridge.start()
+    stop = asyncio.Event()
+    link, cam = BridgeLink("127.0.0.1", bridge.ws_port), MjpegSource("127.0.0.1", bridge.stream_port)
+    p = Perception(link, cam, w, models, None, on_frame)
+    try:
+        p.start(stop)
+        await fn(p)
+    finally:
+        stop.set()
+        await p.close()
+        await bridge.stop()
+
+
+async def test_a_skipped_picture_never_reaches_the_world_but_reaches_the_feed() -> None:
+    w = world()
+    fed: list[tuple[int, bool]] = []
+
+    async def check(p: Perception) -> None:
+        assert await p.next_picture(2.0) == "no model"
+        assert w.map_run.used == 0 and w.last_frame is None and p.last_picture_s == 0.0
+        assert fed and fed[0] == (0, True)
+
+    await _with(
+        FakeModels([ModelsDown("loading", failed=False)]),
+        w,
+        check,
+        on_frame=lambda cap_us, rgb, dets, inv, _cls: fed.append((len(dets), inv is None)),
+    )
+
+
+async def test_a_failed_model_request_is_the_readers_error_once() -> None:
+    w = world()
+
+    async def check(p: Perception) -> None:
+        with pytest.raises(ModelsDown):
+            await p.next_picture(2.0)
+        assert not isinstance(await p.next_picture(2.0), Exception)
+
+    await _with(FakeModels([ModelsDown("died", failed=True), ModelOut([], None)]), w, check)
+
+
+async def test_depth_is_asked_only_when_due() -> None:
+    w = World(CAL, CFG, None, frozenset(), {}, Limits(), None, depth_elsewhere=True)
+    models = FakeModels([ModelOut([], None)], w, has_depth=True)
+
+    async def check(p: Perception) -> None:
+        for _ in range(6):
+            await p.next_picture(2.0)
+
+    await _with(models, w, check)
+    assert any(d for d, _, _ in models.asked)  # a picture the gate skips (no camera) gets no depth
+    assert all(d == (cam and depth_due(used + 1, CFG.depth.every_n)) for d, used, cam in models.asked)

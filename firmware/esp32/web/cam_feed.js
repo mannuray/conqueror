@@ -70,7 +70,7 @@ var CamFeed = (function () {
   function feedWanted(seen, url, proto) { return seen && !!url && protoOk(proto); }
   function viewFrom(saved) { return saved === "clean" ? "clean" : "ai"; }
 
-  // The AI feed's socket (AI engine LLD §22): on = {hello, bad, status, frame, close}, each optional. A hello in
+  // The AI feed's socket (AI engine LLD §22): on = {hello, bad, status, text, frame, close}, each optional. A hello in
   // another version shuts it and calls bad (not close: no reconnecting to it). WS: the WebSocket class and now: the
   // clock (stand-ins in the tests).
   var SILENT_MS = 3000;  // the engine sends status every 0.1 s: this long without a message is a dead link
@@ -83,7 +83,8 @@ var CamFeed = (function () {
       if (typeof e.data !== "string") { if (on.frame) on.frame(e.data); return; }
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.t === "hello") { if (!protoOk(m.proto)) { shut(s); if (on.bad) on.bad(m); } else if (on.hello) on.hello(m); }
-      else if (m.t === "status" && on.status) on.status(m);
+      else if (m.t === "status") { if (on.status) on.status(m); }
+      else if (on.text) on.text(m);  // answers to the page's asks (Ask, Tank Logo LLD §32)
     };
     s.onclose = function () { if (on.close) on.close(); };
     s.onerror = function () { s.close(); };

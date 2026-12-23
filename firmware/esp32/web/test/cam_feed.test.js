@@ -192,3 +192,12 @@ test("watch: a feed silent for over 3 s is shut and the page told it closed (M3)
   assert.deepEqual(got, ["close"]);
   assert.equal(C.watch(null, 9999), false);
 });
+
+test("open: the feed's other text messages reach on.text (Ask, Tank Logo LLD §32)", () => {
+  const got = [];
+  const s = C.open("ws://x", { status: () => got.push("status"), text: (m) => got.push(m.t + " " + m.id) }, FakeWS);
+  s.onmessage({ data: JSON.stringify({ t: "status", word: null }) });
+  s.onmessage({ data: JSON.stringify({ t: "answer", id: 3, program: "FORWARD 1", say: "ok" }) });
+  s.onmessage({ data: JSON.stringify({ t: "ask_failed", id: 4, why: "busy" }) });
+  assert.deepEqual(got, ["status", "answer 3", "ask_failed 4"]);
+});

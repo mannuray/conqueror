@@ -5030,4 +5030,12 @@ missions.
   takes ~3 h on the Ubuntu laptop.
 - **FIND** (1.0-1.4x, more floor spots driven to): its cause first, then a design of its own.
 - Plan: `docs/superpowers/plans/2026-12-23-plan-s3-library-speed.md`.
+- **Round S3-1 (2026-12-23, Ubuntu, 6 cases x 3 runs a side, `sim/results/2026-12-23-s3-r1`):** EXPLORE
+  `boxes-explore-s1` passes (median 36.9 s vs 33.0 s, was 2.48x); `room2-explore-s1` 1.60x (was 2.24x) - its edge
+  words ending `no_route` take 8-12 s, not 24-34 s; what is left is longer drives and more floor covered (83 cells
+  vs 67). FIND: `boxes-find-s0-t0` 1.33x, `room2-find-s3-t0` 1.20x (just over), `room2-find-s0-t1` 52 s in one run
+  and 168-172 s in two (133-136 cells): the runs are the same word for word until 35 s, then UNSEEN's nearest spot
+  differs by one cell (-155,-125 vs -125,-125) and the search sweeps the far side of the room before coming back to
+  the ball - nearest-first floor order is sensitive to small differences. WANDER `room2-wander-s0` 60 vs 76 cells
+  (two runs of three). Nothing touched. Next: the FIND search order (owner's design call).
 

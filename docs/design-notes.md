@@ -5049,4 +5049,9 @@ missions.
   LOOKFOR is unchanged; with LOOKFOR to plain floor it may end sooner (once the camera has looked at the spot).
   Not chosen: B, UNSEEN without edges and the library asking EDGES after (every word keeps its meaning, but floor
   first, edges last, unlike today's nearest-of-either). AI engine LLD §31.8; Plan S3 Task 4.
+- **Round S3-2 (2026-12-23, Task 4 in, 6 cases x 3 a side, `sim/results/2026-12-23-s3-r2`): 3 of 6 pass** -
+  `boxes-explore-s1` 1.11x, `room2-explore-s1` 1.17x (was 2.24x before S3), `boxes-find-s0-t0` 1.09x (49.6 vs 45.4 s;
+  one run of three 84.8 s); `room2-find-s0-t1` 1.28x with no long run now (69-74 s vs 53-58 s, was 52 / 168 / 172);
+  `room2-find-s3-t0` (gives up, 7054) 1.34x (110-155 s vs 95-108 s); WANDER `room2-wander-s0` 54-65 cells vs 69-79
+  (not touched by S3). Nothing touched. Next: the full set, 3 runs a side.
 

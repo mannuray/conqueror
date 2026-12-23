@@ -5090,3 +5090,25 @@ missions.
   child loads the word). The floor check now includes a word taught while pictures stream. AI engine LLD §32.8.
 - Owner 2026-12-23: "yes merge both" - `spec12-model-process` merged into main after `lib-speed`. Floor check
   (Plan M1 Task 5) with the tank checks.
+
+## 309. The drive stalls Spec 12 leaves: the laptop pauses the engine (2026-12-23, §306 item 3)
+
+Measured in the sim on the tank's laptop (M1 MacBook Air, 16 GB), today's words, with a throwaway watch in the
+engine (every step over 10 ms, every drive frame's gap and send time, a stack sample every 20 ms during any step
+over 80 ms; garbage collection timed). py-spy needs root on macOS, so the watch ran in the process instead.
+- Drive frames: gap p50 98 ms, p99 109-129 ms; 1-2 gaps over 250 ms per run, and 4 of 9 runs of
+  `room2-find-s2-t0` ended 7052. The engine's own steps are short: the sim's picture step ~15 ms on average.
+- The long holds (200-640 ms) land anywhere - the sim's ray casting, the thing tracker, a socket `write` or `drain`
+  in the frame send - and the watch got 1 stack sample where 15 were due (4 where 22 were due): its own thread was
+  frozen too. **The whole process was paused by macOS**, not busy in Python. The comparison's canary (a separate
+  10 ms sleeper) was late at the same moments in some runs. Garbage collection: the largest full collection 11 ms.
+- The laptop at the time: 9 GB of 10 GB swap in use, ~15 000 memory decompressions a second, other sessions and
+  apps running (load 3-9). A process touching memory macOS compressed or swapped waits until it is back.
+- Asking macOS for user-interactive QoS on the engine's loop thread did not help (stalls of 222 and 685 ms in 3
+  runs with it).
+- So the remaining 7052s are the laptop, as §296 suspected (Teams / Chrome / a VM then), not one piece of engine
+  code. The sim's 7052s in the library rounds (§305, §307) are the same: a starved laptop, not the words.
+- Options for the owner (design next): (1) a memory check before floor runs (swap and pressure, besides the load);
+  (2) the drive frames from a small separate keep-alive process that a paused engine does not stop - safety to be
+  designed with the owner, since today a silent engine is what lets the bridge's 300 ms deadman stop the tank;
+  (3) the engine on a machine with memory to spare.

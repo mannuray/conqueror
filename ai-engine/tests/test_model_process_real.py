@@ -51,7 +51,9 @@ async def test_the_real_models_in_the_child_give_the_same_results_and_leave_the_
         done.set()
         await task
         late.sort()
-        assert late[int(len(late) * 0.95)] < 0.015, f"p95 {late[int(len(late) * 0.95)] * 1000:.1f} ms"
+        p95 = late[int(len(late) * 0.95)]
+        print(f"event loop p95 late {p95 * 1000:.1f} ms over {len(late)} probes")
+        assert p95 < 0.015, f"p95 {p95 * 1000:.1f} ms"
     finally:
         await models.close()
     det, _ = detectors(MODEL, vocab, BALLS)

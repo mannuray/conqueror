@@ -5937,3 +5937,9 @@ authentication error → Failed "no model set up"; a timeout → Failed "no answ
 - **Rulings while building:** the runner's existing `--library` flag; `--check` plays a connected engine; any other
   API status error answers "the model said <status>"; the prompt's things are every word and name of the session's
   names; a game request is judged by its words (the check reply has no game flag); only engine words run in the sim.
+- **Final review fixes (2026-12-24):** `Talk` refuses malformed diags and lone surrogates ("a bad request") instead of
+  raising; any exception from the writer answers "a bad answer" (never a page left thinking); `PageHub` guards the
+  call into `Talk`, so one bad page message cannot end the page-request loop that teach-a-word and names also use;
+  `ClaudeWriter` maps any other SDK error (e.g. a reply that does not validate) to "a bad answer". Correction: the
+  taught things at the end of the one cached system block do *not* keep the rest cached when a word is taught (a
+  block is cached whole) - one cache write per taught word; splitting the block is a deferred minor.

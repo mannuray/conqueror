@@ -2773,3 +2773,9 @@ reply for another program number never starts a run.
   "ended".
 - Sizes: `/logo` 37 045 B gzipped (budget 38 KB); `logo.html` 780 lines (the Ask glue in the page's long-line style,
   two blank lines inside the N6 section dropped - the size check refused 792).
+- **Final review fixes (2026-12-24):** the feed stays open while the Ask box holds text and once someone has asked
+  on the page (until start over) - pressing ASK blurred the box and closed the feed on every phone, and closing it
+  dropped the follow-ups' history; Enter asks. `Ask` ends the ask with no run when any other text is checked (a
+  later reopening of the draft can never start the tank); answers' CRLF are normalised; the page's own deadlines end
+  "checking" after 8 s and "thinking" / "fixing" after 20 s; an answer arriving while a program runs or loads ends the
+  ask ("the tank was busy"). 21 node tests; `logo.html` still 780 lines; `/logo` 37 508 B.

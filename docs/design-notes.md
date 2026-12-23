@@ -5020,3 +5020,14 @@ Owner: finish the development work first, then run the pending tank and floor ch
 5. **ESCAPE goes round the person** (§262) - last.
 Waiting for the floor checks, not development: deleting the old engine words (AI engine LLD §31.5), the stored
 missions.
+
+## 307. The library's speed: Plan S3 (owner 2026-12-23: "yes")
+
+- **EXPLORE:** a GOTO.NEAR to an edge of unseen floor that gets stuck ends `no_route` at once, instead of running
+  the ways out (the trace in §306: the route never disappears; the thing in front is not on the map yet). GOTO and
+  GOTO.FOR, a child's "go there", keep their patience and the ways out. AI engine LLD §31.8.
+- **The sim's pass rule:** three runs per case and version, judged on medians (Tank Logo LLD §31.9). A full round
+  takes ~3 h on the Ubuntu laptop.
+- **FIND** (1.0-1.4x, more floor spots driven to): its cause first, then a design of its own.
+- Plan: `docs/superpowers/plans/2026-12-23-plan-s3-library-speed.md`.
+

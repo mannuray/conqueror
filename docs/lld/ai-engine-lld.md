@@ -5145,6 +5145,13 @@ classDiagram
   `RULE_M` (now in `search_book`) of a spot given up; a glimpse toward the move's own spot or the thing's own fix is
   not new (`_new_glimpse`, as RoamSkill's `_known`). **Round 7: 21 of 42 pass, 39 of 42 end as today's words, nothing
   touched, no 7041** (`sim/results/2026-12-23-library-r7/table.md`); what is left is time and WANDER's cells.
+- **Speed: an edge looked for, not fought for (2026-12-23, design-notes §306-§307, Plan S3).** A GOTO.NEAR whose
+  spot is an edge of unseen floor (`_target_edge`, noted at the first tick with a map) ends `no_route` the first
+  time its `RouteFollower` gets stuck (no progress for `stuck_s`, `on_stuck`), instead of running the ways out: the
+  thing in front is not on the map yet, the route over unseen floor stays, and the ways out drove at it 2-3 times
+  (21-30 s per word, the library's whole EXPLORE gap). `no_route` marks the spot looked at and reached as before, so
+  EDGES moves on. GOTO and GOTO.FOR (a child's "go there") and a GOTO.NEAR to any other spot keep the ways out. The
+  stop rules (sonar `clear_m`, person, stale map) are unchanged.
 
 ```mermaid
 classDiagram

@@ -5037,3 +5037,7 @@ missions.
   Depth Anything V2 in a child process; with the real models the event loop's p95 lateness is 1.3 ms (limit
   15 ms); the sim smoke case runs as before. My calls: down on the 4th failure in 60 s; a restarted child keeps a
   taught word; the start limit is 180 s (the first load took 69-76 s on a busy Mac). Floor check (Task 5) pending.
+- The final review found that teaching a word while a picture was in the child failed or silently kept the old
+  word list (in the live loop a picture is in flight most of the time; the tests' teaches ran with none). Fixed: a
+  teach waits for the picture in flight, pictures wait for the teach, and the switch is never dropped (a restarted
+  child loads the word). The floor check now includes a word taught while pictures stream. AI engine LLD §32.8.

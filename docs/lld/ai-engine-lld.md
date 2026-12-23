@@ -5455,9 +5455,11 @@ The §292 / §295 runs again on the tank: `GOTO.FOR [0 100] 10` with `EDGES` alo
   `prepare` / `switch` / `discard` through `PageHub.apply_words` (`floor_of` replaces `make_detector`).
   `cq-drive serve`, `cq-drive`, `cq-map --live` and `cq-objects --live` start the child; replays and the sim keep
   `LocalModels` / no models.
-- **Tests.** `test_models.py` 5, `test_model_process.py` 13 (fake models in `tests/model_fakes.py`: start, a
+- **Tests.** `test_models.py` 5, `test_model_process.py` 20 (fake models in `tests/model_fakes.py`: start, a
   picture, a slow picture skipped at 2 s and the child restarted, a crash, the 4th failure in 60 s is down, the
-  teach's three steps, a refused teach, a restarted child keeps the taught word, close twice), new cases in
+  teach's three steps, a refused teach, close twice; after the final review: a late reply never answers the
+  waiting request, a teach while a picture is in flight or pictures stream, a restarted child keeps the taught
+  word, a switch after a restart or while a child starts), new cases in
   `test_perception.py` (a skipped picture never reaches the World but reaches the feed; a failed request is the
   reader's error once; depth asked only when due), `test_world.py` (`depth_elsewhere`) and `test_serve.py` (a model
   that does not load fails the teach and changes nothing). `test_model_process_real.py` (skipped without the
@@ -5471,4 +5473,13 @@ The §292 / §295 runs again on the tank: `GOTO.FOR [0 100] 10` with `EDGES` alo
   - **`START_LIMIT_S` 180 s, not 60**: the first load took 69-76 s on a busy Mac (load 35-65); a start that
     fails still ends the tool with its reason;
   - `start_models(model, vocab, balls, depth_model)` is the one way the live tools start the child.
-- **Still to do:** the floor check (§32.7, Plan M1 Task 5) on a quiet laptop.
+- **Final review fix (C1):** a teach while a picture was in the child failed (`prepare`) or silently kept the old
+  detector (`switch` skipped its message) - in the live loop a picture is in flight most of the time. Now one
+  `asyncio.Lock` gives the pipe to one request; `prepare` / `switch` / `discard` wait for the picture in flight
+  (at most `PICTURE_LIMIT_S`) and pictures are skipped ("busy") while a teach waits. `switch` is never dropped: the
+  spec takes the word first; a ready child gets `Switch` now, after a `Prepare` again if a restart came between
+  prepare and switch; a child that was starting with the old spec is started again once it says Ready.
+- **Doc drift (as built vs §32.2 / §32.5):** no `Slots` class (two numpy views); `Picture(id, slot, cam, depth)`;
+  fakes through `ModelSpec.factory`, not `ModelSpec.fake`; one waiting request, not a dict; `START_LIMIT_S` 180 s.
+- **Still to do:** the floor check (§32.7, Plan M1 Task 5) on a quiet laptop, with a word taught while pictures
+  stream.

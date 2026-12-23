@@ -5015,7 +5015,7 @@ Owner: finish the development work first, then run the pending tank and floor ch
    approved rule would change nothing; the fix goes back to the owner: a GOTO.NEAR to an edge that gets stuck ends
    `no_route` at once instead of running the ways out.
 2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, approved 2026-12-23; AI engine LLD §32; §296, §308).
-3. **The drive stalls Spec 12 leaves** (100-226 ms, §296) - profile a run (py-spy), then design.
+3. **The drive stalls Spec 12 leaves** (100-226 ms, §296) - measured: the laptop pauses the engine (§309); a memory check before floor runs (§310).
 4. **Talk to it** - requests turned into Tank Logo by a language model (§264); its own spec.
 5. **ESCAPE goes round the person** (§262) - last.
 Waiting for the floor checks, not development: deleting the old engine words (AI engine LLD §31.5), the stored
@@ -5112,3 +5112,10 @@ over 80 ms; garbage collection timed). py-spy needs root on macOS, so the watch 
   (2) the drive frames from a small separate keep-alive process that a paused engine does not stop - safety to be
   designed with the owner, since today a silent engine is what lets the bridge's 300 ms deadman stop the tank;
   (3) the engine on a machine with memory to spare.
+
+## 310. The drive stalls: a memory check before floor runs (owner 2026-12-23: "yes")
+
+Option 1 of §309: before every floor run, besides `uptime`, check the laptop's memory (`sysctl vm.swapusage`,
+`memory_pressure`) and free it (close what is using it) when swap is high or pressure is not normal. The Spec 12
+floor check (Plan M1 Task 5) measures the drive-frame gaps on a laptop with memory free; the keep-alive process
+(§309 option 2) is designed only if 7052s remain then. Next in the order (§306): ESCAPE goes round the person.

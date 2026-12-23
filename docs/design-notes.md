@@ -4992,3 +4992,17 @@ On `plan-s2-followups`, each with a test that failed first (or, for a boundary, 
    removed.
    After the merge (`4df9bb4`, 2026-12-23): `plan-s2-followups` and its worktree deleted; on the Ubuntu sim laptop
    the clone `~/code/cq-sim`, the PlatformIO uv tool and its `~/.platformio` (671 MB) removed.
+
+## 306. The development order before the tank tests (owner 2026-12-23: "1, 2, 3 and 5, we will do 4 last")
+
+Owner: finish the development work first, then run the pending tank and floor checks together. The order:
+1. **The library's speed** - measure where the Logo FIND / WANDER / EXPLORE loses time in the sim (round 7: 21 of
+   42 pass, 39 end as today's words; finds 1.2-3.2x, EXPLORE up to 4x, WANDER fewer cells), then design, plan, build.
+   Note: today's FIND and the library give up on the same `SearchGoal`, so "it searches to the end" (§304) is not the
+   cause by itself - `room2-find-s0-t1` found the ball after 168 s / 135 cells against 52 s / 32.
+2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, draft; §296).
+3. **The drive stalls Spec 12 leaves** (100-226 ms, §296) - profile a run (py-spy), then design.
+4. **Talk to it** - requests turned into Tank Logo by a language model (§264); its own spec.
+5. **ESCAPE goes round the person** (§262) - last.
+Waiting for the floor checks, not development: deleting the old engine words (AI engine LLD §31.5), the stored
+missions.

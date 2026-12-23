@@ -347,3 +347,51 @@ def test_a_cut_box_says_why() -> None:
     w = PersonWatch()
     e = w.update([(200.0, 150.0, 300.0, 239.0)], cam_down(), None, 0)
     assert e is not None and e.reason == "cut" and e.pics == 1
+
+
+# ---- the person's velocity (Plan G5, AI engine LLD §33.2)
+
+AT0 = (0.0, 0.0, 0.0)
+
+
+def walk_watch(ds: list[float], dt_us: int = 100_000, t0: int = 0) -> tuple[PersonWatch, int]:
+    """Pictures every dt_us with the person straight ahead at each distance in turn, the tank still at AT0."""
+    w, cam = PersonWatch(), cam_down()
+    t = t0
+    for d in ds:
+        w.update([box_at(cam, d, 0.0)], cam, None, t, AT0)
+        t += dt_us
+    return w, t - dt_us
+
+
+def test_velocity_of_a_spot_moving_along_x() -> None:
+    w, last = walk_watch([0.95 - 0.02 * k for k in range(7)])  # 0.2 m/s towards the tank over 0.6 s
+    v = w.velocity(last)
+    assert v is not None
+    assert v[0] == pytest.approx(-0.2, abs=0.05) and v[1] == pytest.approx(0.0, abs=0.05)
+
+
+def test_velocity_needs_three_spots_over_0_3_s() -> None:
+    w, last = walk_watch([0.9, 0.88])
+    assert w.velocity(last) is None
+    w, last = walk_watch([0.9, 0.89, 0.88], dt_us=50_000)  # three, but only 0.1 s apart in all
+    assert w.velocity(last) is None
+
+
+def test_velocity_of_a_still_person_is_small() -> None:
+    w, last = walk_watch([1.00 if k % 2 == 0 else 1.02 for k in range(7)])
+    v = w.velocity(last)
+    assert v is not None and math.hypot(*v) < 0.05
+
+
+def test_velocity_forgets_spots_older_than_0_6_s() -> None:
+    w, last = walk_watch([0.95 - 0.02 * k for k in range(4)] + [0.89] * 7)  # moved, then still 0.6 s
+    v = w.velocity(last)
+    assert v is not None and math.hypot(*v) < 0.05
+
+
+def test_velocity_without_a_pose_is_none() -> None:
+    w, cam = PersonWatch(), cam_down()
+    for k in range(5):
+        w.update([box_at(cam, 0.9, 0.0)], cam, None, k * 100_000)
+    assert w.velocity(400_000) is None

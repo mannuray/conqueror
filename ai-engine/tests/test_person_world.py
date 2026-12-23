@@ -154,3 +154,14 @@ def test_the_out_of_view_spot_uses_the_pose_the_picture_was_taken_at(
     picture(w, g, [])  # gone from view: the estimate comes from the stored spot
     e = w.person.latest(g.cap_us, taken)
     assert e is not None and not e.seen and abs(e.bearing_deg) < 3.0
+
+
+def test_the_input_carries_the_persons_velocity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plan G5: the World hands the skills PersonWatch's velocity (AI engine LLD §33.4)."""
+    w, _frames = ready(tmp_path)
+
+    def vel(now_us: int) -> tuple[float, float]:
+        return (0.1, -0.2)
+
+    monkeypatch.setattr(w.person, "velocity", vel)
+    assert w.input(1.0, 1.0, True).person_vel == (0.1, -0.2)

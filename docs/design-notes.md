@@ -5132,3 +5132,7 @@ from a straight-line fit of their floor spots over 0.6 s; too fast from 0.20 m/s
 ahead and aborts under 45 cm, with the person within 60° of ahead, under 40 cm now, lost 1 s, a wall or 15 s; an
 abort faces them and ends `no_way` ("no way past"); one pass per ESCAPE; the bridge unchanged.
 - The owner approved AI engine LLD §33 (2026-12-23: "yes"). Plan G5 follows.
+- Plan G5 built 2026-12-24 on `plan-g5-escape-pass` (AI engine LLD §33.7): ESCAPE passes round the person once when no
+  run opens - the person's velocity from their spots, an arc with them abeam (92-103° in the harness), the 1 s check
+  each tick, then today's run and search; an abort faces them, `no_way` "no way past". Floor check with an adult
+  pending (a corner whose sides are blocked; a back-off that ends against a wall leaves no pass).

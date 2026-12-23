@@ -5679,3 +5679,66 @@ sequenceDiagram
 still person reads under 0.05 m/s with the distance noise of `sigma_m`.
 (No sim case: the sim has no person - the game skills' own harness, `play` in `test_game_skills.py`, is where
 ESCAPE is simulated.) LLD §33 approved by the owner 2026-12-23 ("yes").
+
+### 33.7 As built (Plan G5, 2026-12-24, branch `plan-g5-escape-pass`)
+
+- **Files.** `domain/person.py`: `PersonWatch.velocity(now_us)` (a least-squares line through the spots of the last
+  0.6 s, at least 3 spots over 0.3 s; the spots are pessimistic, so a person coming reads at once and one going a
+  little late). `domain/drive/skill.py`: `SkillInput.person_vel`. `app/world.py` fills it.
+  `domain/drive/game_skills.py`: `PassPlan`, `pass_plan()`, `OrbitSkill`, and in `EscapeSkill` the `pass` state
+  (`_pass_plan`, `_opens`, `_to_pass`, `_passing`, `_pass_aborted`); the search ends "no way past" after an abort.
+- **Gains:** `PASS_K_R` 60 °/s per metre of radius error, `PASS_K_B` 1 °/s per degree off abeam (the abeam bearing from
+  the tank's centre, §33.8); the turn capped at `PASS_W_MAX` 40°/s. (The first build's "92-103° while the tank drives
+  the arc" described a straight line - the arc could not be driven at `v_min`; §33.8.)
+- **Tests:** `test_person_watch.py` 5 (velocity along x, three spots over 0.3 s, a still jittering person under
+  0.05 m/s, old spots forgotten, no pose no velocity), `test_person_world.py` 1, `test_game_skills.py` 9 for
+  `pass_plan` (the 50 cm radius, it grows with speed, too fast, too wide, counter-clockwise first, the other way when
+  one is blocked, never across a known box, the first open exit, no exit) and 13 for the pass (cornered goes round,
+  them abeam, pass → run → search, no room, too near, a fast crawler, one stepping into the arc - aborted once, never
+  under 40 cm -, lost stops driving; `OrbitSkill` forward abeam, aborts ahead / too near / closing, done once round).
+  With the pass switched off the five pass tests fail and the guards pass. All earlier ESCAPE tests unchanged.
+- **Rulings while building:** side +1 is counter-clockwise round the person (them on the tank's left; the tank goes
+  to its right first); an exit's run check tries one length, min(`run_m`, 0.50), in each direction (few route plans
+  a tick), the real run after the pass tries them all; the orbit circles the person's live spot and counts the
+  degrees swept, the run is planned fresh where it stops; the tests make "no run opens" with a wall behind and runs
+  straight away only - with the five real directions any open floor beside the tank already gives a sideways run, so
+  the pass matters only when every direction within ±80° of away is blocked.
+- **For the floor check:** a back-off that ends a few cm from a wall leaves no pass (the arc's first stretch slides
+  along it and the body rule refuses it); find a corner where the sides are blocked but room opens beside the person.
+
+### 33.8 Final review corrections (2026-12-24, before merge)
+
+The branch's review found that the orbit as written in §33.2 step 6 cannot be driven, and three more faults; the
+owner's choices (A, 50 cm pessimistic, a faster crawler stays and faces, the camera on them) are unchanged.
+- **C1 - the pass speed.** At `v_min` (18 cm/s) the inner track would run under its slowest smooth speed
+  (`inner_min_cms` 17.7), so the ramp clamps any arc to `r_min_m(18)` = 5.7 m (1.8°/s): the tank drove the tangent
+  line, ~25-40 cm outside the arc checked on the map, and every pass beyond ~45° ended lost. Now the pass drives at
+  **`v_pass` = the slowest speed whose tightest arc `r_min_m(v)` is at most `PASS_ARC_SPARE` 0.8 x r** (room for the
+  corrections): `v = inner_min * R / (R - track/2)` with `R = 0.8 r` - ~22 cm/s at r 0.62 m, ~19 cm/s at 1.5 m -
+  never above the game cap (above it, or under `r_floor_m`: no pass). `_closing` predicts at the same speed.
+  The turn rate is capped at **`PASS_W_MAX` 40°/s**, under `GATE_DPS` (45), so pictures keep coming while passing.
+- **C1 / I3 - the map each tick.** Each tick the command's roll-out (`curves.roll_out`, the ramp's next
+  `horizon_s`) must pass the body rule (`Footprint.allowed`) and miss lethal cells (obstacles, outside the play area);
+  else abort "no room on the arc" - the live centre moves with the person, so the arc driven is not the arc planned.
+- **I1 - the abeam bearing from the centre.** The bearing term used `Sight.bearing` (from the front edge, 13 cm ahead
+  of the centre): on a true orbit it reads 90° + atan(0.13 / r), 98-102°, so the term turned the tank in all the way
+  round. It is now the bearing from the tank's centre (`Sight.heading(at) - th`), whose abeam is exactly 90°.
+- **I2 - noise.** A still person's spot jitters with the range; a fitted speed under **`VEL_FLOOR` 0.10 m/s** counts
+  as still in the check, and the "closing in" / "too near" aborts need **`PASS_CONFIRM` 3 ticks in a row** (~0.3 s;
+  a real crawler at 0.25 m/s closes ~8 cm in that time, inside the 5 cm + `REACT_S` margins).
+- **I4 - a fresh sighting after the turn.** The turn to the tangent skips pictures (`GATE_DPS`); the orbit stands
+  still until a sighting newer than the turn's end (at most `LOST_S`, else aborted lost), as FACE's `_turned_at`.
+- **`PASS_R_MAX` 1.2 → 1.5 m** (re-graded from the review's minor): a back-off from the 80 cm trigger leaves the tank
+  ~1.2-1.25 m from the person's spot, so 1.2 m made the common case "no pass". At 1.5 m a 180° arc is ~4.7 m (~25 s):
+  `PASS_MAX_S` 15 → **30 s**.
+- Tests added first: the orbit drives 90° at the minimum radius and 150° at 0.9 m with the radius within 3 cm and the
+  edge gap never under `PASS_M` - 0.02; with seeded range noise (3 cm) and velocity noise (0.05 m/s) it completes; a
+  box on the arc's way aborts "no room on the arc"; it waits for a sighting newer than the turn; a full pass through
+  `EscapeSkill` of 75° or more.
+- **The exit one step on** (found by the long-pass tests): the first point where a run opens is often at the very end
+  of what blocks it, and the run from there was planned but dropped while driving. `pass_plan` now takes the next
+  `PASS_STEP_DEG` too when that step is clear and a run opens there as well; the tie between the sides is decided on
+  the first open point. Tests: the orbit 90° at the minimum radius and 150° at 0.9 m (radius within 3 cm, the side gap
+  never under 48 cm), 6 seeds of 3 cm range and 0.05 m/s velocity noise all complete, a box on the way aborts "no room
+  on the arc", a person walking into the arc aborts never under 40 cm, the orbit waits for a sighting after its turn,
+  a pass of ~60° through `EscapeSkill`, a back-off from 80 cm still passes, one pass per ESCAPE.

@@ -49,6 +49,7 @@ class SkillInput:
     fresh: bool = False  # the maybes are from a new picture: used, or taken while turning (LLD §25 A1)
     glimpses: tuple[Glimpse, ...] = ()  # the thing's, while the camera moved, since the last tick (§25 A2)
     person: PersonEst | None = None  # the game's person, pessimistic (LLD §28.2); None: nobody seen yet
+    person_vel: XY | None = None  # their floor velocity, m/s (LLD §33.2); None: not known
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,7 @@ def make_input(
     fresh: bool | None = None,
     glimpses: Sequence[Glimpse] = (),
     person: PersonEst | None = None,
+    person_vel: XY | None = None,
     prev_costs: CostMaps | None = None,
 ) -> SkillInput:
     """fresh: None = as `used` (every picture used was a new one before Plan Z10). prev_costs: the last
@@ -116,4 +118,5 @@ def make_input(
         used if fresh is None else fresh,
         tuple(glimpses),
         person,
+        person_vel,
     )

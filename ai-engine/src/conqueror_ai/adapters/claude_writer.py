@@ -134,6 +134,10 @@ class ClaudeWriter:
             return Failed("busy, try again")
         except anthropic.APIStatusError as e:
             return Failed(f"the model said {e.status_code}")
+        except (
+            anthropic.APIError
+        ):  # any other SDK error (a reply that does not validate, ...): final review I4
+            return Failed("a bad answer")
         return self._read(resp)
 
     @staticmethod

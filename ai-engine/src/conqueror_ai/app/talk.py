@@ -105,8 +105,14 @@ class Talk:
             return self._failed(
                 page, rid, "too long" if isinstance(text, str) and text.strip() else "nothing asked"
             )
-        if base is not None and (not isinstance(base, str) or len(base.encode()) > PROGRAM_MAX):
+        if base is not None and (
+            not isinstance(base, str) or len(base.encode("utf-8", "replace")) > PROGRAM_MAX
+        ):
             return self._failed(page, rid, "too long")
+        if not _encodes(text) or (isinstance(base, str) and not _encodes(base)):
+            return self._failed(
+                page, rid, "a bad request"
+            )  # a lone surrogate from the page (final review I3)
         conv = self._conv(page)
         if conv.task is not None and not conv.task.done():
             return self._failed(page, rid, "still thinking")
@@ -124,8 +130,8 @@ class Talk:
         if rid in conv.fixed:
             return self._failed(page, rid, "already fixed once")
         diags = _diags(raw)
-        if diags is None:
-            return self._failed(page, rid, "too long")
+        if isinstance(diags, str):
+            return self._failed(page, rid, diags)
         if conv.task is not None and not conv.task.done():
             return self._failed(page, rid, "still thinking")
         conv.fixed.add(rid)
@@ -144,6 +150,9 @@ class Talk:
             out: WriteReply = await asyncio.wait_for(self.writer.write(req), self.limit_s)
         except TimeoutError:
             out = Failed("no answer in time")
+        except Exception as e:  # never a page left "thinking" (final review I4)
+            print(f"talk: the program writer failed: {type(e).__name__}: {e}")
+            out = Failed("a bad answer")
         if self._convs.get(page) is not conv or conv.gen != gen:
             return  # the page closed or started over: dropped
         if isinstance(out, Program):
@@ -189,22 +198,29 @@ class Talk:
             f.write(json.dumps(line) + "\n")
 
 
-def _diags(raw: object) -> tuple[Diag, ...] | None:
+def _encodes(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _diags(raw: object) -> tuple[Diag, ...] | str:
+    """The page's checker messages, or why they are refused: "too long", "a bad request" (review I3)."""
     if not isinstance(raw, list):
         return ()
     items = cast("list[Any]", raw)
     if len(items) > DIAGS_MAX:
-        return None
+        return "too long"
     out: list[Diag] = []
     for d in items:
-        if isinstance(d, dict):
-            dd = cast("dict[str, Any]", d)
-            out.append(
-                Diag(
-                    int(dd.get("line", 0)),
-                    int(dd.get("col", 0)),
-                    int(dd.get("code", 0)),
-                    str(dd.get("msg", "")),
-                )
-            )
+        if not isinstance(d, dict):
+            continue
+        dd = cast("dict[str, Any]", d)
+        line, col, code, msg = dd.get("line", 0), dd.get("col", 0), dd.get("code", 0), dd.get("msg", "")
+        numbers = all(isinstance(v, int) and not isinstance(v, bool) for v in (line, col, code))
+        if not numbers or not isinstance(msg, str) or not _encodes(msg):
+            return "a bad request"
+        out.append(Diag(cast("int", line), cast("int", col), cast("int", code), msg))
     return tuple(out)

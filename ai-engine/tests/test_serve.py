@@ -457,6 +457,40 @@ async def test_a_page_ask_is_answered_by_talk(bridge: FakeBridge) -> None:
         await s.close()
 
 
+async def test_a_talk_that_raises_does_not_stop_the_pages_requests(bridge: FakeBridge) -> None:
+    """Final review I3: a message Talk chokes on must not end the page-request loop (teach uses it)."""
+
+    class Choking:
+        def on_message(self, page: int, msg: dict[str, Any]) -> bool:
+            raise ValueError("bad page message")
+
+        async def close(self) -> None:
+            return
+
+    server = FeedServer("127.0.0.1", 0)
+    s = await serving(bridge, feed=(server, FeedPublisher(server, NAMES.page_list)))
+    s.app.pages.talk = Choking()  # type: ignore[assignment]
+
+    class FakeTeacher:
+        learning: str | None = None
+
+        async def teach(self, word: str, names: list[str], known: Callable[[str], bool], busy: bool) -> Reply:
+            return Reply(True, "I know cup now.")
+
+    s.app.teacher = FakeTeacher()  # pyright: ignore[reportAttributeAccessIssue]
+    try:
+        await until(lambda: server.bound_port != 0)
+        async with connect(f"ws://127.0.0.1:{server.bound_port}/feed") as ws:
+            await ws.send(json.dumps({"t": "ask", "id": 1, "text": "x"}))
+            await ws.send(json.dumps({"t": "teach", "id": 5, "word": "cup", "names": ["mug"]}))
+            async with asyncio.timeout(3):
+                while (m := json.loads(await ws.recv()))["t"] != "rep":
+                    pass
+        assert m["ok"] is True
+    finally:
+        await s.close()
+
+
 def test_the_talk_is_built_without_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """No credentials: the engine still starts; every ask answers "no model set up" (LLD §34.2)."""
     from conqueror_ai.adapters.claude_writer import ClaudeWriter

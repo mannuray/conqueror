@@ -96,7 +96,10 @@ class PageHub:
                     if room is not None:
                         self.server.reply(page, room.on_name(msg))
                 elif self.talk is not None:  # ask / fix / start_over / a page closed (LLD §34.3)
-                    self.talk.on_message(page, msg)
+                    try:
+                        self.talk.on_message(page, msg)
+                    except Exception as e:  # one bad page message never ends this loop (final review I3)
+                        print(f"talk: a page message was refused: {type(e).__name__}: {e}")
         finally:
             if self.talk is not None:
                 await self.talk.close()

@@ -31,7 +31,7 @@ test("a clean check of the draft runs it", () => {
 
 test("a check reply for another program never runs", () => {
   const r = go(answered(), { e: "checked", ok: true, text: "FORWARD 99\n", diags: [] });
-  assert.equal(r.s.st, "checking");
+  assert.equal(r.s.st, "idle");  // final review I2: the ask is over, never a later run
   assert.deepEqual(r.out, []);
 });
 
@@ -112,4 +112,65 @@ test("wire applies the steps through the page's hands", () => {
   a.ev({ e: "checked", ok: true, text: "FORWARD 20\n", diags: [] });
   assert.deepEqual(did.filter((d) => d[0] !== "show"), [["send", "ask"], ["draft", "FORWARD 20\n"], ["run"]]);
   assert.equal(a.state().st, "running");
+});
+
+// ---- final review fixes (I1, I2): no stuck state, never a late surprise run
+const T = 1000000;
+function at(ev, now) { return Object.assign({ now: now }, ev); }
+
+test("an answer with CRLF line ends still runs on its clean check", () => {
+  let r = go(thinking(), { t: "answer", id: 1, program: "FORWARD 20\r\nRIGHT 90\r\n", say: "ok" });
+  assert.deepEqual(r.out, [{ draft: "FORWARD 20\nRIGHT 90\n" }]);
+  r = go(r.s, { e: "checked", ok: true, text: "FORWARD 20\nRIGHT 90\n", diags: [] });
+  assert.deepEqual(r.out, [{ run: true }]);
+});
+
+test("a check of other text ends the ask and never runs - not even when the draft is checked later", () => {
+  let r = go(answered(), { e: "checked", ok: true, text: "FORWARD 99\n", diags: [] });
+  assert.equal(r.s.st, "idle"); assert.match(r.s.msg, /changed/); assert.deepEqual(r.out, []);
+  r = go(r.s, { e: "checked", ok: true, text: "FORWARD 20\n", diags: [] });  // the draft reopened minutes later
+  assert.deepEqual(r.out, []);
+});
+
+test("a check that never comes back ends the ask after a few seconds", () => {
+  let s = go(at(ready, T), at({}, T)).s;
+  s = go(Ask.start(), at(ready, T)).s;
+  s = go(s, at({ t: "answer", id: 1, program: "FORWARD 20\n", say: "ok" }, T + 1000)).s;
+  assert.equal(go(s, { e: "tick", now: T + 1000 + Ask.CHECK_MS - 1 }).s.st, "checking");
+  const r = go(s, { e: "tick", now: T + 1000 + Ask.CHECK_MS + 1 });
+  assert.equal(r.s.st, "idle"); assert.deepEqual(r.out, []);
+  assert.deepEqual(go(r.s, { e: "checked", ok: true, text: "FORWARD 20\n", diags: [] }).out, []);
+});
+
+test("thinking ends on the page's own deadline", () => {
+  const s = go(Ask.start(), at(ready, T)).s;
+  assert.equal(go(s, { e: "tick", now: T + Ask.THINK_MS - 1 }).s.st, "thinking");
+  const r = go(s, { e: "tick", now: T + Ask.THINK_MS + 1 });
+  assert.equal(r.s.st, "idle"); assert.match(r.s.msg, /no answer/);
+});
+
+test("an answer the page cannot take now (busy) ends the ask without a run", () => {
+  const did = [];
+  const a = Ask.wire({ send: () => true, draft: () => false, run: () => did.push("run"), clear: () => {}, show: () => {} });
+  a.ev(ready);
+  a.ev({ t: "answer", id: 1, program: "FORWARD 20\n", say: "ok" });
+  assert.equal(a.state().st, "idle"); assert.match(a.state().msg, /busy/);
+  a.ev({ e: "checked", ok: true, text: "FORWARD 20\n", diags: [] });
+  assert.deepEqual(did, []);
+});
+
+test("wire shows only on a change", () => {
+  let shown = 0;
+  const a = Ask.wire({ send: () => true, draft: () => true, run: () => {}, clear: () => {}, show: () => { shown++; } });
+  a.ev({ e: "tick", now: T }); a.ev({ e: "tick", now: T + 100 });
+  assert.equal(shown, 0);
+  a.ev(at(ready, T));
+  assert.equal(shown, 1);
+});
+
+test("once someone has asked, the page keeps the feed (follow-ups keep their history)", () => {
+  const s = go(go(thinking(), { t: "cannot", id: 1, say: "no" }).s, {}).s;
+  assert.equal(s.st, "idle");
+  assert.equal(Ask.wantsFeed(s), true);
+  assert.equal(Ask.wantsFeed(go(s, { e: "start_over" }).s), false);
 });

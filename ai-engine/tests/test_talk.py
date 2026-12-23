@@ -203,3 +203,34 @@ async def test_asks_are_recorded_without_credentials(tmp_path: Path, monkeypatch
     assert line["text"] == "drive" and line["kind"] == "program" and line["program"] == "FORWARD 20\n"
     assert "time_s" in line and "page" in line
     assert "sk-secret" not in log.read_text()
+
+
+# ---- final review I3 / I4: one bad message or one surprise error never stops the asks
+
+
+async def test_a_malformed_fix_is_refused_not_raised() -> None:
+    talk, _, pages = make()
+    talk.on_message(1, ask(1))
+    await settle(talk)
+    talk.on_message(1, {"t": "fix", "id": 1, "diags": [{"line": "x", "col": None, "code": "?", "msg": 3}]})
+    assert pages.last(1) == {"t": "ask_failed", "id": 1, "why": "a bad request"}
+
+
+async def test_a_lone_surrogate_is_refused_not_raised() -> None:
+    talk, w, pages = make()
+    talk.on_message(1, ask(1, "go", base="\ud800"))
+    talk.on_message(1, ask(2, "go \ud800"))
+    await settle(talk)
+    assert [m["t"] for _, m in pages.sent] == ["ask_failed", "ask_failed"] and w.reqs == []
+
+
+async def test_a_writer_that_raises_answers_a_bad_answer() -> None:
+    class Boom:
+        async def write(self, req: WriteRequest) -> WriteReply:
+            raise RuntimeError("surprise")
+
+    pages = Pages()
+    talk = Talk(Boom(), pages.reply)
+    talk.on_message(1, ask(1))
+    await settle(talk)
+    assert pages.last(1) == {"t": "ask_failed", "id": 1, "why": "a bad answer"}

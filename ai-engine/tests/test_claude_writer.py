@@ -137,6 +137,10 @@ async def test_a_bad_answer_fails(bad: SimpleNamespace) -> None:
             anthropic.RateLimitError("slow", response=httpx2.Response(429, request=REQ), body=None),
             "busy, try again",
         ),
+        (  # final review I4: any other SDK error is a page message, never a stuck "thinking"
+            anthropic.APIResponseValidationError(response=httpx2.Response(200, request=REQ), body=None),
+            "a bad answer",
+        ),
     ],
 )
 async def test_sdk_errors_become_failed(error: BaseException, why: str) -> None:

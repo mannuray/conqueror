@@ -315,7 +315,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
 
   // ---------- checking (§21.5) ----------
   function checkTick() {
-    var e = sched.due(Date.now());
+    if (ask) ask.ev({ e: "tick", now: Date.now() }); var e = sched.due(Date.now());  // §32: the ask's own deadlines
     if (!e) return;
     var text = src.value;
     bar = L.runBar(bar, { e: "checking" }); showBar();
@@ -705,7 +705,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   function camUpdate() {
     document.body.classList.toggle("camoff", camOff);
     var seen = L.cameraWanted(wide, camOff, document.hidden);
-    if (!CamFeed.feedWanted(seen || askFocus || (ask && ask.wantsFeed()), feedUrl, feedProto)) feedClose(); else if (!feed && !feedRetry) feedOpen();
+    if (!CamFeed.feedWanted(seen || askFocus || !!$("askT").value.trim() || (ask && ask.wantsFeed()), feedUrl, feedProto)) feedClose(); else if (!feed && !feedRetry) feedOpen();
     var tank = seen && camSrc === "tank";  // the :81 stream until the feed says hello, and again when it goes
     if (tank && !camOn) camStart(); else if (!tank && camOn) { camStop(); camNote(""); }
     $("camImg").classList.toggle("hide", camSrc !== "tank"); $("camCv").classList.toggle("hide", camSrc === "tank");
@@ -722,8 +722,8 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
       close: function () { feed = null; feedRetry = setTimeout(function () { feedRetry = 0; camUpdate(); }, 2000); camEv("feed_closed"); if (ask) ask.ev({ e: "feed_closed" }); }
     });
   }
-  ask = Ask.wire({ send: function (m) { if (!feed || camSrc !== "feed") return false; feed.send(JSON.stringify(m)); return true; }, run: function () { onBar({ e: "run", step: false }); }, draft: function (t) { if (!cur.ai) { flushDraft(); cur = { name: "", example: false, saved: "", ai: true }; remember("cq.logo.last", AI); } setText(t); drafts.keep(AI, t, ""); showProgs(); }, clear: function () { drafts.clear(AI); if (cur.ai) openProg(NEW); else showProgs(); }, show: function (st) { $("askS").textContent = st.msg; $("askB").disabled = st.st !== "idle"; camUpdate(); } });
-  $("askB").addEventListener("click", function () { ask.ev({ e: "ask", text: $("askT").value, base: cur.ai ? src.value : null, lib: false, running: L.locked(bar), feed: !!feed && camSrc === "feed" }); }); $("askX").addEventListener("click", function (e) { e.preventDefault(); ask.ev({ e: "start_over" }); }); $("askT").addEventListener("focus", function () { askFocus = true; camUpdate(); }); $("askT").addEventListener("blur", function () { askFocus = false; camUpdate(); });
+  ask = Ask.wire({ send: function (m) { if (!feed || camSrc !== "feed") return false; feed.send(JSON.stringify(m)); return true; }, run: function () { onBar({ e: "run", step: false }); }, draft: function (t) { if (L.locked(bar) || loading) return false; if (!cur.ai) { flushDraft(); cur = { name: "", example: false, saved: "", ai: true }; remember("cq.logo.last", AI); } setText(t); drafts.keep(AI, t, ""); showProgs(); }, clear: function () { drafts.clear(AI); if (cur.ai) openProg(NEW); else showProgs(); }, show: function (st) { $("askS").textContent = st.msg; $("askB").disabled = st.st !== "idle"; camUpdate(); } });
+  $("askB").addEventListener("click", function () { ask.ev({ e: "ask", text: $("askT").value, base: cur.ai ? src.value : null, lib: false, running: L.locked(bar), feed: !!feed && camSrc === "feed" }); }); $("askX").addEventListener("click", function (e) { e.preventDefault(); ask.ev({ e: "start_over" }); }); $("askT").addEventListener("focus", function () { askFocus = true; camUpdate(); }); $("askT").addEventListener("blur", function () { askFocus = false; camUpdate(); }); $("askT").addEventListener("keydown", function (e) { if (e.key === "Enter") $("askB").click(); });
   function feedClose() {
     clearTimeout(feedRetry); feedRetry = 0;
     CamFeed.shut(feed); feed = null; aiWord = null; lastPic = null; camSrc = "tank";

@@ -5512,7 +5512,7 @@ The §292 / §295 runs again on the tank: `GOTO.FOR [0 100] 10` with `EDGES` alo
 - **Still to do:** the floor check (§32.7, Plan M1 Task 5) on a quiet laptop, with a word taught while pictures
   stream.
 
-## 33. ESCAPE goes round the person (Spec 10 revision 2026-12-23; design-notes §262, §311 — draft)
+## 33. ESCAPE goes round the person (Spec 10 revision 2026-12-23; design-notes §262, §311 — approved 2026-12-23)
 
 ### 33.1 What changes
 
@@ -5541,12 +5541,11 @@ person ≥ 90° off the heading; `RUN_MAX_S`) stay. Spec 10 gets a correction: S
    pose at that picture, as the out-of-view estimate), a straight-line fit over the last `VEL_US` 0.6 s; `None` with
    fewer than 3 spots or a spread of times under 0.3 s. Its speed `s` (m/s; `None` → 0). **Too fast:** `s` ≥
    `PASS_TOO_FAST` 0.20 m/s (about the tank's pass speed on an arc, ~20-25 cm/s) → no pass (stay and face, as today).
-3. **The radius.** The tank's centre on a circle round the person's spot `P` (the sighting's floor point) of radius
-   `r = max(r_now, PASS_M + body_half_w + 2 * sigma_m(r) + s * REACT_S)` with `r_now` the centre's distance now,
-   `sigma_m` the person range's own uncertainty (§28.2; the 50 cm is on the pessimistic distance, the reading less
-   2 sigma, as every game number - so the real gap is ~70 cm) and `REACT_S` 1.0 s (the person may close this much
-   before a tick's check reacts). Solved by two fixed-point steps (sigma grows with the distance). Beyond
-   `PASS_R_MAX` 1.2 m: no pass.
+3. **The radius.** The tank's centre on a circle round the person's spot `P` of radius
+   `r = max(r_now, PASS_M + body_half_w + s * REACT_S)` with `r_now` the centre's distance now and `REACT_S` 1.0 s
+   (the person may close this much before a tick's check reacts). `P` is `PersonWatch`'s spot, placed at the
+   **pessimistic** distance (the reading less 2 sigma, §28.2) - so the 50 cm is on the pessimistic measure as every
+   game number, ~70 cm real, with no second margin. Beyond `PASS_R_MAX` 1.2 m: no pass.
 4. **Which way and how far.** Left (counter-clockwise round `P`) then right; along each, points `Q_k` every
    `PASS_STEP_DEG` 15° of the arc up to `PASS_MAX_DEG` 180°. A `Q_k` is **the exit** when (a) the arc to it is clear:
    every 5 cm of arc, `cost.dist_m(point) ≥ body_half_w + keep_out_m`, inside the play area, and its outline not
@@ -5564,7 +5563,7 @@ person ≥ 90° off the heading; `RUN_MAX_S`) stay. Spec 10 gets a correction: S
    check below, the wall rule (`Progress`), or the person not seen for `LOST_S`.
 7. **The check every tick (the reverse missile rule).** From the live estimate and `velocity`: over the next
    `LOOK_S` 1.0 s, the tank on its arc and the person moving straight at their velocity, the nearest centre
-   distance less `body_half_w` and `2 * sigma_m` (the same pessimistic measure); **abort** when it is under `PASS_M`
+   distance less `body_half_w` (from the pessimistic spot, as the radius); **abort** when it is under `PASS_M`
    - 0.05 m, or the person's bearing comes within `PASS_AHEAD_DEG` 60° of ahead (they moved in front: the keep-out's
    own ahead), or the estimate's own pessimistic `d_m` (from the front edge) is under `PASS_M` - 0.10 m now.
    An abort halts, faces them (a `FaceSkill`, as the search) and ends `no_way` ("no way past") - S11's stay and
@@ -5678,4 +5677,5 @@ sequenceDiagram
 - a run that opens straight away: no pass (today's behaviour unchanged - the existing ESCAPE tests pass as they are).
 `test_person.py`: `velocity` of a spot moving 0.2 m/s along x reads ~(0.2, 0) after 0.6 s; `None` with two spots; a
 still person reads under 0.05 m/s with the distance noise of `sigma_m`.
-The sim case set gains `room2-escape-cornered` (the tank in a corner, the person 70 cm out).
+(No sim case: the sim has no person - the game skills' own harness, `play` in `test_game_skills.py`, is where
+ESCAPE is simulated.) LLD §33 approved by the owner 2026-12-23 ("yes").

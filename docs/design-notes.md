@@ -5126,7 +5126,9 @@ The owner chose A of three (A: a route round them checked every tick; B: a steer
 with: no nearer than **50 cm** (pessimistic; S4 relaxed for ESCAPE's pass only, Spec 10 corrected), a crawler faster
 than the pass → stay and face, the camera on the person while passing. My calls in the LLD (AI engine LLD §33, draft
 for the owner's approval): the pass is an orbit with the person abeam at a fixed radius (radius = max(now, 50 cm +
-half the body + the range's 2 sigma + speed x 1 s): the 50 cm is on the pessimistic distance, ~70 cm real), left first, exits every 15° of arc up to 180° where a run opens; the person's velocity
+half the body + speed x 1 s) round the person's pessimistic spot: the 50 cm is on the pessimistic distance, ~70 cm
+real), left first, exits every 15° of arc up to 180° where a run opens; the person's velocity
 from a straight-line fit of their floor spots over 0.6 s; too fast from 0.20 m/s; the check each tick looks 1 s
 ahead and aborts under 45 cm, with the person within 60° of ahead, under 40 cm now, lost 1 s, a wall or 15 s; an
 abort faces them and ends `no_way` ("no way past"); one pass per ESCAPE; the bridge unchanged.
+- The owner approved AI engine LLD §33 (2026-12-23: "yes"). Plan G5 follows.

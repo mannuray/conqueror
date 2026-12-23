@@ -26,9 +26,15 @@ class DepthCoreml:
     def infer(self, rgb: NDArray[np.uint8]) -> NDArray[np.float32]:
         """Relative inverse depth, one value per pixel of the picture (larger = nearer)."""
         h, w = rgb.shape[:2]
+        return cv2.resize(self.infer_raw(rgb), (w, h), interpolation=cv2.INTER_LINEAR).astype(
+            np.float32, copy=False
+        )
+
+    def infer_raw(self, rgb: NDArray[np.uint8]) -> NDArray[np.float32]:
+        """The model's own output, 392 x 518 (the model process sends this; the engine resizes, LLD §32.3)."""
         img = Image.fromarray(rgb).resize(SIZE, Image.Resampling.BILINEAR)
         out: Any = self.model.predict({"image": img})["depth"]
         inv = np.asarray(out, dtype=np.float32)
         if inv.ndim == 3:  # the model gives a 2-D float image; a (1, h, w) array is taken too, to be safe
             inv = inv[0]
-        return cv2.resize(inv, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32, copy=False)
+        return inv

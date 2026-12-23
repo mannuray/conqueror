@@ -259,7 +259,15 @@ def detectors(model: Path, vocab: Vocabulary, balls_path: Path) -> tuple[Detecto
     world = YoloWorld(model, vocab, MAYBE_SCORE)
     balls: list[BallColour] = load_balls(balls_path)
     multi = MultiDetector([world.detect, lambda rgb, cam: find_balls(rgb, balls, cam)])
-    return multi, vocab.floor_classes | frozenset(f"ball:{b.name}" for b in balls)
+    return multi, floor_classes(vocab, balls_path)
+
+
+def floor_classes(vocab: Vocabulary, balls_path: Path) -> frozenset[str]:
+    """The classes the floor trick places (§16): the vocabulary's floor words and every ball colour - no model
+    loaded (the teach computes them in the engine while the child loads the model, LLD §32.4)."""
+    from conqueror_ai.adapters.detector_config import load_balls
+
+    return vocab.floor_classes | frozenset(f"ball:{b.name}" for b in load_balls(balls_path))
 
 
 def main() -> None:

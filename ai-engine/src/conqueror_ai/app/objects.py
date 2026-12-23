@@ -27,6 +27,7 @@ import numpy as np
 from conqueror_ai.adapters import calibration_store
 from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.adapters.map_config import load_map_config
+from conqueror_ai.adapters.model_process import Loaded, ModelSpec
 from conqueror_ai.adapters.session import replay
 from conqueror_ai.app.paths import (
     BALLS,
@@ -304,3 +305,20 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 
+
+def load_models(spec: ModelSpec) -> Loaded:
+    """The model process's real models (AI engine LLD §32.2): today's detector and the depth model's raw
+    output; a depth model that is missing or does not load is said, and left out, as `load_depth` does."""
+    det = None if spec.model is None else detectors(spec.model, spec.vocab, spec.balls)[0]
+    if spec.depth_model is None:
+        return det, None
+    if not spec.depth_model.exists():
+        print(f"no depth model at {spec.depth_model} - running without depth")
+        return det, None
+    from conqueror_ai.adapters.depth_coreml import DepthCoreml
+
+    try:
+        return det, DepthCoreml(spec.depth_model).infer_raw
+    except Exception as e:  # a broken file or a CoreML error
+        print(f"the depth model at {spec.depth_model} didn't load ({e}) - running without depth")
+        return det, None

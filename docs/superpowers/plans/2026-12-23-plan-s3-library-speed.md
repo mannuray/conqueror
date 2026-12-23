@@ -52,3 +52,17 @@ each case on three runs.
 ### Task 3: the sim round
 - [ ] On Ubuntu (quiet laptop), `--library both --runs 3` for the six repeat cases, then the full set; results
   into `ai-engine/sim/results/`, the outcome into design-notes §307 and LLD §31.8.
+
+### Task 4: a floor spot looked at ends GOTO.NEAR (after the owner approves, design-notes §307)
+
+**Files:** Modify `ai-engine/src/conqueror_ai/domain/drive/moves.py` (`GotoMove`), `ai-engine/src/conqueror_ai/app/words.py`
+(`_goto`); Test `ai-engine/tests/test_moves.py`.
+
+- [ ] Tests (each RED first): `test_goto_near_looking_for_ends_done_once_its_floor_spot_is_looked_at` (open room,
+  spot 2 m ahead, LOOKFOR on: ends `done` with the lens > 0.6 m from the spot); `..._without_lookfor_drives_to_near_m`;
+  `..._to_an_edge_drives_to_near_m` (`_edge_room`); `..._to_a_maybe_drives_to_near_m` (a pending candidate at the
+  spot); `..._to_a_remembered_thing_drives_to_near_m` (`keep_near=[spot]`); `..._already_looked_at_drives_to_near_m`.
+- [ ] `GotoMove.__init__(..., keep_near: Sequence[XY] = ())`; `_note_edge` sets `_floor_spot`; the end in `tick` after
+  the person / time checks; `_goto` passes the memory's spots of `call.look_for`'s kind.
+- [ ] Engine suite, ruff, pyright; commit `feat(ai): a GOTO.NEAR looking for a thing ends once its floor spot is
+  looked at (design-notes §307)`; sim round 2 (6 cases x 3).

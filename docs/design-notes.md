@@ -4998,8 +4998,13 @@ On `plan-s2-followups`, each with a test that failed first (or, for a boundary, 
 Owner: finish the development work first, then run the pending tank and floor checks together. The order:
 1. **The library's speed** - measure where the Logo FIND / WANDER / EXPLORE loses time in the sim (round 7: 21 of
    42 pass, 39 end as today's words; finds 1.2-3.2x, EXPLORE up to 4x, WANDER fewer cells), then design, plan, build.
-   Note: today's FIND and the library give up on the same `SearchGoal`, so "it searches to the end" (§304) is not the
-   cause by itself - `room2-find-s0-t1` found the ball after 168 s / 135 cells against 52 s / 32.
+   Measured first (2026-12-23, `sim/results/2026-12-23-speed`, records read word by word): today's FIND and the
+   library give up on the same `SearchGoal`, so "it searches to the end" (§304) is not the cause; stopping between
+   words costs ~0.1 s each, so "it stops between every step" is not either (chaining moves dropped). One run per case
+   is noisy: `room2-find-s0-t1` took the library 168 s in round 7 and 51.9 s (today's 55.3 s) on a rerun - repeats
+   decide. Found: `boxes-explore-s1`'s whole gap (50 s vs 25 s) is one GOTO.NEAR to an `EDGES` spot the bed closed
+   off - 5 s waiting for a route, then the ways out, `no_route` after 28 s (today's EXPLORE picks another edge at
+   once); a FIND that gives up spends ~11 s on 135 questions (25 `POS`, a MAYBES and a GLIMPSES before every step).
 2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, draft; §296).
 3. **The drive stalls Spec 12 leaves** (100-226 ms, §296) - profile a run (py-spy), then design.
 4. **Talk to it** - requests turned into Tank Logo by a language model (§264); its own spec.

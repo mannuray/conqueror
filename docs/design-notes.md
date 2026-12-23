@@ -5152,3 +5152,10 @@ each answer replaces the AI's one unsaved draft; the word list from the repo's `
 with `logo_lib` on, plus the tank's taught thing words; game requests judged by a clean check, the game flag and the
 right words (no person in the sim); no fixed pass mark - the owner judges the measured table. Model v1: Claude Opus
 5.5 at low effort, a setting; a local model later behind the same interface. Voice later (the pages are plain http).
+- The owner approved Spec 13 (2026-12-24: "yes"). Its LLD: AI engine LLD §34 (the program writer: a `ProgramWriter`
+  port, `ClaudeWriter` on the async SDK client, the cached prompt from `logo/spec/` + curated examples + taught words,
+  `Talk` per page, the feed's `ask` / `fix` / `start_over` / `answer` / `cannot` / `ask_failed`, `talk.yaml`, the
+  measuring tool) and Tank Logo LLD §32 (the Ask line on `/logo`, the AI draft, `web/ask.js`, the 38 KB budget) -
+  draft for the owner's approval. My calls there: the server-side refusal fallback on; one ask in flight per page;
+  15 s per ask and per fix; ASK disabled while a program runs; asks recorded with `--record` (no credentials); a
+  curated examples file checked by the tank's checker; `cq-logo-run --check` for the measuring tool.

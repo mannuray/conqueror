@@ -2712,3 +2712,50 @@ sequenceDiagram
   FAIL 7024 with and without `BLOCKED?`, ENDED / LOOKFOR restored, STOP and 7052 mid-word, LAUNCH 7057, the preview);
   15 `library: on` running cases, recorded step by step, including 30 lost / seen cycles at `Vm::maxDepth()` ≤ 7 (the
   harness's trace holds 16 KB: at 2 KB it had cut that case after its 14th cycle).
+
+## 32. Ask the tank on `/logo` (Spec 13; AI engine LLD §34; design-notes §312 — draft)
+
+### 32.1 What changes
+
+`/logo` gains one line above the editor: **Ask the tank** - a text box, an ASK button, a "start over" link, and the
+note "what you type goes to the AI service". The answer becomes **the AI draft**: one unsaved program in the editor
+(never a saved one), replaced by each answer, checked by the tank as typing is, and run at once when clean. A
+learner may change it, ask again ("faster" builds on the editor's text), or save it under a name like any program.
+
+### 32.2 States
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> thinking: ASK (no run in progress, the feed open)
+  thinking --> checking: answer (the draft replaced)
+  thinking --> idle: cannot (say shown) / ask_failed (why shown)
+  checking --> running: check OK -> logo_run, as RUN
+  checking --> fixing: errors, first time -> fix {diags}
+  fixing --> checking: answer
+  fixing --> idle: ask_failed
+  checking --> idle: errors after the fix (shown, "I wrote this but it has a mistake - can you fix it?")
+  running --> idle: the run ends (any end, STOP included)
+```
+
+- ASK is disabled while a program runs, while thinking, and while the engine's feed is closed ("The AI helper is
+  not connected"). The answer's `say` shows under the Ask line.
+- **The draft:** the editor's program name shows "AI draft"; switching to a saved program keeps the draft until the
+  next answer or "start over"; saving it names it and it stops being the draft.
+- The check and the run are the page's existing ones (`POST /logo/check`, `logo_run` over the WebSocket); the page
+  starts the run only when the check reply's `prog` is the draft's and `ok` is true (the tank's `CheckBox` rule
+  already refuses a run of anything else).
+
+### 32.3 Code and size
+
+- A new `web/ask.js` (the Ask line, its states, the feed messages), inlined into `/logo` by `pack_web.py` as
+  `cam_feed.js` is; it uses `cam_feed.js`'s feed socket (one socket to the engine per page).
+- **`LOGO_BUDGET` 35 → 38 KB gzipped** (owner 2026-12-24, Spec 13; the reason written beside it in `pack_web.py`).
+  `logo.html` stays within its 780 lines (§30.8): the Ask line's markup is a few lines, the logic is in `ask.js`.
+
+### 32.4 Tests (host JS, as the page's other tests)
+
+The states above with a fake feed and a fake check: an answer replaces the draft and checks it; OK runs it; errors
+send one fix; errors after the fix show the mistake and do not run; ASK is disabled while running and while the feed
+is closed; "start over" clears the draft and sends `start_over`; `cannot` shows the reason and no program; a check
+reply for another program number never starts a run.

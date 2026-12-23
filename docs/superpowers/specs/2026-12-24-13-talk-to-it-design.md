@@ -1,6 +1,6 @@
 # Spec 13 — Talk to it: a language model writes the tank's Logo
 
-**Status:** draft for the owner's approval (2026-12-24); builder-checked, its questions answered (owner: the budget, typed text). Design-notes §264, §312. Spec 4 §1 (natural-language
+**Status:** approved by the owner 2026-12-24 ("yes"); builder-checked, its questions answered (owner: the budget, typed text). LLD: AI engine LLD §34, Tank Logo LLD §32. Design-notes §264, §312. Spec 4 §1 (natural-language
 commands, the first priority), §3 (the LLM router).
 
 ## 1. What and why

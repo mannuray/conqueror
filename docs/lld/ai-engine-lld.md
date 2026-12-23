@@ -5742,3 +5742,175 @@ owner's choices (A, 50 cm pessimistic, a faster crawler stays and faces, the cam
   never under 48 cm), 6 seeds of 3 cm range and 0.05 m/s velocity noise all complete, a box on the way aborts "no room
   on the arc", a person walking into the arc aborts never under 40 cm, the orbit waits for a sighting after its turn,
   a pass of ~60° through `EscapeSkill`, a back-off from 80 cm still passes, one pass per ESCAPE.
+
+## 34. Talk to it: the program writer (Spec 13; design-notes §264, §312 — draft)
+
+### 34.1 What changes
+
+A request typed on `/logo` reaches the engine on the AI feed; the engine asks a language model for a Tank Logo program
+and sends it back; the page shows it, has the tank check it and runs it (Tank Logo LLD §32). The engine never sends
+a program to the tank itself and never drives: the model's only output is text the page shows. The run, the checker
+and every safety rule are the tank's, unchanged.
+
+### 34.2 Classes
+
+```mermaid
+classDiagram
+  class ProgramWriter {
+    <<port, domain/talk.py>>
+    +write(req: WriteRequest) WriteReply async
+  }
+  class WriteRequest {
+    +text : str
+    +base : str or None  (the editor's AI draft now)
+    +lib : bool  (logo_lib)
+    +history : tuple~Turn~
+    +fix : tuple~Diag~ or None
+  }
+  class Turn { +text : str +program : str or None +say : str }
+  class Diag { +line : int +col : int +code : int +msg : str }
+  class WriteReply {
+    <<Program | Cannot | Failed>>
+  }
+  class Program { +program : str +say : str +usage : Usage }
+  class Cannot { +say : str }
+  class Failed { +why : str  (no model, timeout, error) }
+  class ClaudeWriter {
+    <<adapter, adapters/claude_writer.py>>
+    +model = "claude-opus-5-5"
+    +effort = "low"
+    +limit_s = 12
+    -client : AsyncAnthropic
+    -prompt : LogoPrompt
+    +write(req) WriteReply async
+  }
+  class LogoPrompt {
+    <<app/talk_prompt.py, pure>>
+    +system(lib) str  (byte-identical per lib: cached)
+    -grammar : logo/spec/grammar.md
+    -words : logo/spec/words.yaml (library words only with lib)
+    -examples : ai-engine/talk/examples.yaml
+    -taught : TaughtWords.merged()
+  }
+  class Talk {
+    <<app/talk.py>>
+    +HISTORY = 6
+    +LIMIT_S = 15
+    +on_ask(page, id, text, base, lib) async
+    +on_fix(page, id, diags) async
+    +on_start_over(page)
+    +on_close(page)
+    -convs : dict~page, Conversation~
+  }
+  class Conversation { +turns : deque~Turn~ +pending : int or None +last : WriteRequest or None }
+  class FeedServer { +send_to(page, msg) +requests() }
+  Talk --> ProgramWriter
+  Talk --> Conversation
+  Talk --> FeedServer
+  ClaudeWriter ..|> ProgramWriter
+  ClaudeWriter --> LogoPrompt
+  ProgramWriter ..> WriteRequest
+  ProgramWriter ..> WriteReply
+```
+
+- **`ProgramWriter`** is a port (domain): the tests and the measuring tool use a fake; a local model is a second
+  adapter later (Spec 13 §5).
+- **`ClaudeWriter`** uses the Anthropic SDK's `AsyncAnthropic` (never the sync client: the engine's loop sends the
+  drive frames). One `messages.create` per request: `model` and `output_config.effort` from config; the system prompt
+  as one text block with `cache_control` (the fixed part is the bulk; byte-identical per `lib`, so two cache
+  entries); the history as alternating user / assistant turns; `output_config.format` a JSON schema
+  `{kind: "program"|"cannot", program?: str, say: str}` (`additionalProperties: false`); `max_tokens` 4000 (a program
+  is ≤ 8 KB by the tank's check limit); the server-side fallback on (`betas=["server-side-fallback-2026-07-01"]`,
+  `fallbacks="default"`, so a classifier decline is retried on another model inside the call); `timeout` and
+  `max_retries` 1 within `limit_s`. The reply's `stop_reason` is checked first: `refusal` → `Cannot("I can't help
+  with that.")`; `max_tokens` → `Failed`; otherwise the text block is parsed and validated (kind, a non-empty
+  program for `program`, ≤ 8 KB, `say` ≤ 200 characters) - anything else → `Failed`. SDK errors map to `Failed`
+  (`AuthenticationError` / no credentials: "no model set up"; `APITimeoutError` / `APIConnectionError`: "no answer";
+  `RateLimitError`: "busy, try again"). No credentials at start: the writer is still made and every ask answers
+  `Failed("no model set up")` (the engine runs as before).
+- **`LogoPrompt`** builds the system text once per `lib` value, sorted and fixed (no times, no ids - a byte change
+  breaks the cache): what the tank is and the child-safety rules in plain words (it drives a small tank on the floor;
+  it never asks for a word it was not given; it answers "cannot" for anything off-task or unsafe, with a short
+  reason), the grammar, the word list (each word, inputs, what it does - from `words.yaml`; library-only words only
+  with `lib`), the taught thing words (names a `FIND` may use; already sent to the tank, nothing personal), and the
+  examples. The reply's shape is described in words too.
+- **`ai-engine/talk/examples.yaml`** - 15-25 `{ask, program, say}` (and a few `{ask, cannot, say}`), seeded from the
+  built-in lessons and examples (`firmware/esp32/src/logo/program_names.cpp`) and the floor runs' programs; a test
+  runs every example program through the tank's checker (`cq-logo-run --check`, §34.6).
+- **`Talk`** keeps one `Conversation` per page connection (the last `HISTORY` turns; ends when the page closes or on
+  `start_over`). One ask in flight per page: a second while one is pending answers `failed` "still thinking". Each
+  ask runs as a task under `LIMIT_S` (15 s, the ask and its fix counted separately); the answer goes back only to the
+  page that asked. A `fix` re-sends the last request with the checker's diags, once per ask (a second `fix` for the
+  same id answers `failed` "already fixed once").
+
+### 34.3 The feed's messages
+
+| Direction | Message | When |
+|---|---|---|
+| page → engine | `{"t":"ask","id":n,"text":s,"base":s?,"lib":b}` | the Ask button; `base` the AI draft's text when the editor holds it |
+| page → engine | `{"t":"fix","id":n,"diags":[{"line","col","code","msg"}]}` | the AI draft's check failed (first time only) |
+| page → engine | `{"t":"start_over"}` | "start over" |
+| engine → page | `{"t":"answer","id":n,"program":s,"say":s}` | a program |
+| engine → page | `{"t":"cannot","id":n,"say":s}` | no program, a reason |
+| engine → page | `{"t":"ask_failed","id":n,"why":s}` | no model, no answer in time, busy, a bad reply |
+
+Text limits: `text` ≤ 500 characters, `base` ≤ 8 KB, `diags` ≤ 20 (longer: refused `ask_failed` "too long").
+
+### 34.4 One ask
+
+```mermaid
+sequenceDiagram
+  participant P as /logo page
+  participant F as FeedServer (8770)
+  participant T as Talk
+  participant W as ClaudeWriter
+  participant M as Claude API
+  participant B as bridge (check, run)
+  P->>F: ask {id, text, base, lib}
+  F->>T: on_ask
+  T->>W: write(text, base, lib, history) (task, 15 s)
+  W->>M: messages.create (cached system, effort low, JSON schema)
+  M-->>W: {kind: program, program, say}
+  W-->>T: Program
+  T->>F: answer {id, program, say} (this page only)
+  F-->>P: answer
+  P->>B: POST /logo/check (the AI draft)
+  alt check OK
+    P->>B: logo_run (as RUN)
+  else errors, first time
+    P->>F: fix {id, diags}
+    F->>T: on_fix -> write(..., fix=diags) -> answer
+    P->>B: POST /logo/check again; OK: run, else the errors stay shown, no run
+  end
+```
+
+### 34.5 Config, records, costs
+
+- `ai-engine/config/talk.yaml`: `model` (default `claude-opus-5-5`), `effort` (`low`), `limit_s` (12, the writer's own
+  call; `Talk.LIMIT_S` 15 is the page's promise), `history` (6). Credentials only from the environment (`ant auth
+  login` or `ANTHROPIC_API_KEY`); never in config or the repo.
+- With `--record`, each ask appends to `talk.jsonl`: time, page, text, base's length, lib, the reply kind, program,
+  say, the time to answer, `usage` (input / output / cache read / cache write tokens). Nothing about credentials.
+- A new dependency: `anthropic` (the SDK) in `ai-engine/pyproject.toml`.
+
+### 34.6 The measuring tool (Spec 13 §6)
+
+`tools/talk/requests.yaml` - each request with what a right program must do: `words` (must use / must not use),
+`ends` (sim end codes), `game` (the checker's game flag), `cannot` (expected no program). `tools/talk/measure.py
+--out DIR`: each request through `ClaudeWriter` (real, billed - the owner says when), the program through
+`cq-logo-run --check` (the tank's own checker, laptop build) and, when it moves, through the sim (`compare.py`'s case
+runner); a table: checked clean (first try / after the fix), right words, sim end as expected, the time to answer,
+tokens and cost per request. `cq-logo-run` gains `--check` (print the checker's JSON, exit 0/1) if it has no such
+mode yet (plan task).
+
+### 34.7 Tests (to write first)
+
+`test_talk.py` (a fake writer): an ask answers its page only; a second ask while one is pending answers "still
+thinking"; the ask's 15 s limit answers `ask_failed`; `start_over` clears the history; the history keeps the last 6
+turns; a `fix` re-sends the last request with the diags, once; a page that closes drops its conversation; text over
+500 characters is refused. `test_talk_prompt.py`: the system text is byte-identical across two builds; library words
+only with `lib`; taught words are listed; every example parses. `test_claude_writer.py` (the SDK client faked at
+its `messages.create`): the request carries the cached system block, the effort, the schema, the history in order,
+the fallback; `refusal` → Cannot; `max_tokens` → Failed; a reply over 8 KB → Failed; bad JSON → Failed; an
+authentication error → Failed "no model set up"; a timeout → Failed "no answer". `test_talk_examples.py`
+(skipped without the built runner): every example program checks clean with `cq-logo-run --check`.

@@ -5138,3 +5138,17 @@ abort faces them and ends `no_way` ("no way past"); one pass per ESCAPE; the bri
   pending (a corner whose sides are blocked; a back-off that ends against a wall leaves no pass).
 - Owner 2026-12-24: "yes" - `plan-g5-escape-pass` merged into main (1460 passed, 1 skipped). Floor check with an adult
   with the tank checks. Next in the order (§306): Talk to it (§264), its own spec - design discussion started.
+
+## 312. Talk to it: the LLM integration, approach A (owner 2026-12-24)
+
+"Talk to it" is the LLM integration (owner: "yes, by talk to we mean the llm integration"). Who talks to it: anyone -
+the program is shown next to the camera; a child watches the tank act, a learner reads, changes and runs it again
+(owner chose this of three). Approach A (owner: "yes"): one Tank Logo program per request, checked by the tank's own
+checker, then run - not an agent driving word by word (B), not prebuilt lessons with numbers (C). Spec 13
+`docs/superpowers/specs/2026-12-24-13-talk-to-it-design.md`, draft. The builder check's two questions for the owner:
+**the `/logo` budget rises 35 → 38 KB gzipped** (333 B were left); **what a person types is sent as typed**, with a
+note under the Ask box (no name filter). My calls: a follow-up builds on the editor's text (a learner's edits kept),
+each answer replaces the AI's one unsaved draft; the word list from the repo's `logo/spec/`, the library words only
+with `logo_lib` on, plus the tank's taught thing words; game requests judged by a clean check, the game flag and the
+right words (no person in the sim); no fixed pass mark - the owner judges the measured table. Model v1: Claude Opus
+5.5 at low effort, a setting; a local model later behind the same interface. Voice later (the pages are plain http).

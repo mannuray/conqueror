@@ -53,7 +53,7 @@ bool Mapper::fail(uint16_t code, const DiagArg* a, uint8_t n) {
 bool Mapper::typeError(uint8_t i, const char* type) {
   char v[48];
   valueText(m_p, m_e.args[i], true, v, sizeof v);
-  const DiagArg a[] = {{"word", gen::kWords[m_word].name}, {"type", type}, {"value", v}};
+  const DiagArg a[] = {{"word", name()}, {"type", type}, {"value", v}};
   return fail(7012, a, 3);
 }
 
@@ -66,7 +66,7 @@ bool Mapper::number(uint8_t i, int32_t& milli) {
   char mn[16], mx[16];
   formatMilli(in.min_milli, mn, sizeof mn);
   formatMilli(in.max_milli, mx, sizeof mx);
-  const DiagArg a[] = {{"word", gen::kWords[m_word].name}, {"what", in.what}, {"min", mn}, {"max", mx}, {"unit", in.unit}};
+  const DiagArg a[] = {{"word", name()}, {"what", in.what}, {"min", mn}, {"max", mx}, {"unit", in.unit}};
   return fail(7025, a, 5);
 }
 
@@ -80,7 +80,7 @@ bool Mapper::preset(uint8_t i, gen::InType place, const char* const* names, uint
   char given[40], choices[96];
   snprintf(given, sizeof given, "%.*s", static_cast<int>(len), s);
   presetChoices(place, choices, sizeof choices);
-  const DiagArg a[] = {{"word", gen::kWords[m_word].name}, {"choices", choices}, {"given", given}};
+  const DiagArg a[] = {{"word", name()}, {"choices", choices}, {"given", given}};
   return fail(7029, a, 3);
 }
 
@@ -103,7 +103,7 @@ bool Mapper::part(int32_t milli, int32_t lo, int32_t hi, const char* what) {
   char mn[12], mx[12];  // any int32 with its sign (GCC 15 checks it)
   snprintf(mn, sizeof mn, "%ld", static_cast<long>(lo));
   snprintf(mx, sizeof mx, "%ld", static_cast<long>(hi));
-  const DiagArg a[] = {{"word", gen::kWords[m_word].name}, {"what", what}, {"min", mn}, {"max", mx}, {"unit", ""}};
+  const DiagArg a[] = {{"word", name()}, {"what", what}, {"min", mn}, {"max", mx}, {"unit", ""}};
   return fail(7025, a, 5);
 }
 

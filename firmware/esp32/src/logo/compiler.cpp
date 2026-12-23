@@ -130,6 +130,9 @@ bool Compiler::stepDef(Work& w) {
   return true;
 }
 
+// A word's index goes to LibraryImage::procOf as a uint8_t (Plan S2 final review).
+static_assert(sizeof gen::kWords / sizeof gen::kWords[0] < 256, "the word table outgrew procOf's uint8_t");
+
 // FIND / FIND? / WANDER / EXPLORE with the switch on (the image has its procedure).
 bool Compiler::libraryCall(const Node* n) const {
   return m_lib != nullptr && gen::kWords[n->ref].library && m_lib->procOf(static_cast<uint8_t>(n->ref)) >= 0;

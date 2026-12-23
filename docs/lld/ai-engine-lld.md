@@ -5138,6 +5138,13 @@ classDiagram
   - `open-walled` 7050 where today's ends 7024 at once (SPIN's `no_room`, the listed difference).
   Rounds 1 and 2 were stopped part way for the changes they found (`2026-12-22-library-r1`, `-r2`). Tuning stopped at
   the plan's three rounds; what to tune next is the owner's (design-notes §304).
+- **Follow-ups (2026-12-23, design-notes §305):** the library's floor search reaches a spot from ~40 cm
+  (`GOTO.NEAR :spot 35`), and three loops the sim found where a move ended for something the library does not act on
+  are closed in `GotoMove`: a GOTO.NEAR that ends `done` (even at once, before the camera turned) looks at its spot;
+  `SearchBook.given_up` (the run's, shared by every word, saved in the word's log) - no edge maybe is made within
+  `RULE_M` (now in `search_book`) of a spot given up; a glimpse toward the move's own spot or the thing's own fix is
+  not new (`_new_glimpse`, as RoamSkill's `_known`). **Round 7: 21 of 42 pass, 39 of 42 end as today's words, nothing
+  touched, no 7041** (`sim/results/2026-12-23-library-r7/table.md`); what is left is time and WANDER's cells.
 
 ```mermaid
 classDiagram

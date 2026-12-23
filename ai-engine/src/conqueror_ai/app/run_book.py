@@ -11,6 +11,7 @@ from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.places import XY, RunFrame
 from conqueror_ai.domain.drive.roam import CHECK_TRIES
 from conqueror_ai.domain.drive.search_book import (
+    RULE_M,
     Cell,
     GlimpseBook,
     LookedFloor,
@@ -22,7 +23,6 @@ from conqueror_ai.domain.drive.search_book import (
 from conqueror_ai.domain.types import Pose
 
 Area = tuple[float, float, float]  # the play area: centre x, y and radius, metres, in the map frame
-RULE_M = 0.30  # RULEOUT / MISSED act on every maybe this near the spot (LLD §29.3)
 
 
 class RunBook:
@@ -92,7 +92,12 @@ class RunBook:
         """A skill's view of the run's memory: the thing's maybes and glimpses (none: its own)."""
         if word is None:
             return SearchBook(
-                self.looked, self.edges_reached, visited=self.visited, memo=self.memo, outside=self.outside
+                self.looked,
+                self.edges_reached,
+                visited=self.visited,
+                memo=self.memo,
+                outside=self.outside,
+                given_up=self.given_up,
             )
         return SearchBook(
             self.looked,
@@ -103,6 +108,7 @@ class RunBook:
             self.memo,
             self.outside,
             word,
+            self.given_up,
         )
 
     def saw_outside(self, word: str, now_s: float) -> None:

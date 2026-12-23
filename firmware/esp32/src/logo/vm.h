@@ -57,7 +57,10 @@ class Vm {
   // The /logo preview (Tank Logo LLD §31.4): a call of a public library word is today's skill (an effect), FIND?
   // gives FALSE - the preview never steps into the library.
   void setOpaqueLibrary(bool on) { m_opaque_lib = on; }
-  uint8_t maxDepth() const { return m_max_nf; }  // the most frames at once since load (the library's tests)
+  uint8_t maxDepth() const { return m_max_nf; }
+  // While a library word runs (Plan S2 follow-up): its name, for run errors raised inside it; nullptr: none.
+  void setSpeakingWord(const char* word) { m_word = word; }
+  int8_t currentProc() const { return m_frames[m_nf - 1].proc; }  // the most frames at once since load (the library's tests)
   VmStatus run(uint16_t budget, const Sensors& s);
   // The list pool and who knows every running part's roots (Tank Logo LLD §28.3): an allocation that finds no cell
   // asks roots to mark, collects once and tries again; none left: 7035. Without a pool a list word ends 7035.
@@ -122,6 +125,7 @@ class Vm {
   bool m_stepping = false;
   bool m_opaque_lib = false;
   uint8_t m_max_nf = 1;
+  const char* m_word = nullptr;
   bool m_sensor_read = false;
   uint32_t m_rng = 1;
   uint32_t m_executed = 0;

@@ -91,6 +91,8 @@ bool RunController::start(const Program& p, const RunConfig& cfg, const RunTelem
   p.pool = m_pool;
   m_parts[0].vm->load(p, cfg.seed, p.main_entry);  // after the built-in library's image (Tank Logo LLD §31.3)
   m_nlib = 0;
+  m_lib_word = nullptr;
+  m_parts[0].vm->setSpeakingWord(nullptr);
   m_parts[0].vm->setStepping(cfg.step);
   m_parts[0].state = RunState::kRunning;
   m_start = now_ms;
@@ -232,6 +234,7 @@ void RunController::effect(const RunTelem& t, uint32_t now_ms, RunOut& out) {
   p.last_sub = e.sub;
   MapState ms;
   ms.speed_pct = m_speed;
+  ms.word = m_lib_word;
   Action a;
   RunError err;
   if (!mapEffect(e, *m_p, ms, a, err)) {

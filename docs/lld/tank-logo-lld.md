@@ -2678,7 +2678,10 @@ sequenceDiagram
   (749 steps, 47 procedures) and three changes from the sim (AI engine LLD §31.8): a ball seen outside the area is
   never closed in on (`INAREA?` before `APPROACH`), `POS` is asked once per look at the glimpses, EXPLORE reaches an
   edge from ~40 cm (`GOTO.NEAR` 35); and from the final review: a SPIN toward a glimpse that does not end `done` goes on
-  to the floor search. Its image now: **780 steps, 98 constants, 14 list items, 703 text bytes, 48
+  to the floor search; and from the follow-ups (design-notes §305): the floor search reaches a spot from ~40 cm
+  (`GOTO.NEAR` 35). A run error inside a library word names the child's word (`MapState::word`,
+  `Vm::setSpeakingWord`, set by `RunController::libEnter`); opening `library` on `/logo` says how to change a copy
+  (`openHint`). Its image now: **780 steps, 98 constants, 14 list items, 703 text bytes, 48
   procedures**; `library_limits` = the first text's counts × 1.25 rounded up to 16 - code 944, consts 128, items 32,
   text 864 - and **procs 59** (rounded up only: 64 would make 64 + 64 > 127, `Frame::proc`'s `int8_t`; the
   library has 12 procedures of room before `Frame::proc` must widen).

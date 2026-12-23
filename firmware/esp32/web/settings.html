@@ -965,7 +965,8 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
         logoLib = !!m.logo_lib; $("kLib").textContent = logoLib ? "ON" : "OFF"; $("kLib").classList.toggle("on", logoLib); break;
       case "setting": onSetting(m); break;
       case "confirm": showConfirm(m.what, m.secs || 30); break;
-      case "confirmed": trimSaved(m.what); hideConfirm("Done ✓", true); editSlot = -1; $("nSlot").textContent = "NEW"; break;
+      case "confirmed": if (m.what === "logo_lib") break;  // the developer switch had no confirm dialog
+        trimSaved(m.what); hideConfirm("Done ✓", true); editSlot = -1; $("nSlot").textContent = "NEW"; break;
       case "confirm_expired": trim.saving = null; hideConfirm("Not confirmed - nothing changed"); break;
       case "nack":
         trimReply(m);

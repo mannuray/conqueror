@@ -542,3 +542,9 @@ test("progFromHash opens the named program and never throws on a broken hash", (
   assert.equal(L.progFromHash("#"), "");
   assert.equal(L.progFromHash("#%E0"), "");  // a bad escape: no program, the page (and its STOP) still starts
 });
+
+test("opening the tank's own library says how to change a copy", () => {  // Plan S2 follow-up (LLD §31.6)
+  assert.match(L.openHint({ name: "library", example: true, library: true }), /SAVE AS.*TO FIND.*\$/);
+  assert.equal(L.openHint({ name: "first_square", example: true }), "");
+  assert.equal(L.openHint(undefined), "");
+});

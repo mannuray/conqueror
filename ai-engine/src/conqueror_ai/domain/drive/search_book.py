@@ -18,6 +18,7 @@ from conqueror_ai.domain.reach import SAME_SPOT_M, SURE_REACH_M
 
 Cell = tuple[int, int]
 XY = tuple[float, float]
+RULE_M = 0.30  # RULEOUT / MISSED act on every maybe this near; MAYBES offers none (LLD §29.3)
 # find's search (owner: option A, design-notes §188): a spot is searched once the camera looked at it from
 # this near - z6 runs g4 / g5 / f1 / f3: a toy in view named in 58-68 % of pictures under 1 m, 16 % at
 # 1-1.5 m, under 3 % beyond
@@ -152,6 +153,11 @@ class SearchBook:
     memo: RunMemo = field(default_factory=RunMemo)
     outside: dict[str, float] = field(default_factory=dict[str, float])  # the run's OUTSIDE? memory
     word: str | None = None  # the thing this view is of (None: no thing)
+    given_up: list[XY] = field(default_factory=list[XY])  # the run's spots given up (RULEOUT, MISSED 3 times)
+
+    def gave_up(self, p: XY) -> bool:
+        """The run gave up on a spot within RULE_M of p: never offered again (MAYBES, a move's edge maybe)."""
+        return any(math.dist(p, r) <= RULE_M for r in self.given_up)
 
     def saw_outside(self, now_s: float) -> None:
         """The thing was seen outside the play area (OUTSIDE?, AI engine LLD §31.2)."""
@@ -192,6 +198,7 @@ class SearchBook:
             "glimpses": [[g.cls, list(g.at), g.lo_rad, g.hi_rad, g.t_us] for g in self.glimpses.glimpses],
             "looks": [[list(p), b, t] for p, b, t in self.glimpses.looks],
             "visits": [[i, j, t] for (i, j), t in sorted(self.visited.visits.items())],
+            "given_up": [list(p) for p in self.given_up],
         }
 
     @classmethod
@@ -205,4 +212,5 @@ class SearchBook:
         b.glimpses.glimpses = [Glimpse(c, (a[0], a[1]), lo, hi, t) for c, a, lo, hi, t in d["glimpses"]]
         b.glimpses.looks = [((p[0], p[1]), bb, t) for p, bb, t in d["looks"]]
         b.visited.visits = {(int(i), int(j)): float(t) for i, j, t in d["visits"]}
+        b.given_up = [(float(x), float(y)) for x, y in d.get("given_up", [])]  # older logs: none
         return b

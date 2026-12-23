@@ -56,6 +56,8 @@ class Mapper {
   bool side(uint8_t i, int32_t& sign);
   bool fail(uint16_t code, const DiagArg* a, uint8_t n);
   bool typeError(uint8_t i, const char* type);
+  // The word a message names: the child's library word while one runs (FIND, not its LOOKFOR), else the effect's.
+  const char* name() const { return m_st.word != nullptr ? m_st.word : gen::kWords[m_word].name; }
 
   const Effect& m_e;
   const Program& m_p;

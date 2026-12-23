@@ -237,6 +237,10 @@ class GotoMove(_Move):
         outside_area) is given up - looked at - so UNSEEN moves on (Plan S2 ruling, design-notes §303.1)."""
         if word in ("done", "blocked") and self._target_edge is not None:
             self.book.edges_reached.add(self._target_edge)
+        if word == "done" and self.near_m is not None:
+            # the lens within near_m, the camera ending on it: looked at, even ended at once before the
+            # camera turned (sim round 4: UNSEEN offered the same spot ~200 times, design-notes §305.2)
+            self.book.looked.cells.add(looked_key(self.to))
         if word in ("no_route", "outside_area"):  # an edge or not (outside the area no frontier is drawn)
             self.book.looked.cells.add(looked_key(self.to))
             self.book.edges_reached.add(looked_key(self.to))
@@ -265,7 +269,9 @@ class GotoMove(_Move):
         d = math.dist((fix.x_m, fix.y_m), a[:2])
         if d > a[2]:
             k = (a[2] - EDGE_IN_M) / d
-            self.book.candidates.add((a[0] + (fix.x_m - a[0]) * k, a[1] + (fix.y_m - a[1]) * k))
+            edge = (a[0] + (fix.x_m - a[0]) * k, a[1] + (fix.y_m - a[1]) * k)
+            if not self.book.gave_up(edge):  # ruled out there: not a maybe again (sim round 5, §305.2)
+                self.book.candidates.add(edge)
 
     def _end_cam(self, at: XYTh) -> tuple[float, float]:
         if self.near_m is None:
@@ -285,7 +291,9 @@ class GotoMove(_Move):
 
     def _new_glimpse(self, inp: SkillInput) -> bool:
         c = self.book.candidates
-        spots = [p.spot for p in c.pending()] + c.ruled_out()
+        spots = [p.spot for p in c.pending()] + c.ruled_out() + [self.to]  # the spot driven to, as RoamSkill
+        if inp.fix is not None:  # where the thing was last fixed (seen outside the area: sim round 6, §305.2)
+            spots.append((inp.fix.x_m, inp.fix.y_m))
         return any(
             not glimpse_known(g, spots) and not self.book.glimpses.looked_again(g) for g in inp.glimpses
         )

@@ -168,21 +168,32 @@ bool RunController::launch(const Action& a) {
 
 // A public library word starts / ends (Tank Logo LLD §31.5): the child's ENDED and LOOKFOR are as before the call;
 // a LOOKFOR the word changed is sent back to the engine (skill_look).
+// LIB_ENTER: the child's ENDED / LOOKFOR kept, and the library word's name for its run errors.
+bool RunController::libEnter() {
+  if (m_nlib < kLibDepth) {
+    LibSave& s = m_lib[m_nlib];
+    s.ended = m_ended;
+    snprintf(s.look_for, sizeof s.look_for, "%s", m_look_for);
+    s.word = m_lib_word;
+  }
+  ++m_nlib;
+  const int8_t proc = cur().vm->currentProc();
+  const int16_t word = proc >= 0 ? m_p->procs[proc].word : -1;
+  if (word >= 0) m_lib_word = gen::kWords[word].name;
+  cur().vm->setSpeakingWord(m_lib_word);
+  return true;
+}
+
 bool RunController::libMark(const Action& a, RunOut& out) {
   out.act = false;
   if (a.kind == ActKind::kNone) return true;  // FAIL 7024 in a program that uses BLOCKED? (it is already TRUE)
-  if (a.kind == ActKind::kLibEnter) {
-    if (m_nlib < kLibDepth) {
-      m_lib[m_nlib].ended = m_ended;
-      snprintf(m_lib[m_nlib].look_for, sizeof m_lib[m_nlib].look_for, "%s", m_look_for);
-    }
-    ++m_nlib;
-    return true;
-  }
+  if (a.kind == ActKind::kLibEnter) return libEnter();
   if (m_nlib == 0) return true;
   if (--m_nlib >= kLibDepth) return true;
   const LibSave& s = m_lib[m_nlib];
   m_ended = s.ended;
+  m_lib_word = s.word;
+  cur().vm->setSpeakingWord(m_lib_word);
   if (strcmp(s.look_for, m_look_for) == 0) return true;
   snprintf(m_look_for, sizeof m_look_for, "%s", s.look_for);
   out.act = true;

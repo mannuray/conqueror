@@ -4670,6 +4670,7 @@ classDiagram
 - **Review Focus 3, both ways:** `logoLibrarySet` saves, sets the atomic and `CheckBox::clear()`s under the box mutex;
   `logoCheck` reads the switch before the check and puts the program in the box as not runnable when it changed
   meanwhile. A RUN of an older number gets "check again".
+- **Every open page** gets the new calib after a switch change (design-notes §305); the page shows no "Done" for it.
 - **`/settings`**: a **[ DEVELOPER ]** card with one button (`kLib`, ON / OFF) reading the calib reply. **`/logo`**:
   the read-only built-in `library` (the library's own text) listed under **[ THE TANK'S OWN ]**; like every built-in
   it saves only as a copy (SAVE AS). The "Logo FIND" label by the program name was left out: `/logo` had ~480 B of its

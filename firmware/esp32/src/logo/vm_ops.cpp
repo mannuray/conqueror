@@ -289,6 +289,7 @@ void VmOps::fail(Vm& vm, const Instr& in) {
   const char* name = vm.m_p->wordText(vm.m_p->procs[f.proc].name, len);
   char word[40];
   snprintf(word, sizeof word, "%.*s", static_cast<int>(len), name);
+  if (vm.m_word != nullptr) snprintf(word, sizeof word, "%s", vm.m_word);  // inside a library word: its name
   const DiagArg a[] = {{"word", word}};
   vm.error(static_cast<uint16_t>(in.n), a, 1);
 }

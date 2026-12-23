@@ -89,7 +89,7 @@ void Vm::fail(uint16_t code, const DiagArg* a, uint8_t n) { error(code, a, n); }
 void Vm::typeError(const char* word, const char* type, Value got) {
   char v[48];
   valueText(*m_p, got, true, v, sizeof v);
-  const DiagArg a[] = {{"word", word}, {"type", type}, {"value", v}};
+  const DiagArg a[] = {{"word", m_word != nullptr ? m_word : word}, {"type", type}, {"value", v}};
   error(7012, a, 3);
 }
 

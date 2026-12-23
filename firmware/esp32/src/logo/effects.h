@@ -81,6 +81,7 @@ inline long wireNumber(const Action& a, gen::WireKey k) {
 
 struct MapState {
   uint8_t speed_pct = 40;  // SPEED (words.yaml default)
+  const char* word = nullptr;  // while a library word runs: its name, for the messages (Plan S2 follow-up)
 };
 
 // One effect → one Action. False: refused at run time, `err` says why (with the effect's line).

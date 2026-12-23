@@ -378,6 +378,35 @@ void test_the_preview_answers_find_false() {
   TEST_ASSERT_TRUE(g_s.path.pts[g_s.path.n - 1].y_mm < 0);  // FALSE: BACK 30
 }
 
+// Plan S2 follow-up (final review minor, Review Focus 4): 7011 counts the child's nesting plus the library's frames
+// - with the switch on, FIND from a child word nested to the limit ends 7011, where today's skill (no frame) runs.
+std::string deepFind(int n) {
+  return "TO D :n\n  IFELSE :n = 0 [FIND \"ball] [D :n - 1  BEEP]\nEND\nD " + std::to_string(n);
+}
+
+void test_find_at_the_nesting_limit() {
+  g_replies = {moved(gen::EndWord::kDone), valued(true)};
+  TEST_ASSERT_TRUE(startLib(deepFind(98).c_str()));  // 1 + 99 child frames + FIND = 101: fits
+  TEST_ASSERT_EQUAL(0, runLib().code);
+  g_replies = {moved(gen::EndWord::kDone), valued(true)};
+  TEST_ASSERT_TRUE(startLib(deepFind(99).c_str()));  // 1 + 100 + FIND: one too many
+  const RunOut o = runLib();
+  TEST_ASSERT_EQUAL(7011, o.code);
+  TEST_ASSERT_EQUAL(2, o.end_line);
+}
+
+// Plan S2 follow-up (final review minor, Review Focus 2): a run error inside the library names the child's word -
+// FIND, not the library's LOOKFOR or a $ word.
+void test_an_error_inside_the_library_names_the_childs_word() {
+  g_replies = {};
+  TEST_ASSERT_TRUE(startLib("SAY 1\nFIND FIRST [5]"));
+  const RunOut o = runLib();
+  TEST_ASSERT_EQUAL(7012, o.code);
+  TEST_ASSERT_EQUAL(2, o.end_line);
+  TEST_ASSERT_NOT_NULL_MESSAGE(strstr(o.msg, "FIND needs"), o.msg);
+  TEST_ASSERT_NULL_MESSAGE(strstr(o.msg, "LOOKFOR"), o.msg);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_the_library_builds_within_its_limits);
@@ -403,5 +432,7 @@ int main() {
   RUN_TEST(test_launch_of_find_is_7057);
   RUN_TEST(test_the_preview_shows_todays_find_guess);
   RUN_TEST(test_the_preview_answers_find_false);
+  RUN_TEST(test_find_at_the_nesting_limit);
+  RUN_TEST(test_an_error_inside_the_library_names_the_childs_word);
   return UNITY_END();
 }

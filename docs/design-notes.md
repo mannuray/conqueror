@@ -5033,3 +5033,7 @@ missions.
   `depth_elsewhere` instead of a `DepthFn` in the live tools; a first start may take 60 s (CoreML's first compile).
 - The owner approved AI engine LLD §32 (2026-12-23: "yes"). Plan M1: `docs/superpowers/plans/2026-12-23-plan-m1-model-process.md`
   (4 build tasks and the floor check), for the owner's review.
+- Plan M1 built 2026-12-23 on `spec12-model-process` (AI engine LLD §32.8): the live tools run YOLO-World and
+  Depth Anything V2 in a child process; with the real models the event loop's p95 lateness is 1.3 ms (limit
+  15 ms); the sim smoke case runs as before. My calls: down on the 4th failure in 60 s; a restarted child keeps a
+  taught word; the start limit is 180 s (the first load took 69-76 s on a busy Mac). Floor check (Task 5) pending.

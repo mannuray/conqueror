@@ -5444,3 +5444,31 @@ The §292 / §295 runs again on the tank: `GOTO.FOR [0 100] 10` with `EDGES` alo
 `follow_game`. Pass: no 7052; the drive ticks' longest gap well under 300 ms (target under 150 ms);
 `PYTHONASYNCIODEBUG` slow steps under 100 ms; FIND reaches the ball. Then the probe measures what stalls remain
 (seeing, the tick) - the next item (design-notes §306 item 3).
+
+### 32.8 As built (Plan M1, 2026-12-23, branch `spec12-model-process`)
+
+- **Files.** `app/models.py` (the `Models` port, `LocalModels`, `start_models`); `adapters/model_process.py`
+  (`ModelSpec`, the messages, `ModelServer` / `serve_models` in the child, `ModelClient` in the engine);
+  `domain/model_types.py` (`ModelOut`, `ModelsDown`, `ModelError` - so adapters never import app);
+  `app/objects.py` gains `floor_classes` and `load_models` (the child's factory); `adapters/depth_coreml.py`
+  gains `infer_raw` (518 x 392). `Perception` takes a `Models`; `reload_detector` is gone; the teach is
+  `prepare` / `switch` / `discard` through `PageHub.apply_words` (`floor_of` replaces `make_detector`).
+  `cq-drive serve`, `cq-drive`, `cq-map --live` and `cq-objects --live` start the child; replays and the sim keep
+  `LocalModels` / no models.
+- **Tests.** `test_models.py` 5, `test_model_process.py` 13 (fake models in `tests/model_fakes.py`: start, a
+  picture, a slow picture skipped at 2 s and the child restarted, a crash, the 4th failure in 60 s is down, the
+  teach's three steps, a refused teach, a restarted child keeps the taught word, close twice), new cases in
+  `test_perception.py` (a skipped picture never reaches the World but reaches the feed; a failed request is the
+  reader's error once; depth asked only when due), `test_world.py` (`depth_elsewhere`) and `test_serve.py` (a model
+  that does not load fails the teach and changes nothing). `test_model_process_real.py` (skipped without the
+  models): 20 pictures through the real YOLO-World + Depth Anything V2 child while a 5 ms probe runs - **the event
+  loop's p95 lateness 1.3 ms** over 184 probes (limit 15 ms; Mac load ~11), boxes within 1 px and depth within
+  1e-3 of `LocalModels`.
+- **Sim smoke.** `room2-wander-s0`, library off: code 0, 60 s, 0 touches, 71 cells visited - as before.
+- **Rulings while building** (the plan's ledger):
+  - down on the **4th** failure in 60 s (3 restarts allowed, as Spec 12 says);
+  - a switched-in word updates the client's `ModelSpec`, so a restarted child loads the taught word;
+  - **`START_LIMIT_S` 180 s, not 60**: the first load took 69-76 s on a busy Mac (load 35-65); a start that
+    fails still ends the tool with its reason;
+  - `start_models(model, vocab, balls, depth_model)` is the one way the live tools start the child.
+- **Still to do:** the floor check (§32.7, Plan M1 Task 5) on a quiet laptop.

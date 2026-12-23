@@ -4990,3 +4990,5 @@ On `plan-s2-followups`, each with a test that failed first (or, for a boundary, 
    test; without it the link ends at once ("no end line").
 3. **Cleanup:** `plan-s1-sim` and `plan-s11-library` deleted on GitHub (both fully in main), the merged worktree
    removed.
+   After the merge (`4df9bb4`, 2026-12-23): `plan-s2-followups` and its worktree deleted; on the Ubuntu sim laptop
+   the clone `~/code/cq-sim`, the PlatformIO uv tool and its `~/.platformio` (671 MB) removed.

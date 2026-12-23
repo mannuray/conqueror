@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from conqueror_ai.domain.drive.clock import SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap
 from conqueror_ai.domain.drive.costmaps import CostMaps
-from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
+from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, roll_out
 from conqueror_ai.domain.drive.footprint import Footprint
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.planner import Planner
@@ -79,7 +79,7 @@ FOLLOW_SLOW_FROM_M = 0.30  # FOLLOW slows down only this far before its spot (ow
 PASS_M = 0.50  # never nearer than this, from the body's nearest edge to the person's pessimistic spot (owner)
 PASS_TOO_FAST = 0.20  # m/s: a person this quick cannot be passed - stay and face (owner)
 REACT_S = 1.0  # the radius allows this long of the person's crawling
-PASS_R_MAX = 1.2  # a wider circle is not a pass round them
+PASS_R_MAX = 1.5  # a wider circle is not a pass round them (a back-off from 80 cm leaves ~1.25 m, §33.8)
 PASS_STEP_DEG = 15.0  # exits looked for this often along the arc
 PASS_MAX_DEG = 180.0  # ... up to half round
 PASS_ARC_STEP_M = 0.05  # the arc checked on the map this often
@@ -87,7 +87,13 @@ LOOK_S = 1.0  # the check each tick looks this far ahead (the tank on its arc, t
 PASS_CLOSE_SPARE_M = 0.05  # ... and aborts when the gap would go under PASS_M less this
 PASS_NEAR_SPARE_M = 0.10  # the estimate's own distance under PASS_M less this: abort now
 PASS_AHEAD_DEG = 60.0  # the person this near ahead: abort (the bridge's keep-out ahead, R34)
-PASS_MAX_S = 15.0  # a pass longer than this ends aborted
+PASS_MAX_S = 30.0  # a pass longer than this ends aborted (180 deg at 1.5 m is ~4.7 m, §33.8)
+PASS_ARC_SPARE = (
+    0.8  # the pass's speed lets the tank drive an arc this much tighter than the plan's (C1, §33.8)
+)
+PASS_W_MAX = 40.0  # deg/s: the pass turns no faster (under GATE_DPS: the pictures keep coming)
+VEL_FLOOR = 0.10  # m/s: a fitted speed under this is a still person's jitter (I2, §33.8)
+PASS_CONFIRM = 3  # ticks in a row before "closing in" / "too near" aborts the pass (I2)
 PASS_K_R = 60.0  # deg/s of turn per metre of radius error
 PASS_K_B = 1.0  # deg/s of turn per degree of bearing error (the person abeam)
 
@@ -119,16 +125,17 @@ def pass_plan(
     if speed >= PASS_TOO_FAST - 1e-9:
         return None
     r = max(math.dist(at[:2], centre), PASS_M + lim.body_half_w_m + speed * REACT_S)
-    if r > PASS_R_MAX + 1e-9:
+    if r > PASS_R_MAX + 1e-9 or pass_speed(lim, r) is None:
         return None
     cost, foot = costs.base(), Footprint(lim)
     phi0 = math.atan2(at[1] - centre[1], at[0] - centre[0])
     best: PassPlan | None = None
+    best_k = 0  # the first open step of the best side: the tie-break is on it, not on the margin step
     for side in (1, -1):
         prev: XYTh = _arc_pose(centre, r, phi0, side)
         for k in range(1, round(PASS_MAX_DEG / PASS_STEP_DEG) + 1):
-            if best is not None and k * PASS_STEP_DEG >= best.arc_deg - 1e-9:
-                break  # no shorter exit this way
+            if best is not None and k >= best_k:
+                break  # no nearer exit this way
             a0, a1 = (
                 phi0 + side * math.radians((k - 1) * PASS_STEP_DEG),
                 phi0 + side * math.radians(k * PASS_STEP_DEG),
@@ -140,9 +147,46 @@ def pass_plan(
             prev = poses[-1]
             out = (prev[0], prev[1], a1)  # facing straight away from the person
             if run_open(out):
-                best = PassPlan(centre, r, side, k * PASS_STEP_DEG, out)
+                best, best_k = _with_margin(lim, centre, r, side, k, prev, out, cost, foot, run_open), k
                 break
     return best
+
+
+def _with_margin(
+    lim: Limits,
+    centre: XY,
+    r: float,
+    side: int,
+    k: int,
+    prev: XYTh,
+    out: XYTh,
+    cost: CostMap,
+    foot: Footprint,
+    run_open: Callable[[XYTh], bool],
+) -> PassPlan:
+    """The first exit where a run opens, one PASS_STEP_DEG further when that step is clear and a run opens
+    there too - the first is often at the very end of what blocks the run, and a run from there is marginal
+    (§33.8)."""
+    if (k + 1) * PASS_STEP_DEG <= PASS_MAX_DEG + 1e-9:
+        phi0 = math.atan2(prev[1] - centre[1], prev[0] - centre[0])
+        a1 = phi0 + side * math.radians(PASS_STEP_DEG)
+        n = max(1, math.ceil(r * math.radians(PASS_STEP_DEG) / PASS_ARC_STEP_M))
+        poses = [_arc_pose(centre, r, phi0 + (a1 - phi0) * j / n, side) for j in range(1, n + 1)]
+        nxt = (poses[-1][0], poses[-1][1], a1)
+        if foot.allowed(cost, prev, poses) and _inside(cost, foot, poses) and run_open(nxt):
+            return PassPlan(centre, r, side, (k + 1) * PASS_STEP_DEG, nxt)
+    return PassPlan(centre, r, side, k * PASS_STEP_DEG, out)
+
+
+def pass_speed(lim: Limits, r: float) -> float | None:
+    """The slowest speed (cm/s) whose tightest arc (the inner track at its lowest speed, `Limits.r_min_m`)
+    is at most PASS_ARC_SPARE x r; None when not even the game's cap can curve that tight (LLD §33.8 C1)."""
+    tight = PASS_ARC_SPARE * r
+    half = lim.track_m / 2
+    if tight <= half or tight < lim.r_floor_m:
+        return None
+    v = max(lim.v_min_cms, lim.inner_min_cms * tight / (tight - half) + 0.1)
+    return None if v > GAME_V_CAP_CMS + 1e-9 else v
 
 
 def _arc_pose(centre: XY, r: float, phi: float, side: int) -> XYTh:
@@ -414,14 +458,22 @@ class OrbitSkill(_Base):
     distance is under PASS_M - 0.10 now, they are lost, or PASS_MAX_S passes. The caller
     keeps the wall rule."""
 
-    def __init__(self, lim: Limits, plan: PassPlan, pan: float | None, seen_us: int | None) -> None:
+    def __init__(self, lim: Limits, plan: PassPlan, pan: float | None, after_us: int | None) -> None:
+        """after_us: the turn to the tangent ended then - the orbit waits for a newer sighting (I4)."""
         super().__init__(lim)
         self.plan = plan
+        v = pass_speed(lim, plan.r)
+        assert v is not None, "pass_plan only plans a pass it can drive"
+        self.v = v
         self._pan = pan
-        self.sight.xy, self.sight.t_us = plan.centre, seen_us
+        self.sight.xy, self.sight.t_us = plan.centre, after_us
+        self._after_us = after_us
         self._t0: float | None = None
+        self._moving_s: float | None = None
         self._phi: float | None = None
         self._swept = 0.0  # degrees round the person so far
+        self._near = 0  # ticks in a row with "closing in" / "too near"
+        self._foot = Footprint(lim)
         self.state = "pass"
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
@@ -431,47 +483,67 @@ class OrbitSkill(_Base):
             return self._halt()
         if self._t0 is None:
             self._t0 = now_s
+        cam = self._cam_to(at, ESCAPE_PAN_DEG)
+        if self._moving_s is None:  # the sighting must be newer than the turn (I4)
+            p = inp.person
+            fresh = p is not None and p.seen and (self._after_us is None or p.t_us > self._after_us)
+            if not fresh:
+                if now_s - self._t0 >= LOST_S - 1e-9:
+                    return self._end(Result.NO_WAY, "the person is not in view", cam)
+                return self._halt(cam)
+            self._moving_s = now_s
         c = self.sight.xy
         phi = math.atan2(at[1] - c[1], at[0] - c[0])
         if self._phi is not None:
             self._swept += self.plan.side * _wrap(math.degrees(phi - self._phi))
         self._phi = phi
-        cam = self._cam_to(at, ESCAPE_PAN_DEG)
         if self._swept >= self.plan.arc_deg - 1e-9:
             return self._end(Result.DONE, "", cam)
         why = self._abort(now_s, at, inp)
         if why:
             return self._end(Result.NO_WAY, why, cam)
-        v = self.lim.v_min_cms
-        r_meas = math.dist(at[:2], c)
-        side = self.plan.side
-        w = side * math.degrees(v / 100.0 / self.plan.r)
-        w += side * PASS_K_R * (r_meas - self.plan.r)  # too far out: turn in, towards the centre's side
-        w -= PASS_K_B * (side * 90.0 - self.sight.bearing(at))  # them ahead of abeam: turn away
-        w = max(-self.lim.spin_dps, min(self.lim.spin_dps, w))
-        return self._out(Command(v, w), cam)
+        side, r = self.plan.side, self.plan.r
+        abeam = _wrap(math.degrees(self.sight.heading(at) - at[2]))  # from the centre: 90 on the circle (I1)
+        w = side * math.degrees(self.v / 100.0 / r)
+        w += side * PASS_K_R * (math.dist(at[:2], c) - r)  # too far out: turn in, towards the centre's side
+        w -= PASS_K_B * (side * 90.0 - abeam)  # them ahead of abeam: turn away
+        want = Command(self.v, max(-PASS_W_MAX, min(PASS_W_MAX, w)))
+        if not self._room(at, want, inp):
+            return self._end(Result.NO_WAY, "no room on the arc", cam)
+        return self._out(want, cam)
+
+    def _room(self, at: XYTh, want: Command, inp: SkillInput) -> bool:
+        """The move's roll-out keeps the body rule and misses lethal cells (C1 / I3: the arc driven follows
+        the person, not the arc checked when it was planned)."""
+        if inp.costs is None:
+            return True
+        cost = inp.costs.base()
+        poses = roll_out(at, self.cmd, want, self.lim)
+        return self._foot.allowed(cost, at, poses) and _inside(cost, self._foot, poses)
 
     def _abort(self, now_s: float, at: XYTh, inp: SkillInput) -> str:
-        assert self._t0 is not None and self.sight.xy is not None
+        assert self._moving_s is not None and self.sight.xy is not None
         if self.sight.lost:
             return "the person is not in view"
-        if now_s - self._t0 >= PASS_MAX_S - 1e-9:
+        if now_s - self._moving_s >= PASS_MAX_S - 1e-9:
             return "the pass took too long"
-        if abs(self.sight.bearing(at)) < PASS_AHEAD_DEG:
+        if abs(_wrap(math.degrees(self.sight.heading(at) - at[2]))) < PASS_AHEAD_DEG:
             return "the person moved ahead"
         p = inp.person
-        if p is not None and p.seen and p.d_m is not None and p.d_m < PASS_M - PASS_NEAR_SPARE_M:
-            return "the person is too near"
-        if self._closing(at, inp.person_vel):
-            return "the person is closing in"
+        near = p is not None and p.seen and p.d_m is not None and p.d_m < PASS_M - PASS_NEAR_SPARE_M
+        closing = self._closing(at, inp.person_vel)
+        self._near = self._near + 1 if near or closing else 0
+        if self._near >= PASS_CONFIRM:
+            return "the person is too near" if near else "the person is closing in"
         return ""
 
     def _closing(self, at: XYTh, vel: XY | None) -> bool:
-        """The reverse missile rule: over LOOK_S, the tank on this arc and the person straight at `vel`."""
+        """The reverse missile rule: over LOOK_S, the tank on this arc at the pass's speed and the person
+        straight at `vel` (under VEL_FLOOR: still - the spot's jitter, I2)."""
         assert self.sight.xy is not None
-        vx, vy = vel or (0.0, 0.0)
+        vx, vy = vel if vel is not None and math.hypot(*vel) >= VEL_FLOOR else (0.0, 0.0)
         x, y, th = at
-        v = self.lim.v_min_cms / 100.0
+        v = self.v / 100.0
         w = self.plan.side * v / self.plan.r
         steps = 10
         dt = LOOK_S / steps
@@ -709,7 +781,8 @@ class EscapeSkill(_Base):
             if out is not None:
                 return SkillOut(out.cmd, cam)
             self._pass_th = None
-            self._orbit = OrbitSkill(self.lim, self._plan, self._pan, self.sight.t_us)
+            turned_us = None if inp.snap is None else inp.snap.t_us  # pictures after this see them (I4)
+            self._orbit = OrbitSkill(self.lim, self._plan, self._pan, turned_us)
         assert self._orbit is not None
         out = self._orbit.tick(now_s, inp)
         if out.cam is not None:

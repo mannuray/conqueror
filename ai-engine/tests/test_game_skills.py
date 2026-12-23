@@ -28,6 +28,7 @@ from conqueror_ai.domain.drive.game_skills import (
     GAME_RAMP_CMS2,
     GAME_V_CAP_CMS,
     LOST_S,
+    PASS_CONFIRM,
     PASS_M,
     PASS_NEAR_SPARE_M,
     REACT_S,
@@ -1010,18 +1011,18 @@ def test_pass_plan_too_fast_is_none() -> None:
 
 
 def test_pass_plan_too_wide_is_none() -> None:
-    c = (1.3, 0.0)
+    c = (1.6, 0.0)
     assert pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), open_beyond(45, c)) is None
 
 
 def test_pass_plan_counter_clockwise_first() -> None:
     c = (0.7, 0.0)
     p = pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), open_beyond(45, c))
-    assert p is not None and p.side == 1 and p.arc_deg == pytest.approx(45.0)
+    assert p is not None and p.side == 1 and p.arc_deg == pytest.approx(60.0)  # the first open, plus a step
     assert (
         p.exit[1] < 0.0
     )  # counter-clockwise round the person from their west: the tank goes south (its right)
-    assert phi_of(p, p.exit) == pytest.approx(math.radians(-135.0), abs=1e-6)
+    assert phi_of(p, p.exit) == pytest.approx(math.radians(-120.0), abs=1e-6)
     away = math.atan2(p.exit[1] - c[1], p.exit[0] - c[0])
     assert _wrap(math.degrees(p.exit[2] - away)) == pytest.approx(0.0, abs=1e-6)  # the exit faces away
 
@@ -1044,7 +1045,7 @@ def test_pass_plan_never_crosses_a_known_box() -> None:
 def test_pass_plan_exit_is_the_first_open_point() -> None:
     c = (0.7, 0.0)
     p = pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), open_beyond(90, c))
-    assert p is not None and p.arc_deg == pytest.approx(90.0)
+    assert p is not None and p.arc_deg == pytest.approx(105.0)
 
 
 def test_pass_plan_no_exit_is_none() -> None:
@@ -1113,21 +1114,14 @@ def test_escape_fast_crawler_no_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "pass" not in p.states
 
 
-def test_escape_pass_aborts_when_they_step_into_the_arc(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_escape_pass_happens_once(monkeypatch: pytest.MonkeyPatch) -> None:
     straight_away_only(monkeypatch)
     still = play(EscapeSkill(LIM, 0.80), AHEAD_06, limit_s=40.0, seen_marks=CORNER)
     start = next(k for k, st in enumerate(still.states) if st == "pass") * LIM.dt_s
     p = play(
-        EscapeSkill(LIM, 0.80),
-        AHEAD_06,
-        limit_s=40.0,
-        seen_marks=CORNER,
-        walk=(-0.10, -0.25),  # towards the arc's way (counter-clockwise: the tank goes south first)
-        walk_after_s=start + 1.0,
+        EscapeSkill(LIM, 0.80), AHEAD_06, limit_s=40.0, seen_marks=CORNER, hide_from_s=T0_S + start + 1.5
     )
-    assert p.result == Result.NO_WAY
-    assert groups(p.states).count("pass") == 1  # one pass per ESCAPE
-    assert min(p.gaps) >= PASS_M - PASS_NEAR_SPARE_M - 1e-9
+    assert groups(p.states).count("pass") == 1
 
 
 def test_escape_pass_lost_stops_driving(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1147,11 +1141,22 @@ PLAN = PassPlan((1.0, 0.0), 0.8, 1, 90.0, (1.0, -0.8, -math.pi / 2))
 ON_ARC: XYTh = (0.2, 0.0, -math.pi / 2)  # west of the person, heading south: them on the left, abeam
 
 
-def orbit_tick(est: PersonEst, vel: XY | None = None, at: XYTh = ON_ARC, now_s: float = 1.0) -> SkillOut:
+def orbit_tick(
+    est: PersonEst, vel: XY | None = None, at: XYTh = ON_ARC, now_s: float = 1.0, ticks: int = 1
+) -> SkillOut:
+    """`ticks` ticks from the same pose with the same estimate (each a new picture): the aborts that need
+    PASS_CONFIRM ticks in a row."""
     o = OrbitSkill(LIM, PLAN, 90.0, None)
     room = RoomMap()
-    snap = room.snapshot(est.t_us, Pose(est.t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
-    return o.tick(now_s, make_input(at=at, snap=snap, map_ok=True, person=est, person_vel=vel))
+    out = SkillOut(STOP)
+    for k in range(ticks):
+        t_us = est.t_us + k * 100_000
+        snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
+        e = replace(est, t_us=t_us)
+        out = o.tick(now_s + 0.1 * k, make_input(at=at, snap=snap, map_ok=True, person=e, person_vel=vel))
+        if out.result is not None:
+            break
+    return out
 
 
 def gap_est(d: float, b: float) -> PersonEst:
@@ -1170,13 +1175,14 @@ def test_orbit_aborts_when_they_move_ahead() -> None:
 
 
 def test_orbit_aborts_when_they_are_too_near() -> None:
-    out = orbit_tick(gap_est(PASS_M - PASS_NEAR_SPARE_M - 0.01, 85.0))
+    assert orbit_tick(gap_est(PASS_M - PASS_NEAR_SPARE_M - 0.01, 85.0), ticks=2).result is None  # one blip
+    out = orbit_tick(gap_est(PASS_M - PASS_NEAR_SPARE_M - 0.01, 85.0), ticks=PASS_CONFIRM)
     assert out.result == Result.NO_WAY
 
 
 def test_orbit_aborts_when_they_close_in() -> None:
     d, b = front_gap(ON_ARC, (1.0, 0.0))
-    out = orbit_tick(gap_est(d, b), vel=(-0.4, 0.0))  # coming straight at the tank: 40 cm in the next second
+    out = orbit_tick(gap_est(d, b), vel=(-0.4, 0.0), ticks=PASS_CONFIRM)  # coming at the tank, 40 cm a second
     assert out.result == Result.NO_WAY and out.detail == "the person is closing in"
 
 
@@ -1196,3 +1202,150 @@ def test_orbit_done_once_round() -> None:
             make_input(at=at, snap=snap, map_ok=True, person=PersonEst(True, d, b, 0, 0.9, t_us)),
         )
     assert out is not None and out.result == Result.DONE
+
+
+# ---- the orbit driven round a still person (final review C1 / I1 / I2 / I3 / I4, LLD §33.8)
+
+
+@dataclass
+class Orbit:
+    result: Result | None = None
+    detail: str = ""
+    radii: list[float] = field(default_factory=lambda: list[float]())  # the centre's distance to the person
+    gaps: list[float] = field(default_factory=lambda: list[float]())  # the body's side to the person
+    swept: float = 0.0
+
+
+def drive_orbit(
+    plan: PassPlan,
+    person: XY,
+    limit_s: float = 40.0,
+    range_noise_m: float = 0.0,
+    vel_noise: float = 0.0,
+    seed: int = 0,
+    high: list[tuple[float, float]] | None = None,
+    walk: XY = (0.0, 0.0),
+    walk_after_s: float = 0.0,
+) -> Orbit:
+    """OrbitSkill on the sim tank, starting on the circle facing along it, the person still at `person`; the
+    estimates carry seeded range noise, the velocity seeded noise; `high`: marks on the map."""
+    rng = np.random.default_rng(seed)
+    phi0 = math.pi  # the tank starts west of the person
+    c = plan.centre
+    tank = SimTank(
+        c[0] + plan.r * math.cos(phi0), c[1] + plan.r * math.sin(phi0), phi0 + plan.side * math.pi / 2
+    )
+    room = RoomMap()
+    t0_us = round(T0_S * 1e6)
+    floor = [(x / 10, y / 10) for x in range(-25, 26) for y in range(-25, 26)]
+    room.update_picture(marks(floor=floor, high=high or []), t0_us, tank.at[:2])
+    o = OrbitSkill(LIM, plan, 90.0, t0_us - 1)
+    out = Orbit()
+    t = T0_S
+    while t < T0_S + limit_s:
+        at = tank.at
+        t_us = round(t * 1e6)
+        walking = t >= T0_S + walk_after_s - 1e-9
+        if walking:
+            person = (person[0] + walk[0] * LIM.dt_s, person[1] + walk[1] * LIM.dt_s)
+        d, b = front_gap(at, person)
+        est = PersonEst(True, max(0.0, d + float(rng.normal(0.0, range_noise_m))), b, 0, 0.9, t_us)
+        moving = walk if walking else (0.0, 0.0)
+        vel = (moving[0] + float(rng.normal(0.0, vel_noise)), moving[1] + float(rng.normal(0.0, vel_noise)))
+        snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
+        inp = make_input(at=at, snap=snap, map_ok=True, person=est, person_vel=vel)
+        r = o.tick(t, inp)
+        out.radii.append(math.dist(at[:2], person))
+        out.gaps.append(math.dist(at[:2], person) - LIM.body_half_w_m)
+        if r.result is not None:
+            out.result, out.detail = r.result, r.detail
+            break
+        tank.step(r.cmd, LIM.dt_s)
+        t += LIM.dt_s
+    out.swept = o._swept  # pyright: ignore[reportPrivateUsage]
+    return out
+
+
+def test_orbit_drives_90_deg_at_the_minimum_radius() -> None:
+    r = PASS_M + LIM.body_half_w_m
+    o = drive_orbit(PassPlan((1.0, 0.0), r, 1, 90.0, (1.0, -r, -math.pi / 2)), (1.0, 0.0))
+    assert o.result == Result.DONE, o.detail
+    assert min(o.gaps) >= PASS_M - 0.02
+    assert max(abs(x - r) for x in o.radii[5:]) <= 0.03
+
+
+def test_orbit_drives_150_deg_at_0_9_m() -> None:
+    o = drive_orbit(PassPlan((1.0, 0.0), 0.9, -1, 150.0, (0.0, 0.0, 0.0)), (1.0, 0.0))
+    assert o.result == Result.DONE, o.detail
+    assert max(abs(x - 0.9) for x in o.radii[5:]) <= 0.03
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_orbit_completes_with_noisy_range_and_velocity(seed: int) -> None:
+    r = PASS_M + LIM.body_half_w_m + 0.05
+    o = drive_orbit(
+        PassPlan((1.0, 0.0), r, 1, 90.0, (1.0, -r, 0.0)),
+        (1.0, 0.0),
+        range_noise_m=0.03,
+        vel_noise=0.05,
+        seed=seed,
+    )
+    assert o.result == Result.DONE, o.detail
+
+
+def test_orbit_aborts_on_a_box_in_its_way() -> None:
+    c, r = (1.0, 0.0), 0.9
+    a = math.radians(180.0 + 60.0)  # counter-clockwise from the west: 60 deg round, south-west of the person
+    box = box_pts(c[0] + r * math.cos(a), c[1] + r * math.sin(a))
+    o = drive_orbit(PassPlan(c, r, 1, 120.0, (0.0, 0.0, 0.0)), c, high=box)
+    assert o.result == Result.NO_WAY and o.detail == "no room on the arc"
+
+
+def test_orbit_waits_for_a_sighting_newer_than_the_turn() -> None:
+    o = OrbitSkill(LIM, PLAN, 90.0, 2_000_000)
+    room = RoomMap()
+    d, b = front_gap(ON_ARC, (1.0, 0.0))
+    snap = room.snapshot(2_000_000, Pose(2_000_000, *ON_ARC, 0.0, 0.0), False, True)
+    old = PersonEst(True, d, b, 0, 0.9, 2_000_000)  # the sighting from before the turn ended
+    out = o.tick(2.0, make_input(at=ON_ARC, snap=snap, map_ok=True, person=old))
+    assert out.result is None and out.cmd.v_cms == 0
+    new = PersonEst(True, d, b, 0, 0.9, 2_100_000)
+    snap2 = room.snapshot(2_100_000, Pose(2_100_000, *ON_ARC, 0.0, 0.0), False, True)
+    out = o.tick(2.1, make_input(at=ON_ARC, snap=snap2, map_ok=True, person=new))
+    assert out.result is None and out.cmd.v_cms > 0
+
+
+def test_pass_plan_allows_a_back_off_from_80_cm() -> None:
+    c = (1.25, 0.0)  # ~1.25 m from the centre: the 80 cm trigger plus the 30 cm back-off
+    assert pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), open_beyond(45, c)) is not None
+
+
+def test_escape_passes_a_long_way_round(monkeypatch: pytest.MonkeyPatch) -> None:
+    straight_away_only(monkeypatch)
+    long_wall = [(-0.6, y / 100) for y in range(-100, 101, 2)]  # straight away opens only well round them
+    p = play(EscapeSkill(LIM, 0.80), AHEAD_06, limit_s=60.0, seen_marks=long_wall)
+    passing = [k for k, st in enumerate(p.states) if st == "pass"]
+    assert passing
+    start, end = p.at[passing[0]], p.at[passing[-1]]
+    a0 = math.atan2(start[1] - AHEAD_06[1], start[0] - AHEAD_06[0])
+    a1 = math.atan2(end[1] - AHEAD_06[1], end[0] - AHEAD_06[0])
+    assert abs(_wrap(math.degrees(a1 - a0))) >= 55.0  # well past the old straight line's ~45
+    assert min(p.gaps[k] for k in passing) >= PASS_M - 0.05
+
+
+def test_pass_plan_exit_without_room_for_the_margin_step_stays() -> None:
+    c = (0.7, 0.0)
+
+    def only_45(pose: XYTh) -> bool:
+        return abs(_wrap(math.degrees(math.atan2(pose[1], pose[0] - 0.7)) - 180.0)) == pytest.approx(45.0)
+
+    p = pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), only_45)
+    assert p is not None and p.arc_deg == pytest.approx(45.0)
+
+
+def test_orbit_aborts_when_they_step_into_the_arc() -> None:
+    """The person walks into the tank's way 1 s into a 120 deg pass at 0.9 m: it aborts, never under 40 cm."""
+    c, r = (1.0, 0.0), 0.9
+    o = drive_orbit(PassPlan(c, r, 1, 120.0, (0.0, 0.0, 0.0)), c, walk=(-0.15, -0.20), walk_after_s=1.0)
+    assert o.result == Result.NO_WAY and o.detail in ("the person is closing in", "the person is too near")
+    assert min(o.gaps) >= PASS_M - PASS_NEAR_SPARE_M

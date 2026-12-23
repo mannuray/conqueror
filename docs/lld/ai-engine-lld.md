@@ -5191,7 +5191,7 @@ classDiagram
   GotoMove --|> _Move
 ```
 
-## 32. The picture models in their own process (Spec 12; design-notes §295-§296, §308 — draft for the owner's approval)
+## 32. The picture models in their own process (Spec 12; design-notes §295-§296, §308 — approved 2026-12-23; Plan M1)
 
 Spec: `docs/superpowers/specs/2026-12-16-12-model-process-design.md` (approved 2026-12-23). The detector
 (YOLO-World + the colour ball finder) and the depth model (Depth Anything V2 Small) leave the engine's process: a

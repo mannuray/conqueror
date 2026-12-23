@@ -5031,3 +5031,5 @@ missions.
   `ModelClient` for the live tools); `decode` stays in the engine (`cv2.imdecode` releases the GIL; the floor probe
   decides); the child sends the depth at the model's 518 x 392 and the engine resizes it; `World` / `MapRun` get
   `depth_elsewhere` instead of a `DepthFn` in the live tools; a first start may take 60 s (CoreML's first compile).
+- The owner approved AI engine LLD §32 (2026-12-23: "yes"). Plan M1: `docs/superpowers/plans/2026-12-23-plan-m1-model-process.md`
+  (4 build tasks and the floor check), for the owner's review.

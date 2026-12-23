@@ -903,3 +903,44 @@ def test_a_glimpse_toward_the_things_own_fix_is_not_new() -> None:
     m = goto((0.0, -1.0), look_for=True, area_c=(0.0, 0.0, 1.5), book=book)
     outs, _ = drive(m, open_snap(), 30.0, fix=fix, glimpses=[g], from_s=1.0)
     assert end(outs).ended == "done"
+
+
+def _held(m: GotoMove, snap: MapSnapshot, seconds: float) -> list[SkillOut]:
+    """Ticks with the tank held where it is (a thing in front not on the map yet): it gets stuck."""
+    at = (0.0, 0.0, 0.0)
+    outs: list[SkillOut] = []
+    for i in range(round(seconds / TICK)):
+        o = m.tick(i * TICK, make_input(at=at, snap=snap, map_ok=True))
+        outs.append(o)
+        if o.result is not None:
+            break
+    return outs
+
+
+def test_goto_near_to_an_edge_stuck_ends_no_route_without_the_ways_out() -> None:
+    """design-notes §307: an edge is a place to look from - stuck short of it, it is given up at once."""
+    snap, target = _edge_room()
+    b = _run_book()
+    m = GotoMove(Planner(LIM), target, near_m=0.35, book=b.search_book(None))
+    outs = _held(m, snap, CostSettings().stuck_s + 1.0)
+    assert end(outs).ended == "no_route"
+    assert len(outs) * TICK <= CostSettings().stuck_s + 0.3  # on the tick it got stuck: no way out ran
+    assert outs[-1].cmd == STOP
+    assert looked_key(target) in b.looked.cells
+    assert looked_key(target) in b.edges_reached
+
+
+def test_goto_to_an_edge_stuck_keeps_the_ways_out() -> None:
+    """A child's GOTO (and GOTO.FOR) keeps its patience and the ways out (design-notes §307)."""
+    snap, target = _edge_room()
+    m = GotoMove(Planner(LIM), target, book=_run_book().search_book(None))
+    outs = _held(m, snap, CostSettings().stuck_s + 1.0)
+    assert outs[-1].result is None
+    assert m.follower.phase == "recover"
+
+
+def test_goto_near_to_a_spot_not_on_an_edge_stuck_keeps_the_ways_out() -> None:
+    m = GotoMove(Planner(LIM), (1.5, 0.0), near_m=0.35, book=SearchBook())
+    outs = _held(m, open_snap(), CostSettings().stuck_s + 1.0)
+    assert outs[-1].result is None
+    assert m.follower.phase == "recover"

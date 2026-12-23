@@ -209,7 +209,9 @@ class GotoMove(_Move):
             # GOTO / GOTO.FOR's own finish (design-notes §283); GOTO.NEAR keeps the old one (ends on the lens)
             done_m=POINT_DONE_M if near_m is not None else GOTO_DONE_M,
             coast_m=None if near_m is not None else GOTO_COAST_M,
+            on_stuck=self._stuck,
         )
+        self._was_stuck = False
         self._t0: float | None = None
         self._target_edge: Cell | None = None  # the spot is an edge of the unseen floor (EDGES)
         self._edge_known = False
@@ -231,6 +233,9 @@ class GotoMove(_Move):
             return
         if frontier(cost, self.routes.half_w)[ij]:
             self._target_edge = looked_key(self.to)
+
+    def _stuck(self) -> None:
+        self._was_stuck = True
 
     def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:
         """An edge driven to is reached however the GOTO ends; a spot it cannot get to (no_route,
@@ -325,6 +330,10 @@ class GotoMove(_Move):
             ):  # owner 2026-12-22: nothing in front - no_route
                 word = "no_route"
             return self._end(word, self._end_cam(at))
+        if self._was_stuck and self.near_m is not None and self._target_edge is not None and at is not None:
+            # an edge is a place to look from: stuck short of it (a thing in front not on the map yet, the
+            # route over unseen floor still there) it is given up, not fought for with the ways out (§307)
+            return self._end("no_route", self._end_cam(at))
         if at is None or snap is None or not inp.map_ok:
             return out
         if person_too_close(inp.person, lead_m(out.cmd)):

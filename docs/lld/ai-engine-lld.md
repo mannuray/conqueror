@@ -5679,3 +5679,28 @@ sequenceDiagram
 still person reads under 0.05 m/s with the distance noise of `sigma_m`.
 (No sim case: the sim has no person - the game skills' own harness, `play` in `test_game_skills.py`, is where
 ESCAPE is simulated.) LLD §33 approved by the owner 2026-12-23 ("yes").
+
+### 33.7 As built (Plan G5, 2026-12-24, branch `plan-g5-escape-pass`)
+
+- **Files.** `domain/person.py`: `PersonWatch.velocity(now_us)` (a least-squares line through the spots of the last
+  0.6 s, at least 3 spots over 0.3 s; the spots are pessimistic, so a person coming reads at once and one going a
+  little late). `domain/drive/skill.py`: `SkillInput.person_vel`. `app/world.py` fills it.
+  `domain/drive/game_skills.py`: `PassPlan`, `pass_plan()`, `OrbitSkill`, and in `EscapeSkill` the `pass` state
+  (`_pass_plan`, `_opens`, `_to_pass`, `_passing`, `_pass_aborted`); the search ends "no way past" after an abort.
+- **Gains:** `PASS_K_R` 60 °/s per metre of radius error, `PASS_K_B` 1 °/s per degree off abeam; the turn capped at
+  `spin_dps`. In the harness the person stays 92-103° off the heading while the tank drives the arc.
+- **Tests:** `test_person_watch.py` 5 (velocity along x, three spots over 0.3 s, a still jittering person under
+  0.05 m/s, old spots forgotten, no pose no velocity), `test_person_world.py` 1, `test_game_skills.py` 9 for
+  `pass_plan` (the 50 cm radius, it grows with speed, too fast, too wide, counter-clockwise first, the other way when
+  one is blocked, never across a known box, the first open exit, no exit) and 13 for the pass (cornered goes round,
+  them abeam, pass → run → search, no room, too near, a fast crawler, one stepping into the arc - aborted once, never
+  under 40 cm -, lost stops driving; `OrbitSkill` forward abeam, aborts ahead / too near / closing, done once round).
+  With the pass switched off the five pass tests fail and the guards pass. All earlier ESCAPE tests unchanged.
+- **Rulings while building:** side +1 is counter-clockwise round the person (them on the tank's left; the tank goes
+  to its right first); an exit's run check tries one length, min(`run_m`, 0.50), in each direction (few route plans
+  a tick), the real run after the pass tries them all; the orbit circles the person's live spot and counts the
+  degrees swept, the run is planned fresh where it stops; the tests make "no run opens" with a wall behind and runs
+  straight away only - with the five real directions any open floor beside the tank already gives a sideways run, so
+  the pass matters only when every direction within ±80° of away is blocked.
+- **For the floor check:** a back-off that ends a few cm from a wall leaves no pass (the arc's first stretch slides
+  along it and the body rule refuses it); find a corner where the sides are blocked but room opens beside the person.

@@ -5542,9 +5542,11 @@ person ≥ 90° off the heading; `RUN_MAX_S`) stay. Spec 10 gets a correction: S
    fewer than 3 spots or a spread of times under 0.3 s. Its speed `s` (m/s; `None` → 0). **Too fast:** `s` ≥
    `PASS_TOO_FAST` 0.20 m/s (about the tank's pass speed on an arc, ~20-25 cm/s) → no pass (stay and face, as today).
 3. **The radius.** The tank's centre on a circle round the person's spot `P` (the sighting's floor point) of radius
-   `r = max(r_now, PASS_M + body_half_w + s * REACT_S)` with `r_now` the centre's distance now and `REACT_S` 1.0 s
-   (the person may close this much before a tick's check reacts and the tank turns away). Beyond `PASS_R_MAX` 1.2 m:
-   no pass.
+   `r = max(r_now, PASS_M + body_half_w + 2 * sigma_m(r) + s * REACT_S)` with `r_now` the centre's distance now,
+   `sigma_m` the person range's own uncertainty (§28.2; the 50 cm is on the pessimistic distance, the reading less
+   2 sigma, as every game number - so the real gap is ~70 cm) and `REACT_S` 1.0 s (the person may close this much
+   before a tick's check reacts). Solved by two fixed-point steps (sigma grows with the distance). Beyond
+   `PASS_R_MAX` 1.2 m: no pass.
 4. **Which way and how far.** Left (counter-clockwise round `P`) then right; along each, points `Q_k` every
    `PASS_STEP_DEG` 15° of the arc up to `PASS_MAX_DEG` 180°. A `Q_k` is **the exit** when (a) the arc to it is clear:
    every 5 cm of arc, `cost.dist_m(point) ≥ body_half_w + keep_out_m`, inside the play area, and its outline not
@@ -5562,8 +5564,9 @@ person ≥ 90° off the heading; `RUN_MAX_S`) stay. Spec 10 gets a correction: S
    check below, the wall rule (`Progress`), or the person not seen for `LOST_S`.
 7. **The check every tick (the reverse missile rule).** From the live estimate and `velocity`: over the next
    `LOOK_S` 1.0 s, the tank on its arc and the person moving straight at their velocity, the nearest centre
-   distance less `body_half_w`; **abort** when it is under `PASS_M` - 0.05 m, or the person's bearing comes within
-   `PASS_AHEAD_DEG` 60° of ahead (they moved in front: the keep-out's own ahead), or `d` < `PASS_M` - 0.10 m now.
+   distance less `body_half_w` and `2 * sigma_m` (the same pessimistic measure); **abort** when it is under `PASS_M`
+   - 0.05 m, or the person's bearing comes within `PASS_AHEAD_DEG` 60° of ahead (they moved in front: the keep-out's
+   own ahead), or the estimate's own pessimistic `d_m` (from the front edge) is under `PASS_M` - 0.10 m now.
    An abort halts, faces them (a `FaceSkill`, as the search) and ends `no_way` ("no way past") - S11's stay and
    face; the bridge's keep-out and caught stay underneath.
 8. **At the exit** the run starts as today (`_start_run`, its tries cleared: the run options are new from here),

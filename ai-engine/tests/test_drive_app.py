@@ -26,6 +26,7 @@ from conqueror_ai.app.drive import (
     said,
     start_home,
 )
+from conqueror_ai.app.models import LocalModels
 from conqueror_ai.app.objects import decode
 from conqueror_ai.app.perception import picture_counts, task_failure
 from conqueror_ai.domain.camera import CameraModel
@@ -181,7 +182,7 @@ async def test_drive_run_never_moves_without_a_fresh_map() -> None:
         link = BridgeLink("127.0.0.1", bridge.ws_port)
         cam = MjpegSource("127.0.0.1", bridge.stream_port)
         drive = DriveLink("127.0.0.1", bridge.ws_port)
-        kit = Kit(CAL, MapConfig(), NoDetector(), frozenset(), {}, Limits(), None)
+        kit = Kit(CAL, MapConfig(), LocalModels(NoDetector(), None), frozenset(), {}, Limits())
         result = await drive_session(link, cam, drive, Mission("wander", None, None), kit)
     finally:
         await bridge.stop()
@@ -226,7 +227,16 @@ async def home_run(
         link = BridgeLink("127.0.0.1", bridge.ws_port)
         cam = MjpegSource("127.0.0.1", bridge.stream_port)
         drive = DriveLink("127.0.0.1", bridge.ws_port)
-        kit = Kit(CAL, MapConfig(), NoDetector(), frozenset(), {}, Limits(), None, rec, home=(store, "h"))  # type: ignore[arg-type]
+        kit = Kit(
+            CAL,
+            MapConfig(),
+            LocalModels(NoDetector(), None),
+            frozenset(),
+            {},
+            Limits(),
+            rec,  # type: ignore[arg-type]
+            home=(store, "h"),
+        )
         task = asyncio.create_task(drive_session(link, cam, drive, Mission("wander", None, None), kit))
         if cancel_after_s is not None:
             await asyncio.sleep(cancel_after_s)

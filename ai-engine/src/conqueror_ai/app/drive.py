@@ -42,7 +42,8 @@ if TYPE_CHECKING:
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
 from conqueror_ai.app.home import end_home, home_store, start_home
-from conqueror_ai.app.objects import detector_words, detectors, load_depth
+from conqueror_ai.app.models import Models, start_models
+from conqueror_ai.app.objects import detector_words, floor_classes
 from conqueror_ai.app.paths import BALLS, CALIBRATION, DEFAULT_HOST, DEPTH_MODEL, DRIVE, MAP_CONFIG, VGA
 from conqueror_ai.app.perception import (
     FIRST_PICTURE_S,
@@ -62,8 +63,6 @@ from conqueror_ai.domain.drive.goal import is_ball, kind_of
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.skill import Result, Skill
 from conqueror_ai.domain.memory import Remembered, ThingMemory
-from conqueror_ai.domain.objects import Detector
-from conqueror_ai.domain.see import DepthFn
 from conqueror_ai.domain.vocabulary import Vocabulary
 
 __all__ = [
@@ -184,15 +183,14 @@ def replay_text(folder: Path, view: TickView | None = None) -> str:
 
 @dataclass
 class Kit:
-    """What a run needs besides the links: calibration, settings, the detector, the depth model."""
+    """What a run needs besides the links: calibration, settings, the picture models (LLD §32)."""
 
     cal: Calibration
     cfg: MapConfig
-    det: Detector
+    models: Models
     floor: frozenset[str]
     sizes: dict[str, float]
     lim: Limits
-    depth: DepthFn | None
     rec: SessionRecorder | None = None
     home: tuple[HomeStore, str] | None = None  # --home: the store and the home's name (Plan Z8)
     view: TickView | None = None  # --view: what the engine thinks, drawn each tick (Plan Z8)
@@ -210,7 +208,7 @@ async def drive_session(link: BridgeLink, cam: MjpegSource, drive: DriveLink, m:
     world = World(
         kit.cal,
         kit.cfg,
-        kit.depth,
+        None,
         kit.floor,
         kit.sizes,
         kit.lim,
@@ -219,6 +217,7 @@ async def drive_session(link: BridgeLink, cam: MjpegSource, drive: DriveLink, m:
         memory=memory,
         area_m=m.area_m,
         run_id=run_id,
+        depth_elsewhere=kit.models.has_depth,
     )
     connected = [False]  # the tank answered: only then has the run learned anything (Z8 review I1)
     try:
@@ -240,7 +239,7 @@ async def _session(
     seed = random.randrange(1 << 31)  # wander's choices: logged, so a replay makes the same ones
     skill = make_skill(m, kit.lim, kit.cfg.cost, world.memory, seed)
     stop = asyncio.Event()
-    p = Perception(link, cam, world, kit.det, kit.depth, kit.rec)
+    p = Perception(link, cam, world, kit.models, kit.rec)
     tick_lock = threading.Lock()  # each picture goes into the World between the skill's ticks (S-E6)
     p.guard(tick_lock)
     p.start(stop, drive.run(stop))
@@ -316,15 +315,19 @@ async def run_drive(
 
     cal = calibration_store.load(CALIBRATION, VGA)
     model, vocab = detector_words()
-    det, floor = detectors(model, vocab, BALLS)
     sizes = {f"ball:{b.name}": b.size_cm for b in load_balls(BALLS) if b.size_cm is not None}
     lim, table = load_drive(DRIVE)
-    depth = load_depth(DEPTH_MODEL) if use_depth else None
-    if (why := refusal(m, depth is not None)) is not None:
-        return f"refused - {why}"
-    store = None if home is None else (home_store(), home)
-    kit = Kit(cal, load_map_config(MAP_CONFIG), det, floor, sizes, lim, depth, rec, store, view)
-    return await drive_session(BridgeLink(host), MjpegSource(host), DriveLink(host, table=table), m, kit)
+    print("loading the picture models in their own process ...")
+    models = await start_models(model, vocab, BALLS, DEPTH_MODEL if use_depth else None)
+    try:
+        if (why := refusal(m, models.has_depth)) is not None:
+            return f"refused - {why}"
+        store = None if home is None else (home_store(), home)
+        floor = floor_classes(vocab, BALLS)
+        kit = Kit(cal, load_map_config(MAP_CONFIG), models, floor, sizes, lim, rec, store, view)
+        return await drive_session(BridgeLink(host), MjpegSource(host), DriveLink(host, table=table), m, kit)
+    finally:
+        await models.close()
 
 
 def main() -> None:
@@ -387,7 +390,7 @@ def main() -> None:
         print(f"result: {asyncio.run(run_drive(a.host, m, rec, not a.no_depth, a.home, view))}")
     except KeyboardInterrupt:
         print("\nstopped (Ctrl-C): the tank was told to stop")
-    except (FileNotFoundError, ValueError) as err:  # a HomeError too: said plainly
+    except (FileNotFoundError, ValueError, RuntimeError) as err:  # a HomeError, no models: said plainly
         raise SystemExit(str(err)) from None
     finally:
         if rec is not None:

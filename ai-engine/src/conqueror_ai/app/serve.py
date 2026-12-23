@@ -42,7 +42,7 @@ from conqueror_ai.app.asker import Asker, Notes, quietly
 from conqueror_ai.app.feed import FeedPublisher, make_feed
 from conqueror_ai.app.game_serve import PersonStream, person_message
 from conqueror_ai.app.home import HomeKeeper
-from conqueror_ai.app.page_hub import MakeDetector, PageHub
+from conqueror_ai.app.page_hub import FloorOf, PageHub
 from conqueror_ai.app.paths import DEFAULT_HOST
 from conqueror_ai.app.room_feed import RoomWorld
 from conqueror_ai.app.run_book import RunBook
@@ -54,13 +54,13 @@ from conqueror_ai.app.words import SkillMaker, make_word_skill
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.skill import Result
 from conqueror_ai.domain.names import Names
-from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.places import Places, name_check
 from conqueror_ai.domain.types import Pose
 from conqueror_ai.domain.vocabulary import Vocabulary
 
 if TYPE_CHECKING:
     from conqueror_ai.adapters.session import SessionRecorder
+    from conqueror_ai.app.models import Models
     from conqueror_ai.domain.camera import CameraModel
 
 PAGE_PORT = 8770  # the /ai pages' AI feed (AI engine LLD §22.1)
@@ -86,7 +86,11 @@ class ServePerception(Protocol):
 
     async def close(self) -> None: ...
 
-    def reload_detector(self, det: Detector) -> None: ...
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None: ...
+
+    async def switch(self) -> None: ...
+
+    async def discard(self) -> None: ...
 
     def listen(self, fn: Callable[[], None]) -> None: ...
 
@@ -187,12 +191,12 @@ class ServeApp:
         self.pages.teacher = t
 
     @property
-    def make_detector(self) -> MakeDetector | None:
-        return self.pages.make_detector
+    def floor_of(self) -> FloorOf | None:
+        return self.pages.floor_of
 
-    @make_detector.setter
-    def make_detector(self, m: MakeDetector | None) -> None:
-        self.pages.make_detector = m
+    @floor_of.setter
+    def floor_of(self, f: FloorOf | None) -> None:
+        self.pages.floor_of = f
 
     async def on_learning(self, word: str | None) -> None:
         await self.pages.on_learning(word)
@@ -364,21 +368,36 @@ def main(argv: list[str]) -> None:
     if a.sim is not None:
         _sim(a)
         return
-    rec = None
+    recs: list[SessionRecorder] = []
     a.page_port = PAGE_PORT if a.page_port is None else a.page_port
+
+    async def serve_live() -> None:
+        from conqueror_ai.app.models import start_models
+        from conqueror_ai.app.objects import detector_words
+        from conqueror_ai.app.paths import BALLS, DEPTH_MODEL
+
+        model, vocab = detector_words()  # the taught words too, when their model is made (§22.4)
+        print("loading the picture models in their own process ...")
+        models = await start_models(model, vocab, BALLS, None if a.no_depth else DEPTH_MODEL)
+        try:
+            app, rec = _build(a.host, a.home, a.record, a.view, a.page_port, vocab, models)
+            recs.extend([rec] if rec is not None else [])
+            await app.run(asyncio.Event())
+        finally:
+            await models.close()
+
     try:
-        app, rec = _build(a.host, a.home, a.record, not a.no_depth, a.view, a.page_port)
-        asyncio.run(app.run(asyncio.Event()))
+        asyncio.run(serve_live())
     except KeyboardInterrupt:
         print("\nstopped (Ctrl-C)")
     except SkillBusy as e:
         raise SystemExit(f"another skill server is connected to the tank ({e})") from None
     except ThingsRefused as e:
         raise SystemExit(f"the tank refused the things list ({e})") from None
-    except (FileNotFoundError, ValueError) as err:  # a HomeError, a bad config: said plainly
+    except (FileNotFoundError, ValueError, RuntimeError) as err:  # a HomeError, a bad config, no models
         raise SystemExit(str(err)) from None
     finally:
-        if rec is not None:
+        for rec in recs:
             rec.close()
 
 
@@ -400,8 +419,15 @@ def _sim(a: argparse.Namespace) -> None:
 
 
 def _build(
-    host: str, home: str | None, record: Path | None, use_depth: bool, view: bool, page_port: int
+    host: str,
+    home: str | None,
+    record: Path | None,
+    view: bool,
+    page_port: int,
+    vocab: Vocabulary,
+    models: Models,
 ) -> tuple[ServeApp, SessionRecorder | None]:
+    """The session round its picture models (started by the caller, in their own process - LLD §32)."""
     from conqueror_ai.adapters import calibration_store
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.detector_config import load_ball_names, load_balls
@@ -410,26 +436,26 @@ def _build(
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
     from conqueror_ai.adapters.rerun_view import RerunView, SkillView
     from conqueror_ai.adapters.session import SessionRecorder
-    from conqueror_ai.app.objects import detector_words, detectors, load_depth
-    from conqueror_ai.app.paths import BALLS, CALIBRATION, DEPTH_MODEL, DRIVE, MAP_CONFIG, MODEL, TAUGHT, VGA
+    from conqueror_ai.app.objects import detector_words, floor_classes
+    from conqueror_ai.app.paths import BALLS, CALIBRATION, DRIVE, MAP_CONFIG, MODEL, TAUGHT, VGA
     from conqueror_ai.app.perception import Perception
     from conqueror_ai.app.seeing_pass import PASS_FILE
 
-    model, vocab = detector_words()  # the taught words too, when their model is made (§22.4)
     names = Names(vocab, load_ball_names(BALLS))
     cal = calibration_store.load(CALIBRATION, VGA)
-    det, floor = detectors(model, vocab, BALLS)
+    floor = floor_classes(vocab, BALLS)
     sizes = {f"ball:{b.name}": b.size_cm for b in load_balls(BALLS) if b.size_cm is not None}
     lim, _ = load_drive(DRIVE)
-    depth = load_depth(DEPTH_MODEL) if use_depth else None
-    world = World(cal, load_map_config(MAP_CONFIG), depth, floor, sizes, lim, None)
+    world = World(
+        cal, load_map_config(MAP_CONFIG), None, floor, sizes, lim, None, depth_elsewhere=models.has_depth
+    )
     rec = None
     if record is not None:
         when = datetime.datetime.now().isoformat(timespec="seconds")
         rec = SessionRecorder(record, {"host": host, "what": "cq-drive serve", "date": when})
     feed = make_feed(page_port, names.page_list)  # the /ai pages (§22); 0: off
     on_frame = feed[1].on_frame if feed is not None else None
-    perception = Perception(BridgeLink(host), MjpegSource(host), world, det, depth, rec, on_frame)
+    perception = Perception(BridgeLink(host), MjpegSource(host), world, models, rec, on_frame)
     tick_view = None
     if view:
         try:
@@ -440,7 +466,7 @@ def _build(
     seeing = SeeingPass(PASS_FILE, MODEL.name, cal.date)  # games only after the seeing test (§28.6)
     app = ServeApp(link, perception, world, names, home, record, view=tick_view, feed=feed, seeing=seeing)
     app.pages.ball_names = load_ball_names(BALLS)
-    app.make_detector = lambda m, v: detectors(m, v, BALLS)
+    app.floor_of = lambda v: floor_classes(v, BALLS)
 
     async def installed() -> None:  # the new model is in taught/: the same choice as at start (§22.4)
         m, v = detector_words()

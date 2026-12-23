@@ -290,3 +290,15 @@ def test_the_skill_link_does_not_import_the_feed_server_and_seen_s_is_one() -> N
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+def test_depth_elsewhere_is_due_like_a_depth_model() -> None:
+    there = World(CAL, CFG, FloorDepth(), frozenset(), {}, Limits(), None)
+    elsewhere = World(CAL, CFG, None, frozenset(), {}, Limits(), None, depth_elsewhere=True)
+    none = World(CAL, CFG, None, frozenset(), {}, Limits(), None)
+    for used in range(6):
+        for w in (there, elsewhere, none):
+            w.map_run.used = used
+        assert elsewhere.map_run.depth_due_next() == there.map_run.depth_due_next()
+        assert elsewhere.map_run.depth_due() == there.map_run.depth_due()
+        assert not none.map_run.depth_due_next()

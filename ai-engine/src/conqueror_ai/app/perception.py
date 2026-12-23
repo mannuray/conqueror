@@ -1,6 +1,7 @@
 """One camera and telemetry loop for every tool (AI engine LLD §19.5, §30; reviews F2, S-E6): the bridge link,
-the camera stream, telemetry into the World, and its own picture loop - each picture decoded, detected and
-depth-run in worker threads (the newest picture wins), the gate and the map on the event loop under the
+the camera stream, telemetry into the World, and its own picture loop - each picture decoded in a worker
+thread and through the picture models (`Models`: a child process in the live tools, LLD §32; the newest
+picture wins), the gate and the map on the event loop under the
 World's lock (`guard`: the skill's tick lock in cq-drive serve), seeing off it. A reader (a word's runner,
 cq-map, cq-objects) waits for the loop's next picture with `next_picture`; nobody reading, the pictures still
 go into the World (serve between words). cq-map, cq-objects, cq-drive and cq-drive serve use it; the staleness
@@ -13,19 +14,21 @@ import contextlib
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.adapters.jpeg import decode
+from conqueror_ai.app.models import Models, ModelsDown
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.depth import Seen
-from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.person_guard import clear
-from conqueror_ai.domain.see import DepthFn, camera_of
+from conqueror_ai.domain.see import camera_of
 from conqueror_ai.domain.types import Detection, TelemSample
+from conqueror_ai.domain.vocabulary import Vocabulary
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Coroutine
@@ -84,16 +87,16 @@ class Perception:
         link: BridgeLink,
         cam: MjpegSource,
         world: World,
-        det: Detector | None,
-        depth: DepthFn | None,
+        models: Models,
         rec: SessionRecorder | None,
         on_frame: FrameHook | None = None,
     ) -> None:
-        """det None: no detector (cq-map). depth None: no depth model (the sonar only). on_frame: each decoded
+        """models: the detector and the depth model (either may be missing: cq-map has no detector, the sonar
+        only no depth). on_frame: each decoded
         picture with its detections and its depth (None when depth did not run on it) - the /ai pages' feed
         (§22.5); a hook that fails never stops the pictures."""
         self.link, self.cam, self.world = link, cam, world
-        self.det, self.depth, self.rec = det, depth, rec
+        self.models, self.rec = models, rec
         self.on_frame = on_frame
         self.hook_errors = 0
         self.tasks: list[asyncio.Task[None]] = []
@@ -214,18 +217,15 @@ class Perception:
             self.rec.frame(f)
         run = self.world.map_run
         cam_f = run.p.camera_at(f.cap_us)
-        want = self.depth is not None and not isinstance(cam_f, str) and run.depth_due_next()
-        detect = self.det.detect if self.det is not None else None
-        if want and self.depth is not None:
-            if detect is None:
-                dets, inv = [], await asyncio.to_thread(self.depth, rgb)
-            else:
-                dets, inv = await asyncio.gather(
-                    asyncio.to_thread(detect, rgb, camera_of(cam_f)), asyncio.to_thread(self.depth, rgb)
-                )
-        else:
-            dets = [] if detect is None else await asyncio.to_thread(detect, rgb, camera_of(cam_f))
-            inv = None
+        want = self.models.has_depth and not isinstance(cam_f, str) and run.depth_due_next()
+        try:
+            out = await self.models.run(rgb, camera_of(cam_f), want)
+        except ModelsDown as e:  # no model result: never into the World; the page sees the camera (§32.5)
+            self._to_feed(f.cap_us, rgb, [], None, None)
+            if e.failed:
+                raise  # the picture loop makes it the reader's error, once
+            return "no model"
+        dets, inv = out.dets, out.inv
         dets = clear(dets)  # never a box over a person, before the tracker (LLD §21.4)
         async with self._guarded():  # the map and the pose stay on the event loop; never while a skill ticks
             used = self.world.on_picture(f, rgb, dets, cam_f)
@@ -263,10 +263,16 @@ class Perception:
             if self.hook_errors == 1:
                 print(f"the AI feed's picture failed: {type(e).__name__}: {e}")
 
-    def reload_detector(self, det: Detector) -> None:
-        """A new detector (a word was taught, §22.4), used from the next picture on: called on the event
-        loop between two pictures, so a picture never sees half of it."""
-        self.det = det
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None:
+        """A taught word's detector loaded beside the current one (§22.4, LLD §32.4); ModelError: not."""
+        await self.models.prepare(model, vocab)
+
+    async def switch(self) -> None:
+        """The prepared detector from the next picture on (a picture never sees half of it)."""
+        await self.models.switch()
+
+    async def discard(self) -> None:
+        await self.models.discard()
 
     def state(self, now: float) -> str | None:
         """None when pictures and telemetry are fresh; "waiting" before the first picture; else why not."""

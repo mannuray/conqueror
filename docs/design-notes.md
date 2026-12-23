@@ -5014,7 +5014,7 @@ Owner: finish the development work first, then run the pending tank and floor ch
    3 s, the ways out run ~5 s, and that repeats 2-3 times before `no way out` (28 s, 30 s, 21 s in one run). So the
    approved rule would change nothing; the fix goes back to the owner: a GOTO.NEAR to an edge that gets stuck ends
    `no_route` at once instead of running the ways out.
-2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, draft; §296).
+2. **Spec 12** - the picture models in their own process (`2026-12-16-12-model-process-design.md`, approved 2026-12-23; AI engine LLD §32; §296, §308).
 3. **The drive stalls Spec 12 leaves** (100-226 ms, §296) - profile a run (py-spy), then design.
 4. **Talk to it** - requests turned into Tank Logo by a language model (§264); its own spec.
 5. **ESCAPE goes round the person** (§262) - last.
@@ -5065,4 +5065,28 @@ missions.
   3 on how they end (`open-walled` 7050 vs 7024, `boxes-outside`, `room2-find-s2-t1`). The Ubuntu laptop was not
   idle (a kernel ACPI interrupt storm, `irq/9-acpi`), so the times are loose; the 7052s are the drive stalls
   (design-notes §306 item 3). For the owner: tune more (the FIND that gives up, WANDER's cells) or merge `lib-speed`.
+- Owner 2026-12-23: "yes merge both" - `lib-speed` merged into main (the library stays behind `logo_lib`, off by
+  default); tuning can go on from main.
 
+## 308. Spec 12 approved; its LLD drafted (owner 2026-12-23: "yes")
+
+(Numbered §308: the `lib-speed` branch holds §307, the library's speed.)
+- The owner approved Spec 12 as written (the models in a child process, pictures over shared memory, one in
+  flight, the teach in prepare / switch / discard, skipped pictures never reach the World, at most 3 restarts in
+  60 s). Its LLD is AI engine LLD §32, draft for the owner's approval; the plan follows it.
+- My calls in the LLD: a `Models` port with two adapters (`LocalModels` in the process for tests and offline tools,
+  `ModelClient` for the live tools); `decode` stays in the engine (`cv2.imdecode` releases the GIL; the floor probe
+  decides); the child sends the depth at the model's 518 x 392 and the engine resizes it; `World` / `MapRun` get
+  `depth_elsewhere` instead of a `DepthFn` in the live tools; a first start may take 60 s (CoreML's first compile).
+- The owner approved AI engine LLD §32 (2026-12-23: "yes"). Plan M1: `docs/superpowers/plans/2026-12-23-plan-m1-model-process.md`
+  (4 build tasks and the floor check), for the owner's review.
+- Plan M1 built 2026-12-23 on `spec12-model-process` (AI engine LLD §32.8): the live tools run YOLO-World and
+  Depth Anything V2 in a child process; with the real models the event loop's p95 lateness is 1.3 ms (limit
+  15 ms); the sim smoke case runs as before. My calls: down on the 4th failure in 60 s; a restarted child keeps a
+  taught word; the start limit is 180 s (the first load took 69-76 s on a busy Mac). Floor check (Task 5) pending.
+- The final review found that teaching a word while a picture was in the child failed or silently kept the old
+  word list (in the live loop a picture is in flight most of the time; the tests' teaches ran with none). Fixed: a
+  teach waits for the picture in flight, pictures wait for the teach, and the switch is never dropped (a restarted
+  child loads the word). The floor check now includes a word taught while pictures stream. AI engine LLD §32.8.
+- Owner 2026-12-23: "yes merge both" - `spec12-model-process` merged into main after `lib-speed`. Floor check
+  (Plan M1 Task 5) with the tank checks.

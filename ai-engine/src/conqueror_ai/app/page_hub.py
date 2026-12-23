@@ -18,17 +18,20 @@ from conqueror_ai.app.room_feed import RoomFeed, RoomWorld
 from conqueror_ai.app.teach import Reply, Teacher
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.names import Names
-from conqueror_ai.domain.objects import Detector
 from conqueror_ai.domain.places import Places
 from conqueror_ai.domain.vocabulary import Vocabulary
 
-MakeDetector = Callable[[Path, Vocabulary], tuple[Detector, frozenset[str]]]
+FloorOf = Callable[[Vocabulary], frozenset[str]]  # a word list -> the classes the floor trick places
 
 
 class Detecting(Protocol):
     """Perception as a new word list uses it."""
 
-    def reload_detector(self, det: Detector) -> None: ...
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None: ...
+
+    async def switch(self) -> None: ...
+
+    async def discard(self) -> None: ...
 
 
 class PageHub:
@@ -45,7 +48,7 @@ class PageHub:
         self.link, self.world, self.names, self.detecting = link, world, names, detecting
         self.server, self.publisher = feed if feed is not None else (None, None)
         self.teacher: Teacher | None = None  # set by the composition root: it calls back into this hub
-        self.make_detector: MakeDetector | None = None  # a taught word's model -> the detector (§22.4)
+        self.floor_of: FloorOf | None = None  # a word list's floor classes (§22.4), no model loaded
         self.ball_names: list[str] = []  # the names of the word "ball" (balls.yaml), kept when names change
         self._teaching: set[asyncio.Task[None]] = set()
 
@@ -116,16 +119,22 @@ class PageHub:
     async def apply_words(self, vocab: Vocabulary, model: Path) -> None:
         """Everything a word list touches (§22.4): the detector (swapped between two pictures), the names,
         the floor words, the things list the bridge checks (sent again on every reconnect) and the pages'."""
-        if self.make_detector is None:
-            raise RuntimeError("no detector maker")
+        if self.floor_of is None:
+            raise RuntimeError("no floor classes")
         names = Names(vocab, self.ball_names)
-        det, floor = await asyncio.to_thread(self.make_detector, model, vocab)
+        floor = self.floor_of(vocab)
+        # the new detector loaded beside the old (LLD §32.4); ModelError: the teach fails, nothing changed
+        await self.detecting.prepare(model, vocab)
         # the tank's list first: a refused list (ThingsRefused) fails the teach with nothing swapped
         # (review M7); a lost link is fine - a reconnect sends link.things
-        with contextlib.suppress(ConnectionError):
-            await self.link.set_things(names.wire())
+        try:
+            with contextlib.suppress(ConnectionError):
+                await self.link.set_things(names.wire())
+        except BaseException:
+            await self.detecting.discard()
+            raise
         self.link.things = names.wire()
-        self.detecting.reload_detector(det)
+        await self.detecting.switch()
         self.names = names
         self.world.set_floor_classes(floor)
         if self.publisher is not None:

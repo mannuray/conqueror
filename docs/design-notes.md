@@ -5054,4 +5054,15 @@ missions.
   one run of three 84.8 s); `room2-find-s0-t1` 1.28x with no long run now (69-74 s vs 53-58 s, was 52 / 168 / 172);
   `room2-find-s3-t0` (gives up, 7054) 1.34x (110-155 s vs 95-108 s); WANDER `room2-wander-s0` 54-65 cells vs 69-79
   (not touched by S3). Nothing touched. Next: the full set, 3 runs a side.
+- **Full round S3 (2026-12-23, Ubuntu, all 42 cases x 3 runs a side, medians, `sim/results/2026-12-23-s3-full`):
+  21 of 42 pass, 39 of 42 end as today's words, 0 touches** - the same totals as round 7 (one run a side), but a
+  different mix: now passing `boxes-find-s0-t0`, `boxes-walled`, `boxes-explore-s0`, `room2-find-s0-t0`,
+  `room2-find-s1-t1`, `room2-find-s3-t0`, `room2-explore-s0` (was 2.49x and the wrong end); now failing
+  `open-find-s1-t1` 1.24x, `room2-find-s2-t0` 1.42x, `room2-outside` 1.59x (FINDs that give up, 7054, still search
+  longer), `open-wander-s0` / `boxes-wander-s0` (70 vs 71, 59 vs 61 cells), `boxes-outside` (ends 7024 after 72 s,
+  today 7054), `room2-find-s2-t1` (ends 7052 in the median run; today 0). Of the 21 that fail: 12 on time (the FINDs
+  that give up 1.24-1.59x, two finds 1.38-1.94x, three EXPLOREs 1.21-1.51x), 6 WANDERs on cells (44-63 vs 53-77),
+  3 on how they end (`open-walled` 7050 vs 7024, `boxes-outside`, `room2-find-s2-t1`). The Ubuntu laptop was not
+  idle (a kernel ACPI interrupt storm, `irq/9-acpi`), so the times are loose; the 7052s are the drive stalls
+  (design-notes §306 item 3). For the owner: tune more (the FIND that gives up, WANDER's cells) or merge `lib-speed`.
 

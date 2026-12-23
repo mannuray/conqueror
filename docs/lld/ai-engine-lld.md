@@ -5159,6 +5159,9 @@ classDiagram
   `_observe` (which marks the pictures' floor): `_floor_spot` and the cell now in `book.looked` and no pending
   candidate within `RULE_M` → `_end("done", cam)` (the camera on the spot, as a `done` by distance). The stop rules
   run first, as now.
+- **Full round after Plan S3 (2026-12-23, `sim/results/2026-12-23-s3-full`, 3 runs a side, medians):** 21 of 42
+  pass, 39 of 42 end as today's words, 0 touches (round 7: 21 / 39 / 0 on one run a side). Left: the FIND that gives
+  up (1.24-1.59x), WANDER's cells, `boxes-outside` ending 7024. Design-notes §307.
 
 ```mermaid
 stateDiagram-v2

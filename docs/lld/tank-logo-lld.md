@@ -2759,3 +2759,23 @@ The states above with a fake feed and a fake check: an answer replaces the draft
 send one fix; errors after the fix show the mistake and do not run; ASK is disabled while running and while the feed
 is closed; "start over" clears the draft and sends `start_over`; `cannot` shows the reason and no program; a check
 reply for another program number never starts a run.
+
+### 32.5 As built (Plan T1, 2026-12-24)
+
+- `web/ask.js` (`Ask.start` / `step` / `wantsFeed` / `wire`: the states of §32.2, pure; 14 node tests), inlined by
+  `pack_web.py`'s `<!--CQ:ASK-->` (a page that calls `Ask.wire(` without it fails the build). `cam_feed.js` passes the
+  feed's other text messages to `on.text`.
+- **The AI draft** is its own pseudo-program `"<ai>"` - "(AI draft)" in the list, its own browser draft - beside "(new
+  program)", so an answer never overwrites a child's own unsaved new program; the page keys drafts with `key()`.
+- The page opens the AI feed while the Ask box has focus or an ask is under way (it was camera-only). It sends
+  `lib: false` (it does not know the developer switch; a library-only word is caught by the check and the fix). The
+  run starts through the page's own `onBar({e:"run"})`; a run that cannot start leaves the bar unlocked and Ask hears
+  "ended".
+- Sizes: `/logo` 37 045 B gzipped (budget 38 KB); `logo.html` 780 lines (the Ask glue in the page's long-line style,
+  two blank lines inside the N6 section dropped - the size check refused 792).
+- **Final review fixes (2026-12-24):** the feed stays open while the Ask box holds text and once someone has asked
+  on the page (until start over) - pressing ASK blurred the box and closed the feed on every phone, and closing it
+  dropped the follow-ups' history; Enter asks. `Ask` ends the ask with no run when any other text is checked (a
+  later reopening of the draft can never start the tank); answers' CRLF are normalised; the page's own deadlines end
+  "checking" after 8 s and "thinking" / "fixing" after 20 s; an answer arriving while a program runs or loads ends the
+  ask ("the tank was busy"). 21 node tests; `logo.html` still 780 lines; `/logo` 37 508 B.

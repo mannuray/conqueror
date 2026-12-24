@@ -112,7 +112,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   .progbar { order: 2; flex-wrap: wrap; margin-top: 8px; } .progbar span { display: inline; } .progbar button { flex: 1; }
   .progbar select, #tabs { display: none; }
   #cEdit { grid-area: edit; } #cEdit h2 { order: -2; }
-  #pad { order: -1; flex: none; flex-wrap: nowrap; overflow-x: auto; margin: 0 0 8px; }
+  #ask { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; } #askT { flex: 1 1 12em; } #askS { flex-basis: 100%; margin: 0; } #ask small { opacity: .7; } #pad { order: -1; flex: none; flex-wrap: nowrap; overflow-x: auto; margin: 0 0 8px; }
   #pad button { flex: none; white-space: nowrap; }
   .ed { flex: 1; height: auto; min-height: 0; }
   #cMsg { grid-area: msg; } #cMsg > h2 { display: none; } #ptabs { display: flex; gap: 6px; margin-bottom: 6px; flex: none; }
@@ -150,7 +150,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
 <div id="tabs"><button type="button" class="on" data-t="prog">[ PROGRAM ]</button><button type="button" data-t="path">PATH</button></div>
 <section class="card" id="cEdit">
   <h2><span id="title">[ 01 // PROGRAM ]</span><span class="badge hide" id="state"></span></h2>
-  <div class="ed"><pre id="gut"></pre><div class="edw"><pre id="hl" aria-hidden="true"></pre>
+  <div id="ask"><input id="askT" maxlength="500" placeholder="Ask the tank - find the ball, draw a square..." aria-label="Ask the tank"><button id="askB" type="button">ASK</button><a id="askX" href="#">start over</a><p id="askS"></p><small>What you type goes to the AI service.</small></div><div class="ed"><pre id="gut"></pre><div class="edw"><pre id="hl" aria-hidden="true"></pre>
     <textarea id="src" wrap="off" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-label="Program text"></textarea></div></div>
   <div id="diags"></div>
   <div class="pad" id="pad"></div>
@@ -189,7 +189,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   <h2>DELETE</h2><p id="delT"></p>
   <div class="row"><button id="delC" type="button">CANCEL</button><button id="delO" type="button" style="color:var(--danger)">DELETE</button></div>
 </div></div>
-<!--CQ:CAMFEED-->
+<!--CQ:CAMFEED--><!--CQ:ASK-->
 <script>
 <!--CQ:LOGO_JS-->
 </script>
@@ -209,9 +209,9 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   // §30: the AI feed (where it is from the bridge's ai_at), the source shown and the view chosen on this device
   var feedUrl = null, feedProto = 0, feed = null, feedRetry = 0, camSrc = "tank", camView = CamFeed.viewFrom(recall("logo.camview"));
   var aiWord = null, lastPic = null, lastBoxes = [];
-  var NEW = "<new>", START_TEXT = "; my program\nFORWARD 50\nRIGHT 90\n";
+  var NEW = "<new>", AI = "<ai>", ask = null, askFocus = false, START_TEXT = "; my program\nFORWARD 50\nRIGHT 90\n";
 
-  function storage() { try { return window.localStorage; } catch (e) { return null; } }
+  function key() { return cur.ai ? AI : (cur.name || NEW); } function storage() { try { return window.localStorage; } catch (e) { return null; } }
   function remember(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* drafts off */ } }
   function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -259,9 +259,9 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   function flushDraft() {
     if (!keepTimer) return;
     clearTimeout(keepTimer); keepTimer = 0;
-    var was = drafts.unsaved(cur.name || NEW);
-    drafts.keep(cur.name || NEW, src.value, cur.saved);
-    if (drafts.unsaved(cur.name || NEW) !== was) showProgs();
+    var was = drafts.unsaved(key());
+    drafts.keep(key(), src.value, cur.saved);
+    if (drafts.unsaved(key()) !== was) showProgs();
   }
   window.addEventListener("pagehide", flushDraft);
   // One colouring per screen frame, however fast the keys come (an 8 KB text ≈ 11 ms); soon(1): the path the same way
@@ -315,7 +315,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
 
   // ---------- checking (§21.5) ----------
   function checkTick() {
-    var e = sched.due(Date.now());
+    if (ask) ask.ev({ e: "tick", now: Date.now() }); var e = sched.due(Date.now());  // §32: the ask's own deadlines
     if (!e) return;
     var text = src.value;
     bar = L.runBar(bar, { e: "checking" }); showBar();
@@ -328,7 +328,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
       planned = L.plannedRuns(m.path); areas = L.plannedAreas(m.areas); cutShort = !!m.cut_short;
       bar = L.runBar(bar, { e: "checked", ok: !!m.ok, prog: m.prog || 0 });
       showDiags(); render(); draw(); act(); showBar();
-      panelEv({ e: "problems", n: diags.length, running: L.locked(bar) });
+      panelEv({ e: "problems", n: diags.length, running: L.locked(bar) }); if (ask) ask.ev({ e: "checked", ok: !!m.ok, text: text, diags: diags });  // §32: the AI draft runs on its own clean check
     });
   }
   setInterval(checkTick, 100);
@@ -358,7 +358,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     else if (a === "step") { stepId = nextId++; send({ t: "logo_step", id: stepId }); }
     else if (a === "stop") link.stop([{ t: "stop", id: nextId++ }, { t: "logo_stop", id: nextId++ }], function (t, ok) { log(t, ok ? "" : "end"); });
   }
-  function onBar(ev) { var was = bar.st; bar = L.runBar(bar, ev); act(); if (bar.st !== was) lockEditor(); showBar(); }
+  function onBar(ev) { var was = bar.st; bar = L.runBar(bar, ev); act(); if (bar.st !== was) lockEditor(); showBar(); if (ask && ask.state().st === "running" && !L.locked(bar)) ask.ev({ e: "ended" }); }
   function lockEditor() {
     src.readOnly = L.locked(bar) || loading > 0;
     if (bar.st === "running" && !startedAt) { startedAt = Date.now(); driven = []; pose = null; logLines = []; log("program started", ""); }
@@ -522,17 +522,17 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     var sel = $("psel"), ul = $("plist");
     sel.textContent = ""; ul.textContent = "";
     function item(p) {
-      var name = p.name, on = (cur.name || NEW) === name, dot = drafts.unsaved(name);
+      var name = p.name, on = (key()) === name, dot = drafts.unsaved(name);
       var o = el("option", "", p.label + (dot ? " ●" : "")); o.value = name; o.selected = on; sel.appendChild(o);
       var li = el("li", (on ? "on" : "") + (dot ? " dot" : ""), (on ? "> " : "") + p.label);
       li.addEventListener("click", function () { openProg(name); }); ul.appendChild(li);
     }
     L.programSections(progs).forEach(function (s, i) {
       ul.appendChild(el("li", "sec", s.title));
-      if (i === 0) item({ name: NEW, label: "(new program)" });
+      if (i === 0) { item({ name: NEW, label: "(new program)" }); if (cur.ai || drafts.unsaved(AI)) item({ name: AI, label: "(AI draft)" }); }
       s.items.forEach(item);
     });
-    $("title").textContent = "[ 01 // PROGRAM : " + (cur.name || "new") + " ]" + (drafts.unsaved(cur.name || NEW) ? " ●" : "");
+    $("title").textContent = "[ 01 // PROGRAM : " + (cur.ai ? "AI draft" : cur.name || "new") + " ]" + (drafts.unsaved(key()) ? " ●" : "");
   }
   $("psel").addEventListener("change", function () { openProg($("psel").value); });
   // The editor switches to a program only when its text has arrived; until then it is read-only and keeps the
@@ -541,8 +541,8 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     if (L.locked(bar)) { showProgs(); return; }
     flushDraft();
     var p = progs.filter(function (q) { return q.name === name; })[0], example = !!(p && p.example), token = ++want;
-    if (name === NEW) { cur = { name: "", example: false, saved: "" }; remember("cq.logo.last", NEW); loading = 0; lockEditor();
-      var d0 = drafts.restore(NEW); setText(d0 ? d0.text : START_TEXT); showProgs(); return; }
+    if (name === NEW || name === AI) { cur = { name: "", example: false, saved: "", ai: name === AI }; remember("cq.logo.last", name); loading = 0; lockEditor();
+      var d0 = drafts.restore(name); setText(d0 ? d0.text : name === AI ? "" : START_TEXT); showProgs(); return; }
     loading = token; lockEditor();
     http.send("GET", prog(name)).then(function (r) {
       if (token !== want) return;  // another program was asked for meanwhile
@@ -592,7 +592,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
       save(n, text).then(function (why) {
         if (why) { $("nameW").textContent = why; return; }
         $("nameS").classList.remove("on");
-        flushDraft(); drafts.clear(cur.name || NEW);
+        flushDraft(); drafts.clear(key());
         var old = cur.name; cur = { name: n, example: false, saved: text }; remember("cq.logo.last", n);
         drafts.keep(n, src.value, text);  // text typed while the save waited stays a draft (§106: nothing lost)
         showProgs();
@@ -672,7 +672,6 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     camUpdate(); showBar(); draw();
   }
   if (wideQ.addEventListener) wideQ.addEventListener("change", applyLayout); else wideQ.addListener(applyLayout);
-
   // BottomPanel: PROBLEMS | MESSAGES under the editor
   function panelEv(ev) { panel = L.panelTab(panel, ev); showPanel(); }
   function showPanel() {
@@ -681,7 +680,6 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
     $("cMsg").classList.toggle("t-problems", panel.tab === "problems"); $("cMsg").classList.toggle("t-messages", panel.tab !== "problems");
   }
   $("ptabs").addEventListener("click", function (e) { var t = e.target.dataset && e.target.dataset.t; if (t) panelEv({ e: "pick", tab: t }); });
-
   // Shortcuts: each is its button; Esc is STOP from anywhere, even in a dialog (which it also closes)
   function sheetOpen() { return $("nameS").classList.contains("on") || $("delS").classList.contains("on") || cqBar.isOpen(); }  // R29: the menu too
   var lastEsc = 0;
@@ -707,7 +705,7 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   function camUpdate() {
     document.body.classList.toggle("camoff", camOff);
     var seen = L.cameraWanted(wide, camOff, document.hidden);
-    if (!CamFeed.feedWanted(seen, feedUrl, feedProto)) feedClose(); else if (!feed && !feedRetry) feedOpen();
+    if (!CamFeed.feedWanted(seen || askFocus || !!$("askT").value.trim() || (ask && ask.wantsFeed()), feedUrl, feedProto)) feedClose(); else if (!feed && !feedRetry) feedOpen();
     var tank = seen && camSrc === "tank";  // the :81 stream until the feed says hello, and again when it goes
     if (tank && !camOn) camStart(); else if (!tank && camOn) { camStop(); camNote(""); }
     $("camImg").classList.toggle("hide", camSrc !== "tank"); $("camCv").classList.toggle("hide", camSrc === "tank");
@@ -719,11 +717,13 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   function feedOpen() {
     feed = CamFeed.open(feedUrl, {
       hello: function () { lastPic = null; $("camCv").getContext("2d").clearRect(0, 0, 640, 480); camEv("feed_open"); }, bad: function (m) { feed = null; feedProto = m.proto | 0; camEv("ai_at_bad"); },
-      status: function (m) { aiWord = m.word || null; },  // the running word's thing, drawn thick
+      status: function (m) { aiWord = m.word || null; }, text: function (m) { if (ask) ask.ev(m); },  // the running word's thing, drawn thick; answers to an ask (§32)
       frame: takeFrame,
-      close: function () { feed = null; feedRetry = setTimeout(function () { feedRetry = 0; camUpdate(); }, 2000); camEv("feed_closed"); }
+      close: function () { feed = null; feedRetry = setTimeout(function () { feedRetry = 0; camUpdate(); }, 2000); camEv("feed_closed"); if (ask) ask.ev({ e: "feed_closed" }); }
     });
   }
+  ask = Ask.wire({ send: function (m) { if (!feed || camSrc !== "feed") return false; feed.send(JSON.stringify(m)); return true; }, run: function () { onBar({ e: "run", step: false }); }, draft: function (t) { if (L.locked(bar) || loading) return false; if (!cur.ai) { flushDraft(); cur = { name: "", example: false, saved: "", ai: true }; remember("cq.logo.last", AI); } setText(t); drafts.keep(AI, t, ""); showProgs(); }, clear: function () { drafts.clear(AI); if (cur.ai) openProg(NEW); else showProgs(); }, show: function (st) { $("askS").textContent = st.msg; $("askB").disabled = st.st !== "idle"; camUpdate(); } });
+  $("askB").addEventListener("click", function () { ask.ev({ e: "ask", text: $("askT").value, base: cur.ai ? src.value : null, lib: false, running: L.locked(bar), feed: !!feed && camSrc === "feed" }); }); $("askX").addEventListener("click", function (e) { e.preventDefault(); ask.ev({ e: "start_over" }); }); $("askT").addEventListener("focus", function () { askFocus = true; camUpdate(); }); $("askT").addEventListener("blur", function () { askFocus = false; camUpdate(); }); $("askT").addEventListener("keydown", function (e) { if (e.key === "Enter") $("askB").click(); });
   function feedClose() {
     clearTimeout(feedRetry); feedRetry = 0;
     CamFeed.shut(feed); feed = null; aiWord = null; lastPic = null; camSrc = "tank";

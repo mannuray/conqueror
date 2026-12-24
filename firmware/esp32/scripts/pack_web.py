@@ -49,7 +49,7 @@ import cq_icons as icons
 PAGE_BUDGET = 25 * 1024
 HELP_BUDGET = 16 * 1024
 MANIFEST_BUDGET = 384  # review S-W1 (2026-12-15): the one served file without a budget; 263 B gzipped that day
-LOGO_BUDGET = 35 * 1024  # Plan N4 (Tank Logo LLD §21.9): /logo, gzipped, words included; R25: 26 KB with icons; R28: 28 KB with the shared look; R29: 30 KB with the top bar; R30: 32 KB with the status strip (owner); C1: 35 KB with the camera's AI layer (owner 2026-12-18, raised twice that day: 34 then 35)
+LOGO_BUDGET = 38 * 1024  # Plan N4 (Tank Logo LLD §21.9): /logo, gzipped, words included; R25: 26 KB with icons; R28: 28 KB with the shared look; R29: 30 KB with the top bar; R30: 32 KB with the status strip (owner); C1: 35 KB with the camera's AI layer (owner 2026-12-18, raised twice that day: 34 then 35); T1: 38 KB with Ask the tank (owner 2026-12-24, Spec 13: 333 B were left)
 SETTINGS_BUDGET = 36 * 1024  # Plan M: /settings, gzipped; Plan O (LLD R13.1): 36 KB for four tabs
 AI_BUDGET = 35 * 1024  # Plan Z2b-1 (bridge LLD R27.4, design-notes §200): /ai, gzipped, ai.js and icons in; R32: 30 KB with the ROOM tab; R33: 32 KB with the MARKS layer (owner 2026-11-07); R34.7: 34 KB with the GAMES card (owner 2026-11-09); C1: 35 KB with the shared camera script (owner 2026-12-18)
 
@@ -239,6 +239,20 @@ def with_cam_feed(text: str, project: pathlib.Path, page: str) -> str:
     return text.replace(CAMFEED_MARKER, f"<script>\n{code}</script>", 1)
 
 
+ASK_MARKER = "<!--CQ:ASK-->"
+
+
+def with_ask(text: str, project: pathlib.Path, page: str) -> str:
+    """Ask the tank on /logo (Plan T1, Tank Logo LLD §32): ASK_MARKER becomes <script>ask.js</script>. A page that
+    uses Ask without the marker fails the build; a page without either is left as it is."""
+    if ASK_MARKER not in text:
+        if "Ask.wire(" in text:
+            raise SystemExit(f"pack_web: {page} uses Ask but has no {ASK_MARKER}")
+        return text
+    code = (project / "web" / "ask.js").read_text(encoding="utf-8").replace("</", "<\\/")  # never closes its <script>
+    return text.replace(ASK_MARKER, f"<script>\n{code}</script>", 1)
+
+
 PAGES_LINE = re.compile(r"^/\* pages: ([^*]*)\*/\n", re.MULTILINE)
 
 
@@ -294,7 +308,7 @@ def assemble_page(project: pathlib.Path, uri: str, keep_comments: bool = False) 
     if not raw:
         return raw
     table = icons.load(web / "icons.json")
-    text = with_cam_feed(with_vitals(with_link(with_strip(with_bar(with_theme(raw.decode("utf-8"), project, uri), project, uri), project, uri), project, uri), project, uri), project, uri)
+    text = with_ask(with_cam_feed(with_vitals(with_link(with_strip(with_bar(with_theme(raw.decode("utf-8"), project, uri), project, uri), project, uri), project, uri), project, uri), project, uri), project, uri)
     text = icons.expand(text, table, uri)
     return (text if keep_comments else strip_comments(text)).encode("utf-8")
 

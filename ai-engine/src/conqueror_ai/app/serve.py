@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from conqueror_ai.adapters.feed_server import FeedServer
 from conqueror_ai.adapters.home_store import HomeStore
@@ -43,11 +43,13 @@ from conqueror_ai.app.feed import FeedPublisher, make_feed
 from conqueror_ai.app.game_serve import PersonStream, person_message
 from conqueror_ai.app.home import HomeKeeper
 from conqueror_ai.app.page_hub import FloorOf, PageHub
-from conqueror_ai.app.paths import DEFAULT_HOST
+from conqueror_ai.app.paths import DEFAULT_HOST, TALK_CONFIG
 from conqueror_ai.app.room_feed import RoomWorld
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.runner import TickView
 from conqueror_ai.app.seeing_pass import SeeingPass
+from conqueror_ai.app.talk import Reply as TalkReply
+from conqueror_ai.app.talk import Talk
 from conqueror_ai.app.teach import Teacher, run_export
 from conqueror_ai.app.word_session import Gates, WordSession
 from conqueror_ai.app.words import SkillMaker, make_word_skill
@@ -189,6 +191,14 @@ class ServeApp:
     @teacher.setter
     def teacher(self, t: Teacher | None) -> None:
         self.pages.teacher = t
+
+    @property
+    def talk(self) -> Talk | None:
+        return self.pages.talk
+
+    @talk.setter
+    def talk(self, t: Talk | None) -> None:
+        self.pages.talk = t
 
     @property
     def floor_of(self) -> FloorOf | None:
@@ -473,4 +483,24 @@ def _build(
         await app.apply_words(v, m)
 
     app.teacher = Teacher(TaughtWords(TAUGHT), run_export, learning=app.on_learning, installed=installed)
+    if feed is not None:  # Talk to it (Spec 13): the /logo pages' asks on the same feed
+
+        def things() -> list[str]:
+            out: list[str] = []
+            for row in app.pages.names.wire():
+                out += [str(row["word"]), *(str(n) for n in cast("list[object]", row["names"]))]
+            return out
+
+        app.talk = make_talk(feed[0].reply, things, record)
     return app, rec
+
+
+def make_talk(reply: TalkReply, things: Callable[[], list[str]], record: Path | None) -> Talk:
+    """The program writer from config/talk.yaml (AI engine LLD §34.5): built with or without credentials -
+    with none, every ask answers "no model set up"; asks recorded in record/talk.jsonl."""
+    from conqueror_ai.adapters.claude_writer import ClaudeWriter, TalkConfig
+    from conqueror_ai.app.talk_prompt import EXAMPLES, SPEC_DIR, LogoPrompt
+
+    cfg = TalkConfig.load(TALK_CONFIG)
+    writer = ClaudeWriter(cfg, LogoPrompt(SPEC_DIR, EXAMPLES, things))
+    return Talk(writer, reply, history=cfg.history, log=None if record is None else record / "talk.jsonl")

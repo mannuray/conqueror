@@ -28,6 +28,7 @@
 #include "fakes/fake_ports.h"
 #include "logo/check_box.h"
 #include "logo/check_job.h"
+#include "logo/check_json.h"
 #include "logo/generated/library.h"
 #include "logo/library_image.h"
 #include "ports/motion_store.h"
@@ -334,6 +335,24 @@ uint32_t bridgeCheck(const std::string& src, std::string& why) {
     return 0;
   }
   return P->box.put(&P->space.program, "sim");
+}
+
+namespace {
+bool appendTo(void* ctx, const char* data, size_t len) {
+  static_cast<std::string*>(ctx)->append(data, len);
+  return true;
+}
+}  // namespace
+
+std::string bridgeCheckJson(const std::string& src, bool& ok) {
+  std::string why;
+  const uint32_t prog = bridgeCheck(src, why);
+  ok = prog != 0;
+  std::string out;
+  logo::JsonOut json(appendTo, &out);
+  logo::writeCheckReply(P->space, src.c_str(), ok, prog, json);
+  json.finish();
+  return out;
 }
 
 // The developer switch (bridge LLD R37.1): the library's image is built at its first use; a library that does not

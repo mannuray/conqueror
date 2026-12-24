@@ -4,6 +4,7 @@
 // last line is the run's end: {"fd":0,"end":{"code":N,"s":S,"line":L}}.
 //
 //   cq-logo-run --program FILE [--library off] [--stop-cm 10] [--wait-engine-s 10]
+//   cq-logo-run --check FILE [--library off] [--things ball,cup]   (Plan T1: the tank's check reply, exit 0 / 1)
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +78,7 @@ void readStdin(std::string& buf) {
 }
 
 struct Args {
-  std::string program, library = "off";
+  std::string program, library = "off", check, things = "ball";
   int stop_cm = 10;
   double wait_engine_s = 10.0;
 };
@@ -90,6 +91,8 @@ Args parseArgs(int argc, char** argv) {
     if (k == "--library") a.library = argv[i + 1];
     if (k == "--stop-cm") a.stop_cm = atoi(argv[i + 1]);
     if (k == "--wait-engine-s") a.wait_engine_s = atof(argv[i + 1]);
+    if (k == "--check") a.check = argv[i + 1];
+    if (k == "--things") a.things = argv[i + 1];
   }
   return a;
 }
@@ -147,8 +150,38 @@ void begin(const Args& a, uint32_t t0) {
   cq::host::bridgeText(kPage, "{\"t\":\"hello\",\"client\":\"logo\",\"proto\":1}", t0);
 }
 
+// --check: the program checked as the tank checks it with the engine connected and these things known (Plan T1,
+// AI engine LLD §34.6); the reply's JSON on stdout, exit 0 when it can run, 1 when not, 2 on bad arguments.
+int checkOnly(const Args& a) {
+  std::ifstream in(a.check);
+  if (!in || (a.library != "off" && a.library != "on")) {
+    fprintf(stderr, "usage: cq-logo-run --check FILE [--library off|on] [--things ball,cup]\n");
+    return 2;
+  }
+  std::stringstream src;
+  src << in.rdbuf();
+  const uint32_t t0 = nowMs();
+  cq::host::bridgeBegin(100, t0);
+  if (a.library == "on" && !cq::host::bridgeSetLibrary(true)) return 2;
+  std::string things;
+  std::stringstream names(a.things);
+  for (std::string w; std::getline(names, w, ',');) {
+    if (w.empty()) continue;
+    if (!things.empty()) things += ",";
+    things += "{\"word\":" + StdioLink::quote(w) + ",\"names\":[" + StdioLink::quote(w) + "]}";
+  }
+  cq::host::bridgeOpen(kEngine, t0);
+  cq::host::bridgeText(kEngine, "{\"t\":\"hello\",\"client\":\"ai-skills\",\"proto\":1,\"people\":true}", t0);
+  cq::host::bridgeText(kEngine, "{\"t\":\"skill_things\",\"part\":1,\"of\":1,\"things\":[" + things + "]}", t0);
+  cq::host::bridgeStep(t0 + 2);
+  bool ok = false;
+  std::cout << cq::host::bridgeCheckJson(src.str(), ok) << "\n" << std::flush;
+  return ok ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
   const Args a = parseArgs(argc, argv);
+  if (!a.check.empty()) return checkOnly(a);
   std::string src;
   if (!readProgram(a, src)) return 2;
   const uint32_t t0 = nowMs();

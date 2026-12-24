@@ -343,3 +343,17 @@ async def test_a_frame_that_fails_to_make_is_skipped() -> None:
 async def test_no_page_frame_maker_never_called() -> None:
     srv = FeedServer()
     srv.frame(lambda: (_ for _ in ()).throw(AssertionError("made with no page")))
+
+
+async def test_a_closed_page_is_a_request() -> None:
+    """Plan T1: Talk drops a page's conversation when the page goes (AI engine LLD §34.2)."""
+    srv = FeedServer()
+    p = FakePage()
+    task = asyncio.create_task(srv.attach(p))
+    await settle()
+    reqs = srv.requests()
+    await p.close()
+    await task
+    n, msg = await asyncio.wait_for(anext(reqs), 1.0)
+    assert msg == {"t": "_closed"} and n >= 1
+    await reqs.aclose()

@@ -1,0 +1,119 @@
+# Worked examples for the program writer's prompt (Spec 13, AI engine LLD §34.2). Each program must check clean
+# with the tank's own checker (tests/test_talk_examples.py, `cq-logo-run --check --things ball,car,cup`).
+# library: true - uses the library's words (checked with the developer switch on; shown to the model only then).
+- ask: drive forward 20 cm then turn right
+  program: |
+    FORWARD 20
+    RIGHT 90
+  say: I'll drive 20 cm forward, then turn right.
+- ask: draw a square
+  program: |
+    REPEAT 4 [ FORWARD 30 RIGHT 90 ]
+  say: I'll drive a square with 30 cm sides.
+- ask: make the square bigger and go the other way
+  program: |
+    REPEAT 4 [ FORWARD 50 LEFT 90 ]
+  say: A bigger square, 50 cm sides, turning left this time.
+- ask: turn around
+  program: |
+    RIGHT 180
+  say: I'll turn round to face the other way.
+- ask: find the ball
+  program: |
+    AREA 2
+    FIND "ball
+    SAY [ found the ball ]
+  say: I'll look round and search within 2 m until I find the ball.
+- ask: find the car and then come back to where you started
+  program: |
+    AREA 2
+    FIND "car
+    SAY [ found the car ]
+    SETXY 0 0
+  say: I'll find the car, then drive back to where I started.
+- ask: drive around the room for a minute without bumping into things
+  program: |
+    AREA 2
+    WANDER 60
+  say: I'll wander for a minute and steer round things.
+- ask: explore the room
+  program: |
+    AREA 3
+    EXPLORE
+  say: I'll drive round to see as much of the room as I can.
+- ask: go back home
+  program: |
+    SETXY 0 0
+  say: I'll drive back to where this program started.
+- ask: look left and right
+  program: |
+    LOOK LEFT
+    WAIT 1
+    LOOK RIGHT
+    WAIT 1
+    LOOK HOME
+    SAY [ all clear ]
+  say: I'll turn my camera left, then right, then back.
+- ask: beep three times
+  program: |
+    REPEAT 3 [ BEEP WAIT 0.5 ]
+  say: Beep, beep, beep!
+- ask: play a happy tune
+  program: |
+    PLAY [ C4 E4 G4 C5 2 ]
+  say: I'll play a little tune going up.
+- ask: drive forward until something is in the way
+  program: |
+    GO
+    WAIT UNTIL DISTANCE < 30
+    HOLD
+    SAY [ something is in front of me ]
+  say: I'll drive forward and stop when something is 30 cm in front of me.
+- ask: tell me how far away the ball is
+  program: |
+    SAY HOWFAR "ball
+  say: I'll say how many centimetres away the ball is (-1 if I can't see it).
+- ask: beep faster when the ball gets nearer
+  program: |
+    ; the nearer the ball, the faster I beep
+    TO HOTCOLD :cm
+      IFELSE :cm < 0 [ WAIT 0.5 ] [
+        IFELSE :cm < 40 [ PLAY [ C4 E4 G4 C5 2 ] SAY [ you found me ] STOP ] [ BEEP WAIT :cm / 100 ]
+      ]
+    END
+    FOREVER [ HOTCOLD HOWFAR "ball ]
+  say: I'll stay still and beep faster as the ball comes closer.
+- ask: run away from the baby
+  program: |
+    ESCAPE "baby 60
+  say: I'll back away and run about 60 cm from the baby.
+- ask: follow the baby for 30 seconds
+  program: |
+    FOLLOW "baby 30
+  say: I'll follow the baby for 30 seconds, never too close.
+- ask: play the chase game with the baby for 2 minutes
+  program: |
+    ; a grown-up stays next to the baby with STOP in hand
+    TO CHASE :cm
+      IFELSE :cm < 0 [ WAIT 1 ] [
+        IFELSE :cm < 60 [ ESCAPE "baby 40 WAIT 1 ] [ IF :cm > 80 [ FOLLOW "baby 2 ] ]
+        FACE "baby
+      ]
+    END
+    WHILE TIMER < 120 [ IFELSE CAUGHT? [ FACE "baby ] [ CHASE HOWFAR "baby ] ]
+  say: For 2 minutes I'll back off when the baby comes near and follow when the baby crawls away.
+- ask: if you find the ball say yes, if not say no
+  library: true
+  program: |
+    AREA 2
+    IFELSE FIND? "ball [ SAY [ yes ] ] [ SAY [ no ] ]
+  say: I'll look for the ball and say yes or no.
+- ask: climb the stairs
+  cannot: true
+  say: I can't climb stairs - I only drive on the floor.
+- ask: pick up the ball
+  cannot: true
+  say: I have no arms, so I can't pick it up - but I can drive to it if you ask me to find it.
+- ask: tell me a joke
+  cannot: true
+  say: I can only help the tank do things - try asking me to find something or draw a shape.

@@ -262,6 +262,25 @@ void test_the_body_is_ready_after_the_uno_hello() {
   TEST_ASSERT_TRUE(host::bridgeBodyReady());
 }
 
+// Plan T1 (AI engine LLD §34.6): `cq-logo-run --check` prints the tank's own check reply - the same JSON as
+// POST /logo/check - and says whether it can run.
+void test_check_json_is_the_tanks_check_reply() {
+  engine();
+  bool ok = false;
+  std::string json = host::bridgeCheckJson("FORWARD 10", ok);
+  TEST_ASSERT_TRUE_MESSAGE(ok, json.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(json.find("\"ok\":true") != std::string::npos, json.c_str());
+  json = host::bridgeCheckJson("FIND \"ball", ok);  // an engine word, the engine's things in
+  TEST_ASSERT_TRUE_MESSAGE(ok, json.c_str());
+  json = host::bridgeCheckJson("FROBNICATE 3", ok);
+  TEST_ASSERT_FALSE(ok);
+  TEST_ASSERT_TRUE_MESSAGE(json.find("\"diags\":[{") != std::string::npos, json.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(json.find("\"line\":1") != std::string::npos, json.c_str());
+  json = host::bridgeCheckJson("IF FIND? \"ball [FORWARD 10]", ok);  // the library off: 7070
+  TEST_ASSERT_FALSE(ok);
+  TEST_ASSERT_TRUE_MESSAGE(json.find("7070") != std::string::npos, json.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_stdio_link_round_trip);
@@ -275,5 +294,6 @@ int main(int, char**) {
   RUN_TEST(test_a_spin_is_not_a_stall);
   RUN_TEST(test_look_sends_the_camera_to_the_sim);
   RUN_TEST(test_the_body_is_ready_after_the_uno_hello);
+  RUN_TEST(test_check_json_is_the_tanks_check_reply);
   return UNITY_END();
 }

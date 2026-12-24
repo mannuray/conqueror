@@ -5218,3 +5218,6 @@ Proposal for the owner (not yet applied):
   engine's pyright, `add_icon.py` and `export_world.py` typed. Docs that drifted fixed: Uno LLD (no `test-fakes/`),
   bridge LLD R15 (`app_store.h` gone, `MotionStore`'s 12 functions to split when next touched), Tank Logo LLD
   (`RootVisitor`'s `virtual`), AI engine LLD §7 (dataclasses, not pydantic-settings).
+- standards-v2 merged into main 2026-12-25 (owner: "yes"): coding standard v2 in force, the size check counts
+  parameters (≤ 4) over firmware and Python with the dated baseline, the pre-commit hook runs ruff, ruff format and
+  pyright strict on each staged Python package.

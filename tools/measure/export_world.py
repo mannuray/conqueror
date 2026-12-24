@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import shutil
 from pathlib import Path
+from typing import Any, cast
 
 import yaml
 from ultralytics import YOLOWorld
@@ -33,10 +34,11 @@ def main() -> None:
     ap.add_argument("--extra", type=Path, help="more words after the measured ones (taught words)")
     ap.add_argument("--out", type=Path, help="write the model and words.txt here, not into ai-engine/models")
     a = ap.parse_args()
-    rows = yaml.safe_load(a.vocabulary.read_text())["words"]
+    rows = cast("list[dict[str, Any]]", yaml.safe_load(a.vocabulary.read_text())["words"])
     if a.extra is not None:
-        rows += yaml.safe_load(a.extra.read_text()).get("words") or []
-    words = [str(p) for w in rows for p in (w["word"], *(w.get("also") or []))]  # each word, its wordings
+        rows += cast("list[dict[str, Any]]", yaml.safe_load(a.extra.read_text()).get("words") or [])
+    # each word, its wordings
+    words = [str(p) for w in rows for p in (w["word"], *cast("list[str]", w.get("also") or []))]
     local = HERE / "models" / a.weights  # reused when already downloaded
     model = YOLOWorld(str(local) if local.exists() else a.weights)
     model.set_classes(words)

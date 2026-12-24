@@ -151,3 +151,11 @@ async def test_sdk_errors_become_failed(error: BaseException, why: str) -> None:
 def test_the_config_file_loads() -> None:
     cfg = TalkConfig.load(Path(__file__).resolve().parents[1] / "config" / "talk.yaml")
     assert cfg.model == "claude-opus-5-5" and cfg.effort == "low" and cfg.limit_s == 12.0 and cfg.history == 6
+
+
+async def test_no_sdk_retry_since_a_second_try_cannot_fit_in_the_ask_limit() -> None:
+    """Review 2026-12-24: Talk gives an ask 15 s and a try may take limit_s (12 s), so an SDK retry
+    could never finish - the page says the ask failed and the person asks again."""
+    c = FakeClient(reply(GOOD))
+    await writer(c).write(WriteRequest("drive"))
+    assert c.options["max_retries"] == 0

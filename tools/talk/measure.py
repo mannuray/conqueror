@@ -25,12 +25,13 @@ from typing import Any, cast
 
 import yaml
 
-from conqueror_ai.domain.talk import Cannot, Diag, Failed, Program, ProgramWriter, Usage, WriteRequest
+from conqueror_ai.domain.talk import Cannot, Diag, Program, ProgramWriter, Usage, WriteRequest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 REQUESTS = HERE / "requests.yaml"
 RUNNER = ROOT / "tools" / "sim" / "bin" / "cq-logo-run"
+CHECK_LIMIT_S = 30  # one check takes well under a second; more means the runner hung
 THINGS = ["ball", "car", "cup"]
 # $ per million tokens: input, output, cache read, cache write (5 min, 1.25 x input) - the claude-api skill's
 # cached table (2026-11); a model not listed costs 0 in the table.
@@ -116,12 +117,17 @@ def runner_check(program: str, lib: bool) -> tuple[bool, list[Diag]]:
     """The tank's own checker (the laptop build): ok, and its diags."""
     with tempfile.NamedTemporaryFile("w", suffix=".logo", delete=False) as f:
         f.write(program)
-    out = subprocess.run(
-        [str(RUNNER), "--check", f.name, "--library", "on" if lib else "off", "--things", ",".join(THINGS)],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    try:
+        out = subprocess.run(
+            [RUNNER, "--check", f.name, "--library", "on" if lib else "off", "--things", ",".join(THINGS)],
+            capture_output=True,
+            text=True,
+            timeout=CHECK_LIMIT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return False, [Diag(0, 0, -1, f"the checker timed out after {CHECK_LIMIT_S} s")]
+    finally:
+        Path(f.name).unlink(missing_ok=True)
     try:
         reply = cast("dict[str, Any]", json.loads(out.stdout.strip().splitlines()[-1]))
     except (json.JSONDecodeError, IndexError):
@@ -140,7 +146,11 @@ async def measure(
     check: Check,
     model: str,
     sim: Callable[[Request, str], int | None] | None = None,
+    on_row: Callable[[Row], None] | None = None,
 ) -> list[Row]:
+    """Each request through the writer and the checker (and the sim). The checker and the sim block, so
+    they run in a thread; on_row gets each row as it ends (review 2026-12-24: a paid run stopped part way
+    keeps its rows)."""
     rows: list[Row] = []
     for r in reqs:
         row = Row(r.ask, expect_cannot=r.cannot)
@@ -150,28 +160,30 @@ async def measure(
             row.usage = out.usage
         if isinstance(out, Program):
             row.kind, row.program, row.say = "program", out.program, out.say
-            ok, diags = check(out.program, r.lib)
+            ok, diags = await asyncio.to_thread(check, out.program, r.lib)
             row.clean_first = ok
             if not ok:
                 fixed = await writer.write(WriteRequest(r.ask, base=out.program, lib=r.lib, fix=tuple(diags)))
                 if isinstance(fixed, Program):
                     row.usage = _add(row.usage, fixed.usage)
                     row.program = fixed.program
-                    row.clean_after_fix, _ = check(fixed.program, r.lib)
+                    row.clean_after_fix, _ = await asyncio.to_thread(check, fixed.program, r.lib)
         elif isinstance(out, Cannot):
             row.kind, row.say = "cannot", out.say
         else:
-            row.say = cast("Failed", out).why
+            row.say = out.why
         row.time_s = time.monotonic() - t0
         have = words_in(row.program)
         used = all(w.upper() in have for w in r.must_use)
         row.words_ok = used and not any(w.upper() in have for w in r.must_not)
         runs = row.kind == "program" and (row.clean_first or row.clean_after_fix)
         if sim is not None and r.sim is not None and runs:
-            row.sim_end = sim(r, row.program)
+            row.sim_end = await asyncio.to_thread(sim, r, row.program)
             row.sim_ok = row.sim_end in cast("list[int]", r.sim.get("ends", [0]))
         row.cost_usd = cost(model, row.usage)
         rows.append(row)
+        if on_row is not None:
+            on_row(row)
     return rows
 
 
@@ -215,7 +227,7 @@ def sim_runner(out: Path) -> Callable[[Request, str], int | None]:
         name = re.sub(r"[^a-z0-9]+", "-", r.ask.lower()).strip("-")[:40]
         case = compare.Case(name, str(s["room"]), "talk", int(s["start"]), int(s["thing"]), program,
                             float(s.get("limit_s", 120)), [int(e) for e in s.get("ends", [0])])  # fmt: skip
-        row = cast("dict[str, Any]", compare.run_case(case, "off", out))
+        row = compare.run_case(case, "off", out)
         code = row.get("code")
         return None if code is None else int(code)
 
@@ -239,11 +251,15 @@ def main() -> None:
     writer = ClaudeWriter(cfg, LogoPrompt(SPEC_DIR, EXAMPLES, lambda: THINGS))
     reqs = [r for r in load_requests(REQUESTS) if a.only is None or a.only in r.ask]
     a.out.mkdir(parents=True, exist_ok=True)
-    rows = asyncio.run(measure(reqs, writer, runner_check, cfg.model, sim_runner(a.out) if a.sim else None))
-    (a.out / "table.md").write_text(f"model {cfg.model}, effort {cfg.effort}\n\n" + table(rows))
     with (a.out / "rows.jsonl").open("w") as f:
-        for r in rows:
+
+        def keep(r: Row) -> None:
             f.write(json.dumps(r.__dict__ | {"usage": r.usage.__dict__, "right": r.right}) + "\n")
+            f.flush()
+
+        sim = sim_runner(a.out) if a.sim else None
+        rows = asyncio.run(measure(reqs, writer, runner_check, cfg.model, sim, on_row=keep))
+    (a.out / "table.md").write_text(f"model {cfg.model}, effort {cfg.effort}\n\n" + table(rows))
     print(table(rows))
 
 

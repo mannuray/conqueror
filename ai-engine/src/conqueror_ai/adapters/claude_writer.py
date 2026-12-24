@@ -104,7 +104,7 @@ class ClaudeWriter:
 
     async def write(self, req: WriteRequest) -> WriteReply:
         try:
-            client = self._get_client().with_options(timeout=self.cfg.limit_s, max_retries=1)
+            client = self._get_client().with_options(timeout=self.cfg.limit_s, max_retries=0)
             resp = await client.beta.messages.create(
                 model=self.cfg.model,
                 max_tokens=MAX_TOKENS,

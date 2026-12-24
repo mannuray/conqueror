@@ -41,6 +41,7 @@ struct VmOps {
   static void ret(Vm& vm, const Instr& in);
   static void retV(Vm& vm, const Instr& in);
   static void effect(Vm& vm, const Instr& in);
+  static bool popArgs(Vm& vm, Effect& e);
   static void stop(Vm& vm, const Instr& in);
   static void fail(Vm& vm, const Instr& in);
   static void untilOver(Vm& vm, const Instr& in);

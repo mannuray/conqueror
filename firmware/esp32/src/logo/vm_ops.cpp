@@ -211,6 +211,18 @@ void VmOps::loopNext(Vm& vm, const Instr& in) {
   vm.m_pc = static_cast<uint16_t>(in.n);
 }
 
+// An effect's inputs off the stack into e.args. More than it holds stops the run with 7014 (review 2026-12-24:
+// logogen already refuses such a word; this keeps a bad program from ever writing past the array).
+bool VmOps::popArgs(Vm& vm, Effect& e) {
+  if (e.n > gen::kMaxEffectArgs) {
+    vm.m_effect_live = false;
+    vm.error(7014);
+    return false;
+  }
+  for (uint8_t i = e.n; i > 0; --i) e.args[i - 1] = vm.pop();
+  return true;
+}
+
 // CALL p (a = number of inputs, already on the stack).
 // The preview's library word: its inputs into a kSkill effect as today's skill; FIND? pushes FALSE.
 void VmOps::opaqueCall(Vm& vm, const Instr& in, int16_t word) {
@@ -224,7 +236,7 @@ void VmOps::opaqueCall(Vm& vm, const Instr& in, int16_t word) {
   e.n = in.a;
   e.sub = sub;
   e.line = vm.m_line;
-  for (uint8_t i = e.n; i > 0; --i) e.args[i - 1] = vm.pop();
+  if (!popArgs(vm, e)) return;
   if (find_p) vm.push(boolean(false));
   vm.signal(VmStatus::kEffect);
 }
@@ -276,7 +288,7 @@ void VmOps::effect(Vm& vm, const Instr& in) {
   e.sub = static_cast<uint8_t>((in.n >> 8) & 0xFF);  // kAsk / kSkill: which question / skill
   e.entry = static_cast<uint16_t>(in.n >> 8);         // kLaunch: its block's code
   e.line = vm.m_line;
-  for (uint8_t i = e.n; i > 0; --i) e.args[i - 1] = vm.pop();
+  if (!popArgs(vm, e)) return;
   vm.signal(VmStatus::kEffect);
 }
 

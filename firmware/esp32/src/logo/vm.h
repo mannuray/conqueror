@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "logo/diag.h"
+#include "logo/generated/words.h"
 #include "logo/list_pool.h"
 #include "logo/program.h"
 
@@ -31,7 +32,7 @@ enum class VmStatus : uint8_t { kYield, kLine, kEffect, kHalt, kStop, kError };
 struct Effect {
   EffectKind kind = EffectKind::kBeep;
   uint8_t n = 0;
-  Value args[3];
+  Value args[gen::kMaxEffectArgs];  // logogen refuses a command or reporter with more inputs
   uint16_t line = 0;
   uint8_t sub = 0;  // kAsk: AskQ; kSkill: SkillKind
   uint16_t entry = 0;  // kLaunch: where the launched block's code starts (Tank Logo LLD §26.4)

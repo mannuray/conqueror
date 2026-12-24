@@ -9,6 +9,9 @@ from typing import Any, cast
 import yaml
 
 KINDS = {"command", "reporter", "control", "operator", "constant"}
+# The VM carries a command's or reporter's inputs in an effect of this many slots (vm.h `Effect::args`).
+MAX_EFFECT_ARGS = 3
+EFFECT_KINDS = {"command", "reporter"}
 # the editor's colour per word (LLD §21.3)
 GROUPS = {"move", "turn", "flow", "show", "sense", "maths"}
 TYPES = {
@@ -244,6 +247,8 @@ def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
                     max_milli=_milli(rng[1]) if rng else None,
                 )
             )
+        if w["kind"] in EFFECT_KINDS and len(inputs) > MAX_EFFECT_ARGS:
+            raise ValueError(f"{name}: more than {MAX_EFFECT_ARGS} inputs - the VM's effect holds {MAX_EFFECT_ARGS}")
         words.append(
             Word(
                 name=name,

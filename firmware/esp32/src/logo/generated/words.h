@@ -187,6 +187,8 @@ inline constexpr WordSpec kWords[] = {
 };
 inline constexpr uint8_t kWordCount = 99;
 
+inline constexpr uint8_t kMaxEffectArgs = 3;
+
 struct Alias { const char* alias; uint8_t word; };
 inline constexpr Alias kAliases[] = {{"FD", 0}, {"BK", 1}, {"RT", 2}, {"LT", 3}, {"OP", 43}, {"BF", 46}, {"BL", 47}, {"SE", 55}};
 inline constexpr uint8_t kAliasCount = 8;

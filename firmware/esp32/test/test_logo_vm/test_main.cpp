@@ -64,6 +64,14 @@ void test_vm_division_rounding_and_negatives() {
   TEST_ASSERT_EQUAL(333, g_vm.effect().args[2].n);
 }
 
+// Review 2026-12-24: an effect with more inputs than Effect::args holds stops the run (7014), never overruns.
+void test_vm_effect_with_too_many_inputs_ends_the_run() {
+  for (int i = 0; i < 4; ++i) emit(OpCode::kPushN, 0, 1000);
+  fx(EffectKind::kArc, 4);
+  TEST_ASSERT_EQUAL(VmStatus::kError, start());
+  TEST_ASSERT_EQUAL(7014, g_vm.error().code);
+}
+
 void test_vm_divide_by_zero_and_too_big_have_the_line() {
   emit(OpCode::kLine, 0, 4);
   emit(OpCode::kPushN, 0, 5000);
@@ -388,5 +396,6 @@ int main(int, char**) {
   RUN_TEST(test_vm_empty_stack_is_7014_not_a_crash);
   RUN_TEST(test_a_built_list_survives_a_collection_on_the_stack);
   RUN_TEST(test_end_word_value_equals_word);
+  RUN_TEST(test_vm_effect_with_too_many_inputs_ends_the_run);
   return UNITY_END();
 }

@@ -140,6 +140,18 @@ def test_a_word_without_a_group_is_refused() -> None:
         model._load_words([{"name": "FD2", "kind": "command", "level": 1}])  # pyright: ignore[reportPrivateUsage]
 
 
+def test_a_command_with_more_inputs_than_an_effect_holds_is_refused() -> None:
+    """Review 2026-12-24: the VM's effect holds kMaxEffectArgs inputs; a bigger command would overrun it."""
+    four = [{"name": f"a{i}", "type": "number"} for i in range(4)]
+    word = {"name": "FD4", "kind": "command", "level": 1, "group": "move", "inputs": four}
+    with pytest.raises(ValueError, match="FD4: more than 3 inputs"):
+        model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_words_h_carries_the_effect_input_limit() -> None:
+    assert "inline constexpr uint8_t kMaxEffectArgs = 3;" in emit.render_words_h(spec())
+
+
 AI_WORDS: dict[str, tuple[str, list[str], list[str]]] = {
     "FIND": ("command", ["thing"], ["ai", "encoders"]),
     "WANDER": ("command", ["number"], ["ai", "encoders"]),
@@ -254,7 +266,10 @@ def test_moving_words_are_flagged_for_launch() -> None:
         for line in text.splitlines()
         if line.startswith('    {"')
     }
-    def moves(name: str) -> str:  # the field before library / library_only / needs_library (Plan S2)
+
+    def moves(
+        name: str,
+    ) -> str:  # the field before library / library_only / needs_library (Plan S2)
         return row[name].rstrip("},\n ").rsplit(", ", 3)[0]
 
     for name in ("FORWARD", "RIGHT", "LOOK", "WANDER", "AREA", "GO"):

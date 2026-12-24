@@ -6,6 +6,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "talk"))
 
@@ -73,3 +75,37 @@ def test_cost_of_opus_5_5() -> None:
     assert abs(measure.cost("claude-opus-5-5", Usage(0, 1_000_000, 0, 0)) - 20.0) < 1e-9
     assert abs(measure.cost("claude-opus-5-5", Usage(0, 0, 1_000_000, 0)) - 0.20) < 1e-9
     assert abs(measure.cost("claude-opus-5-5", Usage(0, 0, 0, 1_000_000)) - 5.0) < 1e-9
+
+
+async def test_the_checker_runs_off_the_event_loop_and_each_row_is_handed_on() -> None:
+    """Review 2026-12-24: the checker (a subprocess) and the sim block - they run in a thread; each
+    row is handed to on_row as it ends, so a paid run that stops part way keeps what it measured."""
+    import threading
+
+    threads: list[bool] = []
+
+    def where(program: str, lib: bool) -> tuple[bool, list[Diag]]:
+        threads.append(threading.current_thread() is threading.main_thread())
+        return check(program, lib)
+
+    seen: list[str] = []
+    reqs = [measure.Request("drive"), measure.Request("turn")]
+    w = Writer({k: Program("FORWARD 10\n", "ok", Usage(1, 1, 0, 0)) for k in ("drive", "turn")})
+    await measure.measure(reqs, w, where, model="claude-opus-5-5", on_row=lambda r: seen.append(r.ask))
+    assert threads == [False, False]
+    assert seen == ["drive", "turn"]
+
+
+def test_a_checker_that_hangs_is_a_diag_and_leaves_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    files: list[str] = []
+
+    def hang(cmd: list[str], **_: object) -> None:
+        files.append(cmd[2])
+        raise subprocess.TimeoutExpired(cmd, 30)
+
+    monkeypatch.setattr(measure.subprocess, "run", hang)
+    ok, diags = measure.runner_check("FORWARD 10\n", lib=False)
+    assert not ok and "timed out" in diags[0].msg
+    assert files and not Path(files[0]).exists()

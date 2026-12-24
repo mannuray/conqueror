@@ -5172,3 +5172,37 @@ right words (no person in the sim); no fixed pass mark - the owner judges the me
   passed, 1 skipped; web, host runner and size check pass; `/logo` 37,508 B of 38 KB. Still to do, each with the
   owner's yes: the billed measuring run (`tools/talk/measure.py --billed`) and the tank check (flash `/logo` by OTA,
   the engine with credentials from the environment, stand first).
+
+## 313. Whole-code review against the coding standards; first fixes; a proposal (2026-12-24)
+
+The owner asked for the whole code to be reviewed against `docs/standards/coding-standards.md`. Report:
+`docs/reviews/2026-12-24-coding-standards-review.md` (seven read-only reviewers, one per area, main findings re-checked
+by hand). No safety feature is weakened anywhere. The owner said yes to fixing the six small items first, on branch
+`fix-review-1`:
+1. Tank Logo: `logogen` refuses a command or reporter with more than `kMaxEffectArgs` (3) inputs and emits the limit;
+   `Effect::args` is sized from it; the VM ends a run with 7014 rather than write past it (test RED by an overrun).
+2. Bridge: a page's STOP and the update's start-of-flash STOP are retried (10 × 100 ms) and logged if the queue stays
+   full; a lost `kWsOpen` is posted again on the next frame (the session is marked only when it was delivered). The
+   Uno's deadman and link-loss stop remain the backstop. Built for the tank; no host test reaches `net/` (my call).
+3. `tools/talk/measure.py`: the checker and the sim run in a thread; a hung checker is a diag and its temp file is
+   deleted; `rows.jsonl` is written row by row, so a paid run stopped part way keeps what it measured.
+4. `ClaudeWriter`: `max_retries` 0 - a second 12 s try can never finish inside Talk's 15 s limit; the page says the ask
+   failed and the person asks again (my call; LLD §34 said 1).
+5. Errors said, not dropped: `HomeKeeper.finish` prints a failed save in flight; `/settings` shows "offline" when
+   `/info` fails; `tools/measure/bridge.py` says why its ping stopped.
+6. `ruff format` on `logo/` (3 files).
+
+Proposal for the owner (not yet applied):
+- **Update the standard to what was decided later** (v2, from PROPOSED to the practised standard): §5 as the LLDs
+  have it - dataclass + YAML config checked at load (not pydantic-settings), `print` + `decisions.jsonl` /
+  `talk.jsonl` (not structlog), the `Result` enum and the bridge's 70xx codes (not a `ConquerorError` tree),
+  websockets servers (not FastAPI), ports in `domain/ports.py` or beside their users, the entry modules as composition
+  roots, tasks kept and cancelled by hand (`TaskGroup` where it fits); §4.5 marked parked with the hub and a short
+  section for the tank's plain-JS pages (R31 MVC, size budgets, `textContent` for engine / LLM text); §2.1's
+  `test-fakes/` replaced by what the host build does; one line that one-off tools follow §5.1 typing but not layering.
+- **Make the checks automatic, without failing on what exists today:** the pre-commit hook runs ruff check + format
+  and pyright on the Python package whose files are staged (`ai-engine`, `protocol`, `logo`); a pyright config for
+  `tools/sim`, `tools/talk`, `tools/icons`; `size_check.py` also counts parameters (> 4) for the firmware, and a Python
+  size check (function ≤ 40 lines, complexity ≤ 10, ≤ 4 parameters), each with today's breaks in a baseline allow list,
+  so only new breaks fail.
+- **Split the big files when next touched** (`drive/game_skills.py` 1,001 lines first), not as a separate project.

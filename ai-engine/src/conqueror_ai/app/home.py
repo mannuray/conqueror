@@ -159,8 +159,8 @@ class HomeKeeper:
                 await asyncio.shield(self._task)
             except asyncio.CancelledError:
                 cancelled = True
-            except Exception:
-                pass
+            except Exception as e:  # save_home says OSError; anything else is said here (review 2026-12-24)
+                print(f"home: the save in flight failed: {e!r}")
         try:
             self._final()
         finally:

@@ -502,7 +502,7 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
   function fmtUp(s) { var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h + " h " + m + " m"; }
   function fmtAge(s) { s = Math.max(0, Math.round(s)); return s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h"; }
   function loadInfo() {
-    fetch("/info").then(function (r) { return r.json(); }).then(function (d) {
+    fetch("/info").then(function (r) { if (!r.ok) throw new Error("/info " + r.status); return r.json(); }).then(function (d) {
       fw = d.fw ? d.fw.version : "--"; setFoot($("confirm").className === "show");
       $("iFw").textContent = fw;
       $("iUp").textContent = fmtUp(d.uptime_s || 0);
@@ -510,7 +510,7 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ui); background: 
       $("iBoot").textContent = d.boot && d.boot.reason ? d.boot.reason : "--";
       $("iUno").textContent = d.uno && d.uno.fw ? "Lite " + d.uno.fw + " (proto " + d.uno.proto + ")" : "offline";
       $("iUnoReset").textContent = d.uno && d.uno.reset_reason ? d.uno.reset_reason : "--";
-    }).catch(function () {});
+    }).catch(function (e) { $("iFw").textContent = "offline"; console.warn(e); });  // review 2026-12-24: say it
   }
   function showBatt(v) {  // the Tank tab's reading; the strip shows the averaged battery (R30)
     $("iBatt").textContent = v.toFixed(2) + " V";

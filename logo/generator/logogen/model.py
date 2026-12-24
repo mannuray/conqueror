@@ -9,6 +9,9 @@ from typing import Any, cast
 import yaml
 
 KINDS = {"command", "reporter", "control", "operator", "constant"}
+# The VM carries a command's or reporter's inputs in an effect of this many slots (vm.h `Effect::args`).
+MAX_EFFECT_ARGS = 3
+EFFECT_KINDS = {"command", "reporter"}
 # the editor's colour per word (LLD §21.3)
 GROUPS = {"move", "turn", "flow", "show", "sense", "maths"}
 TYPES = {
@@ -128,7 +131,9 @@ class Case:
     ai: bool = False  # the tank has the AI helper (skill server)
     things: str = ""  # its things: "word=name|name;..." (empty = none)
     learning: bool = False  # the AI helper is learning a word (7056, Tank Logo LLD §24.4)
-    library: bool = False  # the developer switch is on: the built-in library is compiled in (LLD §31)
+    library: bool = (
+        False  # the developer switch is on: the built-in library is compiled in (LLD §31)
+    )
 
 
 @dataclass
@@ -172,7 +177,9 @@ class Spec:
     )  # the game's person (Tank Logo LLD §27.1)
     end_words: list[str] = field(default_factory=list[str])  # ENDED's words (Tank Logo LLD §29.3)
     fail_codes: list[int] = field(default_factory=list[int])  # what FAIL may end with (LLD §31.2)
-    library_limits: dict[str, int] = field(default_factory=dict[str, int])  # the image's own (§31.3)
+    library_limits: dict[str, int] = field(
+        default_factory=dict[str, int]
+    )  # the image's own (§31.3)
     library_src: str = ""  # logo/library/library.logo
 
     def word(self, name: str) -> Word:
@@ -243,6 +250,10 @@ def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
                     min_milli=_milli(rng[0]) if rng else None,
                     max_milli=_milli(rng[1]) if rng else None,
                 )
+            )
+        if w["kind"] in EFFECT_KINDS and len(inputs) > MAX_EFFECT_ARGS:
+            raise ValueError(
+                f"{name}: more than {MAX_EFFECT_ARGS} inputs - the VM's effect holds {MAX_EFFECT_ARGS}"
             )
         words.append(
             Word(
@@ -316,7 +327,9 @@ def _load_cases(path: Path) -> list[Case]:
             ai=bool(tank.get("ai", False)),
             things=_things(tank.get("things")),
             learning=bool(tank.get("learning", False)),
-            library=bool(c.get("library", False)),  # `library: on` (YAML reads on / off as true / false)
+            library=bool(
+                c.get("library", False)
+            ),  # `library: on` (YAML reads on / off as true / false)
             check=bool(c.get("check", True)),
             handles_obstacles=int(c["handles_obstacles"]) if "handles_obstacles" in c else -1,
             your_words=_your_words(c.get("your_words")),
@@ -526,7 +539,9 @@ def check_library(src: str, spec: Spec) -> None:
             if name in defined:
                 raise ValueError(f"library line {n}: {name} is defined twice")
             if not name.startswith("$") and name not in public:
-                raise ValueError(f"library line {n}: {name} - the library defines only its words and $ names")
+                raise ValueError(
+                    f"library line {n}: {name} - the library defines only its words and $ names"
+                )
             w = public.get(name)
             if w is not None and len(parts) - 2 != len(w.inputs):
                 raise ValueError(f"library line {n}: {name} takes {len(w.inputs)} input(s)")
@@ -535,7 +550,11 @@ def check_library(src: str, spec: Spec) -> None:
         elif first == "END" and text.upper() == "END":
             hn, name = head
             w = public.get(name)
-            if w is not None and w.kind == "reporter" and not any("OUTPUT" in b.upper().split() for b in body):
+            if (
+                w is not None
+                and w.kind == "reporter"
+                and not any("OUTPUT" in b.upper().split() for b in body)
+            ):
                 raise ValueError(f"library line {hn}: {name} gives a value - it needs an OUTPUT")
             head = None
         elif first == "TO":

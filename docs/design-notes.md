@@ -5206,3 +5206,6 @@ Proposal for the owner (not yet applied):
   size check (function ≤ 40 lines, complexity ≤ 10, ≤ 4 parameters), each with today's breaks in a baseline allow list,
   so only new breaks fail.
 - **Split the big files when next touched** (`drive/game_skills.py` 1,001 lines first), not as a separate project.
+- `fix-review-1` merged into main 2026-12-24 (owner: "yes"): engine 1534 passed, 1 skipped; firmware host 1252;
+  web 199; logogen 64; bridge builds; size check, ruff, pyright clean. The owner approved the proposal above; it is
+  built on branch `standards-v2`.

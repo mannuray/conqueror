@@ -39,12 +39,12 @@ src/
 ├── ports/                      headers only: namespaced free functions (link-time swap)
 ├── drivers/                    Uno implementations of ports (Arduino.h allowed only here)
 └── generated/                  protocol frames + error registry (from /protocol)
-test-fakes/                     host implementations of ports
+test/                           host tests: domain/ and types/ with test doubles in the tests (no test-fakes/ folder)
 ```
 
 ### 1.2 Design rules applied
 - **Functional core, imperative shell:** `domain/` classes take inputs and return outputs; they never touch hardware. `app/` task classes read ports, call domain, write ports.
-- **Ports** are headers of namespaced free functions (`port::motor::write(...)`); the implementation is chosen at link time (`drivers/` on the Uno, `test-fakes/` on a PC). No `virtual`.
+- **Ports** are headers of namespaced free functions (`port::motor::write(...)`); the implementation is chosen at link time (`drivers/` on the Uno; the host tests build only `domain/` and `types/`, with test doubles in the tests). No `virtual`.
 - **Safety by structure:** only `ControlTask` includes `ports/motor_output.h`, and it writes only the `SafetySupervisor` output.
 - All objects static; no heap.
 
@@ -185,7 +185,7 @@ sequenceDiagram
 ---
 
 ## 2. Ports (APPROVED)
-Each port = header of namespaced free functions (`port::<name>::fn`), no `virtual`; Uno build links `drivers/*.cpp`, host build links `test-fakes/*.cpp`.
+Each port = header of namespaced free functions (`port::<name>::fn`), no `virtual`; Uno build links `drivers/*.cpp`; the host build compiles `domain/` and `types/` with the tests' own doubles (review 2026-12-24).
 
 ```mermaid
 classDiagram

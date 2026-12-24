@@ -5209,3 +5209,12 @@ Proposal for the owner (not yet applied):
 - `fix-review-1` merged into main 2026-12-24 (owner: "yes"): engine 1534 passed, 1 skipped; firmware host 1252;
   web 199; logogen 64; bridge builds; size check, ruff, pyright clean. The owner approved the proposal above; it is
   built on branch `standards-v2`.
+- Built on `standards-v2` 2026-12-24 (owner approved the proposal: "yes"): `coding-standards.md` v2 - the practised
+  standard (§5 as the AI engine LLD built it; §4 parked with the hub; §4.6 the tank's web pages; §3.1 the size check
+  for firmware and Python with parameters; §1.3 the hook); `size_check.py` counts parameters (≤ 4, `self` / `cls` not
+  counted) and covers the Python, with today's 87 firmware parameter entries and 216 Python entries as a 2026-12-24
+  baseline in `size_allow.txt`; the pre-commit hook runs ruff check + format and pyright strict for each Python
+  package with staged files (checked: it refuses an unused import); tools/talk, tools/sim and tools/icons are in the
+  engine's pyright, `add_icon.py` and `export_world.py` typed. Docs that drifted fixed: Uno LLD (no `test-fakes/`),
+  bridge LLD R15 (`app_store.h` gone, `MotionStore`'s 12 functions to split when next touched), Tank Logo LLD
+  (`RootVisitor`'s `virtual`), AI engine LLD §7 (dataclasses, not pydantic-settings).

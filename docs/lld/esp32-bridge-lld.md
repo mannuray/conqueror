@@ -1840,7 +1840,7 @@ stateDiagram-v2
 net/link_task.cpp   composition root + loop (~200 lines)
 app/                command_router · uno_channel · drive_controller · motion_controller · settings_controller ·
                     tank_app_controller · uno_event_router · telemetry_publisher      (host-tested)
-ports/              client_out.h · motion_store.h · app_store.h · wifi_control.h · camera_control.h · system_control.h
+ports/              client_out.h · motion_store.h · wifi_control.h · camera_control.h · system_control.h
 core/               deciders as today: BodyLink, LinkOwner, MotionLink, ConfirmGate, ButtonRouter, AckedOps, EventLog,
                     WsClients, StopBarrier, RollLearner, ws_codec (by table), ws_json (split by page)
 net/                port implementations (http_server, motion_store, app_settings, wifi_manager, camera_service, …)
@@ -1853,7 +1853,7 @@ test/support/       fake ports that record every call
 | Port | Functions | Real version |
 |---|---|---|
 | `ClientOut` | `sendTo(fd, json, len)`, `broadcast(json, len)`, `close(fd)` | `net/http_server` (`wsSend`, `wsClose`) |
-| `MotionStore` | `loadCpm()`, `saveCpm(v)`, `loadRoll()`, `saveRoll(v)` | `net/motion_store` |
+| `MotionStore` | `loadCpm()`, `saveCpm(v)`, `loadRoll()`, `saveRoll(v)`; later also coast (R18.2), gyro scale (R19), the game cap (R34), `logo_lib` (R37.1) - 12 functions, over §1.1's 5: to split into motion / game / developer stores when next touched (review 2026-12-24) | `net/motion_store` |
 | `AppStore` | `loadAiUrl(out, cap)`, `saveAiUrl(url)` | `net/app_settings` |
 | `WifiControl` | `post(request)`, `poll(result)`, `snapshot(out)` | `net/wifi_manager` |
 | `CameraControl` | `post(settings)`, `settings()`, `defaults()`, `stats(now)`, `viewers()` | `net/camera_service`, `net/stream_server` |
@@ -1998,7 +1998,7 @@ Uno firmware; protocol bytes; WebSocket JSON (except R15.5's queueing); the page
 
 ### R15.12 As built (Plan P, design-notes §99, 2026-10-19)
 The code is authoritative where it differs from R15.1–R15.11:
-- **Files:** `app/` command_router, drive_controller, motion_controller, settings_controller, tank_app_controller, telemetry_publisher, uno_channel, uno_event_router, replies; `ports/` client_out, log_out, motion_store, app_store, wifi_control, camera_control, system_control; real ports in `net/ports_esp32.cpp`; fakes in **`src/fakes/`** (compiled only in `env:native`, excluded from the firmware by `build_src_filter`); `core/json_reader`, `core/ws_codec_keys` + `ws_codec_internal.h`, `core/ws_json_{reply,drive,motion,settings,tank,util}`; `core/wifi_types.h`, `core/cam_settings.h`; generated `src/generated/cq_protocol_names.h` (event / ack-status names, bridge only).
+- **Files:** `app/` command_router, drive_controller, motion_controller, settings_controller, tank_app_controller, telemetry_publisher, uno_channel, uno_event_router, replies; `ports/` client_out, log_out, motion_store, wifi_control, camera_control, system_control; real ports in `net/ports_esp32.cpp`; fakes in **`src/fakes/`** (compiled only in `env:native`, excluded from the firmware by `build_src_filter`); `core/json_reader`, `core/ws_codec_keys` + `ws_codec_internal.h`, `core/ws_json_{reply,drive,motion,settings,tank,util}`; `core/wifi_types.h`, `core/cam_settings.h`; generated `src/generated/cq_protocol_names.h` (event / ack-status names, bridge only).
 - **`net/link_task.cpp` 215 lines** (was 1176): objects, wiring (`wire*` functions with captureless lambdas), the 2 ms loop.
 - **R15.5 timeouts:** BodyLink's 200 ms timeout answers a request; AckedOps' 600 ms backstop stays (BodyLink resets its slot without an event on start / stop master). A confirmed setting needs 3 free request slots (SET + SAVE + GET together, final review I1).
 - **R15.6:** parsing is table-driven (one reader per key, one check per command), but `WsCommand` stays one flat struct (Plan P ruling: per-command structs would rewrite every parser test and handler for no behaviour gain).

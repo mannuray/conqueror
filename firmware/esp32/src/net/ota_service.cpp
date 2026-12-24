@@ -32,12 +32,20 @@ void OtaService::addStartHook(Hook hook) {
   if (s_hook_count < kMaxHooks) s_hooks[s_hook_count++] = hook;
 }
 
+namespace {
+constexpr int kStartPostTries = 10;  // linkPost waits 100 ms per try
+}  // namespace
+
 void OtaService::onStart() {
   logf("ota: start (%s) - stopping the tank and closing clients",
        ArduinoOTA.getCommand() == U_FLASH ? "app" : "source partition");
   LinkCommand cmd{};
   cmd.kind = LinkCommand::Kind::kOtaStart;
-  linkPost(cmd, true);  // STOP, close WS/TCP, stop heartbeats
+  // STOP, close WS/TCP, stop heartbeats. Review 2026-12-24: retried, and logged if lost - then link_task is stuck,
+  // sends no heartbeats, and the Uno's link-loss stop halts the tank.
+  bool posted = false;
+  for (int i = 0; i < kStartPostTries && !posted; ++i) posted = linkPost(cmd, true);
+  if (!posted) logf("ota: STOP before flashing not delivered to link_task");
   for (int i = 0; i < s_hook_count; ++i) s_hooks[i]();
   vTaskDelay(pdMS_TO_TICKS(50));  // let link_task send the STOP before flash writes start
 }

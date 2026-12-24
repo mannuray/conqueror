@@ -90,15 +90,31 @@ void queueSendWork() {
 
 // One marker per WebSocket session: set when link_task has been told about the client.
 uint8_t g_ws_open_marker = 0;
+constexpr int kStopPostTries = 10;  // linkPost waits 100 ms per try: up to 1 s, only if link_task is stuck
 void noFree(void*) {}  // the marker is static; httpd must not free it
 
 void postWsOpen(httpd_req_t* req, int fd) {
   LinkCommand cmd{};
   cmd.kind = LinkCommand::Kind::kWsOpen;
   cmd.fd = fd;
-  linkPost(cmd, false);
+  // Review 2026-12-24: mark the session only when link_task was told, so a lost kWsOpen is posted again on the
+  // next frame instead of leaving a client link_task never heard of.
+  if (!linkPost(cmd, false)) {
+    logf("ws: open of fd %d not delivered to link_task - retried on the next frame", fd);
+    return;
+  }
   req->sess_ctx = &g_ws_open_marker;
   req->free_ctx = noFree;
+}
+
+// A STOP must not be lost to a full queue (review 2026-12-24): retry like a close, then log it. The Uno's deadman
+// and link-loss stop remain the backstop if link_task is stuck.
+bool postStop(const LinkCommand& cmd) {
+  for (int i = 0; i < kStopPostTries; ++i) {
+    if (linkPost(cmd, true)) return true;
+  }
+  logf("ws: STOP from fd %d not delivered to link_task", cmd.fd);
+  return false;
 }
 
 // The frame text into the link command; review M7: too long for link_q - a stop must still stop, so it is forwarded
@@ -145,7 +161,8 @@ esp_err_t wsHandler(httpd_req_t* req) {
   // STOP fast path (R2.11): `stop` jumps to the queue front. link_task's StopBarrier drops any
   // drive / cam_joy posted before it, so an older drive can never restart the tank after it.
   const bool stop = core::wsIsStop(cmd.text, cmd.len);  // review E-B6: kind first, the full parse only for a stop
-  if (!linkPost(cmd, stop)) ++g_dropped;
+  const bool posted = stop ? postStop(cmd) : linkPost(cmd, false);
+  if (!posted) ++g_dropped;
   return ESP_OK;
 }
 

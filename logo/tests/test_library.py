@@ -58,10 +58,10 @@ def test_the_repo_library_passes() -> None:
     [
         (GOOD + "\nTO FIND :thing\n  $END :thing\nEND\n", 22, "FIND is defined twice"),
         (GOOD.replace("TO WANDER :seconds", "TO WANDER"), 10, "WANDER takes 1 input"),
-        (GOOD.replace('  OUTPUT "false\n', '  $END :thing\n'), 6, "FIND? gives a value"),
+        (GOOD.replace('  OUTPUT "false\n', "  $END :thing\n"), 6, "FIND? gives a value"),
         (GOOD + "\nTO $END :x\n  FAIL 7050 :x\nEND\n", 22, "$END is defined twice"),
         (GOOD + '\nFIND "ball\n', 22, "outside TO ... END"),
-        (GOOD.replace("TO EXPLORE\n  $END \"\nEND\n", ""), 0, "EXPLORE is not defined"),
+        (GOOD.replace('TO EXPLORE\n  $END "\nEND\n', ""), 0, "EXPLORE is not defined"),
         (GOOD + "\nTO SQUARE\n  FD 50\nEND\n", 22, "SQUARE"),
         (GOOD + "\nTO $A\n  FD 50\n", 22, "no END"),
     ],
@@ -90,10 +90,16 @@ def test_words_h_and_library_h() -> None:
     s = spec()
     h = emit.render_words_h(s)
     assert "inline constexpr uint16_t kFailCodes[] = {7024, 7050, 7054};" in h
-    assert "kLibProcs" in h and "kLibCode" in h and "bool library; bool library_only; bool needs_library;" in h
+    assert (
+        "kLibProcs" in h
+        and "kLibCode" in h
+        and "bool library; bool library_only; bool needs_library;" in h
+    )
     lib = emit.render_library_h(s)
     assert "kLibrarySource[]" in lib and "kLibrarySourceLen" in lib
 
 
 def test_a_run_case_can_ask_for_the_library() -> None:
-    assert any(r.library for r in spec().run_cases) or "bool library;" in emit.render_running_h(spec())
+    assert any(r.library for r in spec().run_cases) or "bool library;" in emit.render_running_h(
+        spec()
+    )

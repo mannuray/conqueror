@@ -84,6 +84,7 @@ class Bridge:
         while not self._stop:
             try:
                 self.send({"t": "ping", "t0": int(time.time() * 1000)})
-            except Exception:
+            except Exception as e:  # review 2026-12-24: say why - the bridge drops a silent client in 3 s
+                print(f"bridge: ping failed ({e!r}); the bridge will drop this client")
                 return
             time.sleep(1.0)

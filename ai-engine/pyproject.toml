@@ -55,6 +55,6 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 [tool.pyright]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
-include = ["src", "tests"]
-extraPaths = ["../tools/sim", "../tools/talk"]  # the sim and talk tools the tests import (Plan S1, T1)
+include = ["src", "tests", "../tools/talk", "../tools/sim", "../tools/icons"]  # the tools too (design-notes §313)
+extraPaths = ["../tools/sim", "../tools/talk", "../firmware/esp32/scripts"]  # the sim and talk tools the tests import (Plan S1, T1)
 reportMissingTypeStubs = false

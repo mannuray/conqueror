@@ -164,7 +164,8 @@ def _row(case: Case, version: str, seconds: float) -> dict[str, Any]:
 
 def _read_engine(log: Path, row: dict[str, Any]) -> None:
     """The run's touches and cells visited (each word's line gives its own; a library run is many words), the
-    last word's edges left; the engine's last total line, when there is one, counts a word the bridge ended too."""
+    last word's edges left; the engine's last total line, when there is one, counts a word the bridge ended
+    too."""
     text = log.read_text() if log.exists() else ""
     words = list(RESULT.finditer(text))
     if words:
@@ -284,9 +285,9 @@ def _cell(r: dict[str, Any] | None) -> str:
 
 
 def verdict(case: Case, off: dict[str, Any], on: dict[str, Any]) -> str:
-    """Tank Logo LLD §31.9: the library's run against today's - the same result, at most SLOWER_MAX x the time,
-    no touch; WANDER visits at least as many cells; EXPLORE leaves no edge where today's left none. A laptop
-    stall (7052 `stalled`) on either side says nothing: run it again."""
+    """Tank Logo LLD §31.9: the library's run against today's - the same result, at most SLOWER_MAX x the
+    time, no touch; WANDER visits at least as many cells; EXPLORE leaves no edge where today's left none. A
+    laptop stall (7052 `stalled`) on either side says nothing: run it again."""
     if "stalled" in (off.get("why"), on.get("why")):
         return "again"
     fails: list[str] = []

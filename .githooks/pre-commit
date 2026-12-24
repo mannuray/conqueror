@@ -3,3 +3,25 @@ set -euo pipefail
 top="$(git rev-parse --show-toplevel)"
 "$top/scripts/check-protocol.sh"
 python3 "$top/scripts/size_check.py"
+
+# Lint, format and strict types for each Python package with staged files (coding standard §1.3 / §5.1,
+# design-notes §313). tools/talk, tools/sim and tools/icons are type-checked by the AI engine's pyright.
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+check_py() {  # $1: the package folder; $2...: the staged path prefixes that need it
+  local pkg="$1"; shift
+  local hit=0 prefix
+  for prefix in "$@"; do
+    if grep -q "^${prefix}" <<<"$staged"; then hit=1; fi
+  done
+  [ "$hit" = 1 ] || return 0
+  echo "pre-commit: ruff + pyright in $pkg"
+  (cd "$top/$pkg" && uv run -q ruff check -q . && uv run -q ruff format --check -q . && uv run -q pyright >/dev/null) || {
+    echo "pre-commit: $pkg failed - run: cd $pkg && uv run ruff check . && uv run ruff format . && uv run pyright" >&2
+    exit 1
+  }
+}
+check_py ai-engine ai-engine/ tools/talk/ tools/sim/ tools/icons/
+check_py protocol protocol/
+check_py logo logo/
+check_py tools/smoke tools/smoke/
+check_py tools/measure tools/measure/

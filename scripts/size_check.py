@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Size guard (coding standard §3.1, bridge LLD R15.10): files <= 400 lines, functions <= 40 NLOC, CCN <= 10.
+"""Size guard (coding standard §3.1, bridge LLD R15.10): files <= 400 lines, functions <= 40 NLOC, CCN <= 10,
+<= 4 parameters (design-notes §313: parameters and the Python sources added 2026-12-24).
 
-Checks firmware/esp32/src and firmware/uno/src (generated code excluded) with lizard; and the web pages' own files
+Checks firmware/esp32/src and firmware/uno/src (generated code excluded) and the Python packages and tools (PY_DIRS,
+tests and generated code excluded) with lizard; and the web pages' own files
 (firmware/esp32/web/*.html, *.js, *.css - review S-W1) by lines, with their own budgets below. Exceptions live in
-scripts/size_allow.txt as `path:function  # reason` or `path  # reason`. --baseline prints today's offenders
+scripts/size_allow.txt as `path:function  # reason` or `path  # reason`; `path:function@params` allows only the
+parameter count. --baseline prints today's offenders
 in that format (used once to seed the list).
 """
 
@@ -18,7 +21,8 @@ from dataclasses import dataclass
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DIRS = ["firmware/esp32/src", "firmware/uno/src"]
-MAX_FILE, MAX_NLOC, MAX_CCN = 400, 40, 10
+PY_DIRS = ["ai-engine/src", "protocol/generator", "protocol/python", "logo/generator", "tools", "scripts"]
+MAX_FILE, MAX_NLOC, MAX_CCN, MAX_PARAMS = 400, 40, 10, 4
 WEB_DIR = "firmware/esp32/web"
 # The web files' line budgets (review S-W1, 2026-12-15): the same 400 lines as C++, and one budget per page already
 # over it, set from its lines that day (in brackets) with ~5 % headroom. The policy is the page-size budgets'
@@ -39,6 +43,7 @@ class Fn:
     name: str
     nloc: int
     ccn: int
+    params: int = 0
 
 
 def parse_allow(text: str) -> set[str]:
@@ -63,6 +68,8 @@ def violations(fns: list[Fn], file_lines: dict[str, int], allow: set[str]) -> li
             out.append(f"{key}  nloc {f.nloc} > {MAX_NLOC}")
         if f.ccn > MAX_CCN:
             out.append(f"{key}  ccn {f.ccn} > {MAX_CCN}")
+        if f.params > MAX_PARAMS and f"{key}@params" not in allow:
+            out.append(f"{key}  params {f.params} > {MAX_PARAMS}")
     return out
 
 
@@ -91,24 +98,44 @@ def sources() -> list[pathlib.Path]:
     return out
 
 
-def measure(files: list[pathlib.Path]) -> tuple[list[Fn], dict[str, int]]:
-    cmd = ["uvx", "lizard@1.24.1", "--csv", "-l", "cpp", *map(str, files)]
+def real_params(count: int, long_name: str) -> int:
+    """lizard's parameter count without a Python method's self / cls."""
+    first = long_name.partition("(")[2].strip().split(",")[0].split(":")[0].strip()
+    return count - 1 if first in {"self", "cls"} else count
+
+
+def py_sources() -> list[pathlib.Path]:
+    """The hand-written Python: packages, generators, tools and scripts - not tests, not generated code."""
+    out: list[pathlib.Path] = []
+    for d in PY_DIRS:
+        for p in sorted((ROOT / d).rglob("*.py")):
+            skip = {"tests", "generated", ".venv", "node_modules"} & set(p.parts) or p.name.startswith("test_")
+            if not skip and "generated" not in p.name:
+                out.append(p)
+    return out
+
+
+def measure(files: list[pathlib.Path], lang: str = "cpp") -> tuple[list[Fn], dict[str, int]]:
+    cmd = ["uvx", "lizard@1.24.1", "--csv", "-l", lang, *map(str, files)]
     text = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
     fns: list[Fn] = []
     for row in csv.reader(io.StringIO(text)):  # NLOC,CCN,token,PARAM,length,location,file,function,long_name,start,end
         rel = str(pathlib.Path(row[6]).resolve().relative_to(ROOT))
-        fns.append(Fn(file=rel, name=row[7], nloc=int(row[0]), ccn=int(row[1])))
+        fns.append(Fn(file=rel, name=row[7], nloc=int(row[0]), ccn=int(row[1]), params=real_params(int(row[3]), row[8])))
     lines = {str(p.relative_to(ROOT)): len(p.read_text(encoding="utf-8").splitlines()) for p in files}
     return fns, lines
 
 
 def main() -> int:
     fns, lines = measure(sources())
-    if "--baseline" in sys.argv:
-        for v in violations(fns, lines, set()):
-            print(v.split("  ")[0] + "  # baseline 2026-10-19 (Plan P empties the bridge entries)")
-        return 0
+    py_fns, py_lines = measure(py_sources(), "python")
+    fns, lines = fns + py_fns, lines | py_lines
     allow = parse_allow((ROOT / "scripts" / "size_allow.txt").read_text(encoding="utf-8"))
+    if "--baseline" in sys.argv:  # today's offenders not yet allowed, in the allow list's format
+        for v in violations(fns, lines, allow):
+            key, what = v.split("  ")[0], v.split("  ")[1]
+            print(f"{key}@params" if what.startswith("params") else key)
+        return 0
     bad = violations(fns, lines, allow) + web_violations(web_sources())
     for v in bad:
         print(f"size_check: {v}", file=sys.stderr)

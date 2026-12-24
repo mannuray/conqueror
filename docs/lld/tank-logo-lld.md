@@ -159,7 +159,7 @@ classDiagram
   LogoWorker --> Compiler
   LogoWorker --> Simulator
 ```
-All `src/logo` classes are pure C++17 with fixed capacities (no heap after start-up, no `virtual`, no exceptions — coding standards §2.3/§3) and build in `env:native`.
+All `src/logo` classes are pure C++17 with fixed capacities (no heap after start-up, no exceptions — coding standards §2.3/§3; `virtual` only where §3 allows it: `RootVisitor` in `list_pool.h` has two live implementations, `RunController` and the checker's `Simulator` - review 2026-12-24) and build in `env:native`.
 
 ## 4. Lexer
 - One pass over the UTF-8 source (≤ 8192 bytes, `limits.source_bytes`), tokens on demand (`next()`); a `Token` keeps line, column (1-based, first character) and the source span, so messages and the editor can point at it.

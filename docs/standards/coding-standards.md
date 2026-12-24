@@ -1,7 +1,11 @@
 # Conqueror Platform — Coding Standards
 
-Status: PROPOSED for review · Date: 2026-10-10
-Applies to: `firmware/uno`, `firmware/esp32`, `hub`, `ai-engine`, `protocol`.
+Status: **v2, the practised standard** (owner 2026-12-24, design-notes §313) · v1 PROPOSED 2026-10-10
+Applies to: `firmware/uno`, `firmware/esp32` (incl. the web pages in `firmware/esp32/web`), `ai-engine`, `protocol`,
+`logo`, `tools`, `scripts`; `hub` is parked (design-notes §79) and keeps §4 for when it returns.
+
+v2 brings the standard to what the specs and LLDs decided after v1 (mainly §5, the AI engine) and makes the checks
+automatic: where v1 and an approved LLD differ, the LLD's decision is recorded here.
 
 ---
 
@@ -42,7 +46,10 @@ composition root  →  application (use cases, orchestration)  →  domain (pure
 - **Function size:** aim ≤ ~40 lines, cyclomatic complexity ≤ 10, ≤ 4 parameters (else a parameter struct/object).
 - **Errors are never silently swallowed.** Every caught error is handled, converted, or logged with context.
 - **Commits:** Conventional Commits (`feat(uno): …`, `fix(hub): …`, `docs: …`), one logical change per commit.
-- **Formatting and linting are automatic** and must pass before commit (configs live in the repo).
+- **Formatting and linting are automatic** and must pass before commit (configs live in the repo). The pre-commit
+  hook (`.githooks/pre-commit`) runs the generators' checks, the size check (§3.1) and, for every Python package with
+  staged files, `ruff check`, `ruff format --check` and `pyright` strict. There is no JS linter; the web pages have
+  their own tests (`firmware/esp32/web/test`) and size budgets (§4.6).
 
 ---
 
@@ -56,7 +63,7 @@ src/domain/         control, safety, arbitration, primitives, UI catalogues — 
 src/ports/          port headers (yaw_source.h, motor_output.h, encoder.h, clock.h, …)
 src/drivers/        port implementations for the Uno (Arduino.h allowed only here)
 src/generated/      protocol codec (generated)
-test-fakes/         alternative port implementations for host builds (link-time swap)
+(host tests)        firmware/uno/test: the host build compiles domain/ and types/ with test doubles in the tests
 ```
 
 ### 2.2 Polymorphism
@@ -91,12 +98,21 @@ Same as §2 except:
 - Secrets (key hashes, passwords) never logged.
 - **Bridge layout (bridge LLD R15, design-notes §98):** `net/link_task.cpp` is the link task's composition root and loop only — no handler logic. Application logic lives in `app/` controllers that reach the outside through `ports/` (link-time implementations); pure deciders stay in `core/`. **Every new behaviour names its controller in the LLD before it is planned.**
 
-### 3.1 Size check (all firmware)
-`scripts/size_check.py` runs in the pre-commit hook on `firmware/esp32/src` and `firmware/uno/src` (generated code excluded): file ≤ 400 lines, function ≤ 40 lines of code, cyclomatic complexity ≤ 10. Exceptions only through `scripts/size_allow.txt`, each with a reason; final reviews report whole-file numbers, not only the diff.
+### 3.1 Size check (firmware and Python)
+`scripts/size_check.py` runs in the pre-commit hook on `firmware/esp32/src`, `firmware/uno/src` and the hand-written
+Python (`ai-engine/src`, `protocol`, `logo/generator`, `tools`, `scripts`; tests and generated code excluded): file ≤
+400 lines, function ≤ 40 lines of code, cyclomatic complexity ≤ 10, ≤ 4 parameters (a Python method's `self` / `cls`
+not counted). The web pages' own files have line budgets in the same script (§4.6). Exceptions only through
+`scripts/size_allow.txt`, each with a reason: `path`, `path:function`, or `path:function@params` for the parameter
+count alone. The lists of 2026-10-19 and 2026-12-24 are baselines - what existed that day; a new break fails, and an
+entry goes when its code is next reworked. Final reviews report whole-file numbers, not only the diff.
 
 ---
 
 ## 4. Hub — Node.js + TypeScript (`hub`) — NestJS house standard
+
+**Parked with the hub (design-notes §79).** §4.1-§4.5 apply only when the hub returns; the tank's own web pages
+follow §4.6.
 
 ### 4.1 Language, framework, tooling
 - TypeScript `strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`. **No `any`** (use `unknown` + narrowing).
@@ -140,35 +156,77 @@ Same as §2 except:
 - API errors surface as typed `ApiError { code, reason, message, details, validationErrors }` from the error envelope; VMs map `reason` to user messages — never parse message strings.
 - Strict TypeScript, ESLint (react-hooks, jsx-a11y), Prettier; accessible components (keyboard + screen reader) by default.
 
+### 4.6 The tank's web pages (`firmware/esp32/web`)
+- Plain JavaScript, HTML and CSS served by the bridge from flash; no framework, no build step beyond packing
+  (`firmware/esp32/scripts/pack_web.py`, comments stripped).
+- **Model / view / controller (bridge LLD R31):** one link per page (`cqLink`, `link.js`); models (`TankModel`,
+  `DriveModel`, `ask.js`'s state machine) hold state and never touch the page; views render; every tank socket goes
+  through `cqLink`. Page-specific rules may stay in the page (R31.4).
+- **STOP is always reachable** (the top bar, R29) and works when the link is down (its own socket).
+- **Text from the engine or the language model is shown with `textContent`**, or escaped before `innerHTML`; only
+  fixed strings, icons and numbers go into `innerHTML`.
+- **Size budgets:** each page's gzipped budget (pack_web.py) and its line budget (§3.1) are never raised to let a
+  change in - the change pays for itself first; only the owner raises one, written next to it with the plan.
+- Errors are never silently dropped (§1.3): a failed fetch or socket says so on the page or in the console; an
+  empty `catch` carries a comment saying why it is safe.
+- Pure logic lives in modules with `node --test` tests in `web/test`.
+
+---
+
 ## 5. AI engine — Python (`ai-engine`)
 
+v2 records what the AI engine LLD decided (§19 the structure, §21-§22 the servers, §32 the model process, §34 the
+program writer); v1's FastAPI / structlog / pydantic / `ConquerorError` plan was not built.
+
 ### 5.1 Language and tooling
-- Python ≥ 3.12, **type hints everywhere**, `pyright --strict` (or `mypy --strict`), `ruff` (lint + format).
-- Layers: `domain/` (world model, skill logic — pure), `ports/` (`typing.Protocol`: `LlmProvider`, `Detector`, `DepthEstimator`, `CameraSource`, `TankClient`, `MemoryStore`), `adapters/` (Claude SDK, Ollama/MLX/vLLM, YOLO/SAM/Depth Anything, hub client, SQLite), `app/` (planner, scheduler), `main.py` (composition root).
-- **Pydantic models** for every boundary (generated from `protocol/`); configuration via `pydantic-settings`, validated at startup.
-- Frozen stack: AI engine spec §8 (Python 3.12, uv, asyncio, internal FastAPI on localhost, structlog, OpenTelemetry, one default model per capability behind ports).
+- Python ≥ 3.12 via uv, **type hints everywhere**, `pyright --strict` and `ruff` (lint + format), clean before
+  commit (the hook, §1.3). `Any` only at JSON / YAML edges, narrowed at once; a `pyright: ignore` names its rule.
+- **Layers (LLD §19):** `domain/` - pure logic (World, skills, the cost map, the sims, byte parsers; numpy and
+  OpenCV on arrays allowed); ports are `typing.Protocol`s in `domain/ports.py` or beside the code that uses them;
+  `adapters/` - the bridge links, the models, the Claude SDK, files; `app/` - sessions, servers, the runner.
+  **Composition roots** are the entry modules (`serve.py`, `drive.py`, `sim_serve.py`, `map.py`, …); other app
+  modules get adapters injected, and adapters never import `app/`.
+- **Configuration:** frozen dataclasses loaded from `ai-engine/config/*.yaml`, every value checked at load (a bad
+  value stops start-up with its name). **Boundaries** (bridge and feed messages, LLM answers) are checked by hand at
+  the edge: shape, types, ranges, sizes, before anything uses them.
+- One-off tools in `tools/` follow §5.1's typing and §5.3's errors, not the layering.
 
 ### 5.2 Concurrency and real time
-- `asyncio` with **structured concurrency** (`TaskGroup`); no fire-and-forget tasks.
-- **Never block the event loop:** model inference runs in worker threads/processes; frames are dropped, not queued, when perception is behind (latest-frame-wins).
-- **Every LLM/model/network call has a time budget** (`asyncio.timeout`) matching its router profile; on expiry → fallback chain → safe hold.
+- `asyncio`; **never block the event loop:** model inference runs in its own process (LLD §32), other heavy work
+  (skill ticks, decoding, saves, subprocesses) in `asyncio.to_thread`. Pictures are dropped, not queued, when
+  perception is behind (latest-frame-wins).
+- **No fire-and-forget tasks:** every task is kept (a set with a done callback, or a field) and cancelled and awaited
+  at shutdown; `TaskGroup` where the tasks share one lifetime.
+- **Every network, model and LLM call has a time limit** (`asyncio.wait_for` / `timeout`, the client's own timeout);
+  on expiry the skill ends safely (the tank stops).
 
 ### 5.3 Error handling
-- Exception hierarchy rooted at `ConquerorError` carrying registry **`code` + `reason`** (`AI_7xxx`) and `is_operational` (`ProviderTimeout`, `ProviderUnavailable`, `PerceptionError`, `TankRejected`, `ToolCallInvalid`, `ConfigError`, …); the internal FastAPI uses the same error envelope as the hub. No bare `except:`; no `except Exception` without re-raise or explicit handling.
-- **Skills fail safe:** any unhandled error in a skill → skill stops → `stop` sent to the tank → error logged to the decision log.
-- Retries only for idempotent calls, bounded, with jitter. Tank motion commands are **never** blindly retried.
-- LLM output is **untrusted input:** tool calls are schema-validated before execution; invalid → rejected and reported back to the model, never executed.
+- **Results, not exception trees:** a skill ends with a fixed `Result` that maps to the bridge's 70xx reason and
+  code (LLD §19, §21); the error registry is `protocol/`. Exceptions are for the unexpected.
+- No bare `except:`; `except Exception` only where the error is said (printed or answered) or the block is a
+  commented clean-up path. Never `except ...: pass` without a comment saying why it is safe.
+- **Skills fail safe:** an error in a skill ends it, the runner sends STOP in a `finally`, and the end is written to
+  the decisions log. Runtime checks that guard safety raise real errors, not `assert` (which `python -O` removes).
+- Retries only for idempotent calls, bounded, inside the call's time limit. Tank motion commands are **never**
+  retried; a lost lease stops the tank.
+- **LLM output is untrusted input:** the answer is validated against its schema (kind, sizes, types) before use, and
+  a program the model writes is checked and run only by the tank's own Logo checker (LLD §34).
 
 ### 5.4 LLM-specific rules
-- Prompts are versioned files (not inline strings); tool schemas are generated from skill definitions (single source).
-- Compact world-state summaries in prompts; images only when needed.
-- Provider adapters isolate SDK specifics (Anthropic SDK for Claude; local runtimes behind the same port).
-- Every LLM decision is logged (inputs summary, tool calls, latency, model) for the hub decision log.
+- The language model writes Tank Logo, not tool calls (Spec 13). Its prompt is built from versioned files - the
+  grammar and words in `logo/spec/`, the examples in `ai-engine/talk/examples.yaml` - plus a short fixed intro in
+  the code; the answer's JSON schema lives with the adapter.
+- Provider specifics stay in the adapter behind the `ProgramWriter` port (Claude via the Anthropic SDK today; a
+  local model later behind the same port).
+- With `--record`, every ask is logged to `talk.jsonl` (the text, the program, the usage, the time) - never a
+  credential.
 
 ### 5.5 Operational
-- Structured logs (`structlog`, JSON), correlation by `tankId` / `commandId`.
-- Secrets (API keys) from environment only; never logged or sent to the hub UI.
-- Model downloads pinned by version/hash in the model registry.
+- Logs are `print` lines for the person running the engine, plus the replayable `decisions.jsonl` (`--record`, LLD
+  §19) and `talk.jsonl`; no structured-log framework.
+- **Secrets** (API keys, the OTA password) come from the environment or git-ignored files only; never printed,
+  logged, written to a record, or sent to a page.
+- Models are pinned: the exported model files are named by size and version and rebuilt by `tools/measure`.
 
 ---
 
@@ -178,6 +236,7 @@ Same as §2 except:
 - [ ] Units explicit; no magic numbers
 - [ ] Fail-safe behaviour on errors; no swallowed errors
 - [ ] Firmware: no heap, no blocking, ISR rules, no `virtual` (Uno)
-- [ ] Hub/AI: boundary validation (generated schemas), timeouts, `BusinessException` + registry code/reason, envelopes, no event-loop blocking
+- [ ] AI engine: boundaries checked at the edge, time limits, `Result` + 70xx codes, no event-loop blocking, no fire-and-forget tasks
+- [ ] Web pages: MVC through `cqLink`, `textContent` for engine / LLM text, budgets not raised
 - [ ] Protocol changes made in `protocol/` and regenerated
 - [ ] Lint/format/type-check clean; flash/RAM report checked (Uno)

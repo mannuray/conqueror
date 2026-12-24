@@ -268,7 +268,7 @@ stateDiagram-v2
   note right of Streaming : map marked stale while telemetry is missing
 ```
 
-## 7. Config (`config/engine.yaml`, pydantic-settings)
+## 7. Config (`config/engine.yaml`; built as frozen dataclasses loaded from YAML, not pydantic-settings - coding standard v2 §5.1)
 `bridge.host`, `bridge.ws_port` 80, `bridge.stream_port` 81, `camera.size` (QVGA | VGA), `gate_dps` 45, `grid.size_m` 3.0, `grid.cell_m` 0.05, `grid.mark_max_m` 2.0, `grid.clear_max_m` 3.0, log-odds weights (§5.6–§5.7), `objects.classes`, `objects.forget_s` 20, `depth.every_n` 1 (2 if the M1 cannot keep 10 Hz), `stale.frame_s` 0.5, `stale.telem_s` 0.2.
 
 ## 8. Calibration tool (`uv run cq-calibrate`)

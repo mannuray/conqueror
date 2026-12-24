@@ -38,3 +38,31 @@ def test_the_web_files_pass_today() -> None:
     files = sc.web_sources()
     assert f"{sc.WEB_DIR}/settings.html" in files and all(not p.startswith(f"{sc.WEB_DIR}/test") for p in files)
     assert sc.web_violations(files) == []
+
+
+def test_more_than_four_parameters_is_reported() -> None:  # review 2026-12-24 (design-notes §313)
+    rows = [sc.Fn(file="a.cpp", name="wide", nloc=5, ccn=1, params=5), sc.Fn(file="a.cpp", name="ok", nloc=5, ccn=1, params=4)]
+    assert sc.violations(rows, {"a.cpp": 10}, set()) == ["a.cpp:wide  params 5 > 4"]
+
+
+def test_a_params_entry_allows_only_the_parameters() -> None:
+    rows = [sc.Fn(file="a.cpp", name="wide", nloc=41, ccn=1, params=5)]
+    assert sc.violations(rows, {"a.cpp": 10}, {"a.cpp:wide@params"}) == ["a.cpp:wide  nloc 41 > 40"]
+
+
+def test_python_sources_are_the_packages_and_tools_not_tests() -> None:
+    files = [str(p.relative_to(sc.ROOT)) for p in sc.py_sources()]
+    assert "ai-engine/src/conqueror_ai/app/talk.py" in files
+    assert any(f.startswith("tools/talk/") for f in files) and any(f.startswith("logo/generator/") for f in files)
+    assert not any("/tests/" in f or "generated" in f for f in files)
+
+
+def test_the_whole_tree_passes_today() -> None:
+    assert sc.main() == 0
+
+
+def test_self_and_cls_are_not_counted_as_parameters() -> None:
+    assert sc.real_params(3, "finish( self , a , b )") == 2
+    assert sc.real_params(2, "make( cls , a )") == 1
+    assert sc.real_params(2, "move( a , b )") == 2
+    assert sc.real_params(2, "Foo::go(int self_ms, int b)") == 2  # C++: a name starting self is a parameter

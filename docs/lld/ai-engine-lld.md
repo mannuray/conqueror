@@ -5822,7 +5822,7 @@ classDiagram
   `{kind: "program"|"cannot", program?: str, say: str}` (`additionalProperties: false`); `max_tokens` 4000 (a program
   is ≤ 8 KB by the tank's check limit); the server-side fallback on (`betas=["server-side-fallback-2026-07-01"]`,
   `fallbacks="default"`, so a classifier decline is retried on another model inside the call); `timeout` and
-  `max_retries` 1 within `limit_s`. The reply's `stop_reason` is checked first: `refusal` → `Cannot("I can't help
+  `max_retries` 0 (review 2026-12-24, design-notes §313: a second try cannot fit in the 15 s ask). The reply's `stop_reason` is checked first: `refusal` → `Cannot("I can't help
   with that.")`; `max_tokens` → `Failed`; otherwise the text block is parsed and validated (kind, a non-empty
   program for `program`, ≤ 8 KB, `say` ≤ 200 characters) - anything else → `Failed`. SDK errors map to `Failed`
   (`AuthenticationError` / no credentials: "no model set up"; `APITimeoutError` / `APIConnectionError`: "no answer";

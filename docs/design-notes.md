@@ -5167,3 +5167,8 @@ right words (no person in the sim); no fixed pass mark - the owner judges the me
   the program writer on Claude (Opus 5.5, low effort, a cached prompt from the Logo spec, 22 checked examples), one
   conversation per page, the AI draft checked and run by the tank, one fix; the measuring tool waits for the owner's
   yes (it is billed). Tank check pending.
+- Plan T1 merged into main 2026-12-24 (owner: "yes"), after the final review's fixes (the feed kept open while
+  asking, a stuck check never runs later, a bad message or writer failure ends as "a bad answer"): engine 1530
+  passed, 1 skipped; web, host runner and size check pass; `/logo` 37,508 B of 38 KB. Still to do, each with the
+  owner's yes: the billed measuring run (`tools/talk/measure.py --billed`) and the tank check (flash `/logo` by OTA,
+  the engine with credentials from the environment, stand first).

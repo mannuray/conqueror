@@ -15,6 +15,8 @@ constexpr uint8_t kStreamPerS = 25;
 constexpr uint16_t kWsMessageBytes = 200;
 // skill_failed's thing, as the bridge keeps it
 constexpr uint16_t kSkillThingBytes = 24;
+// skill_things is sent in at most this many parts (part / of)
+constexpr uint8_t kSkillThingsParts = 48;
 // a game, the person out of view - a turn on the spot only when they were last seen this far (R34.14)
 constexpr int16_t kGameBlindTurnCm = 30;
 // the game's keep-out - no turn on the spot with the person nearer than this (R34.14)

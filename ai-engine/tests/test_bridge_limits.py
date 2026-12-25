@@ -18,6 +18,7 @@ def test_the_values() -> None:  # none changed from the hand copies
     assert lim.STREAM_PER_S == 25
     assert lim.WS_MESSAGE_BYTES == 200
     assert lim.SKILL_THING_BYTES == 24
+    assert lim.SKILL_THINGS_PARTS == 48
     assert lim.GAME_BLIND_TURN_CM == 30
     assert lim.GAME_TURN_CM == 15
     assert lim.GAME_RUN_AWAY_MS == 3000
@@ -34,6 +35,7 @@ def test_the_engine_reads_the_generated_limits() -> None:
     assert sim_world.DEADMAN_S == lim.RATE_DEADMAN_MS / 1000
     assert person.CONFIRM_PICS == lim.GAME_CONFIRM_PICS
     assert skill_link.THING_MAX_BYTES == lim.SKILL_THING_BYTES
+    assert skill_link.PARTS_MAX == lim.SKILL_THINGS_PARTS
     # a 10-byte margin under the bridge's buffer (it takes len < 200): kept as it was
     assert skill_link.FRAME_MAX == lim.WS_MESSAGE_BYTES - 10 == 190
 

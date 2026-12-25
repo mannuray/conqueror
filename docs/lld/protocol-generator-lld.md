@@ -120,16 +120,16 @@ flowchart LR
 
 ## Bridge limits (limits.yaml, 2026-12-25, review F4; Tank Logo LLD §34)
 - `protocol/defs/limits.yaml`: the bridge's limits the AI engine works inside. Each entry is `name: {value, doc}`.
-  The unit is the name's end, and it sets the C++ type: `_ms` uint32, `_cm` int16, `_bytes` uint16, `_per_s` and
-  `_pics` uint8.
-- Today: `rate_deadman_ms` 300, `stream_per_s` 25, `ws_message_bytes` 200, `skill_thing_bytes` 24,
+  The unit is the name's end, and it sets the C++ type: `_ms` uint32, `_cm` int16, `_bytes` uint16, `_per_s`,
+  `_pics` and `_parts` uint8.
+- Today: `rate_deadman_ms` 300, `stream_per_s` 25, `ws_message_bytes` 200, `skill_thing_bytes` 24, `skill_things_parts` 48,
   `game_blind_turn_cm` 30, `game_turn_cm` 15, `game_run_away_ms` 3000, `game_confirm_pics` 2.
 - Emitted (`emit_limits.py`) to `firmware/esp32/src/generated/bridge_limits.h` (`cq::limits::kRateDeadmanMs` …) and
   `ai-engine/src/conqueror_ai/generated/bridge_limits.py` (`RATE_DEADMAN_MS` …).
 - The bridge's `motion::kRateDeadmanMs`, `kStreamLimitPerS`, `GameMode::kBlindTurnCm` / `kRunAwayMs`,
-  `KeepOut::kTurnCm`, `kConfirmPics`, `WsCommand::thing`, `LinkCommand::text` and the skill server's copy buffer use
-  them. The engine's `DEADMAN_S` (sim), `CONFIRM_PICS`, `FRAME_MAX` (the buffer less a 10-byte margin) and
-  `THING_MAX_BYTES` use them.
+  `KeepOut::kTurnCm`, `kConfirmPics`, `WsCommand::thing`, the `part` / `of` bound, `LinkCommand::text` and the skill server's copy buffer use
+  them. The engine's `DEADMAN_S` (sim), `CONFIRM_PICS`, `FRAME_MAX` (the buffer less a 10-byte margin),
+  `THING_MAX_BYTES` and `PARTS_MAX` use them.
 - Rules: a known unit; more than 0 and fits its type; `skill_thing_bytes < ws_message_bytes`; a doc fits one line.
 - Not on the UART: no `protocol_version` change. `ProtocolModel.limits` is `None` for an older ref without the file,
   so `protogen diff` still works.

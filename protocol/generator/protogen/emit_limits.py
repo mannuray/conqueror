@@ -16,6 +16,7 @@ UNITS: dict[str, tuple[str, int]] = {
     "_bytes": ("uint16_t", 0xFFFF),
     "_per_s": ("uint8_t", 0xFF),
     "_pics": ("uint8_t", 0xFF),
+    "_parts": ("uint8_t", 0xFF),
 }
 
 

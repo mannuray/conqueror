@@ -18,6 +18,7 @@ void test_the_values_did_not_change() {
   TEST_ASSERT_EQUAL(25, cq::limits::kStreamPerS);
   TEST_ASSERT_EQUAL(200, cq::limits::kWsMessageBytes);
   TEST_ASSERT_EQUAL(24, cq::limits::kSkillThingBytes);
+  TEST_ASSERT_EQUAL(48, cq::limits::kSkillThingsParts);
   TEST_ASSERT_EQUAL(30, cq::limits::kGameBlindTurnCm);
   TEST_ASSERT_EQUAL(15, cq::limits::kGameTurnCm);
   TEST_ASSERT_EQUAL(3000, cq::limits::kGameRunAwayMs);

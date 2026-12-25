@@ -20,6 +20,7 @@ VALUES = {
     "stream_per_s": 25,
     "ws_message_bytes": 200,
     "skill_thing_bytes": 24,
+    "skill_things_parts": 48,
     "game_blind_turn_cm": 30,
     "game_turn_cm": 15,
     "game_run_away_ms": 3000,
@@ -45,6 +46,7 @@ def test_cpp_constants_typed_by_their_unit() -> None:
     assert "constexpr uint16_t kWsMessageBytes = 200;" in text
     assert "constexpr uint8_t kStreamPerS = 25;" in text
     assert "constexpr uint8_t kGameConfirmPics = 2;" in text
+    assert "constexpr uint8_t kSkillThingsParts = 48;" in text
 
 
 def test_python_constants() -> None:

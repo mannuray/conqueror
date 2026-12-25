@@ -14,6 +14,8 @@ STREAM_PER_S: Final = 25
 WS_MESSAGE_BYTES: Final = 200
 # skill_failed's thing, as the bridge keeps it
 SKILL_THING_BYTES: Final = 24
+# skill_things is sent in at most this many parts (part / of)
+SKILL_THINGS_PARTS: Final = 48
 # a game, the person out of view - a turn on the spot only when they were last seen this far (R34.14)
 GAME_BLIND_TURN_CM: Final = 30
 # the game's keep-out - no turn on the spot with the person nearer than this (R34.14)

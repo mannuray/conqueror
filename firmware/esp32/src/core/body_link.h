@@ -17,7 +17,7 @@
 namespace cq {
 namespace core {
 
-constexpr uint32_t kHeartbeatMs = 100;
+constexpr uint32_t kHeartbeatMs = proto::kHeartbeatMs;  // meta.yaml heartbeat_ms (100)
 constexpr uint32_t kHelloRetryMs = 1000;
 constexpr uint32_t kUnoSilentMs = 1000;  // synced Uno silent this long -> re-handshake
 constexpr uint32_t kStopResendMs = 50;

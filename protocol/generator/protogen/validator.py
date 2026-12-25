@@ -33,6 +33,25 @@ def _frame_issues(frame: Frame, max_payload: int, enum_names: set[str]) -> list[
     return issues
 
 
+def _link_timing_issues(model: ProtocolModel) -> list[str]:
+    """2 x heartbeat_ms < link_timeout_ms (one late heartbeat never drops the link), and the
+    deadman setting's default is the link timeout (the Lite's deadman uses kLinkTimeoutMs) -
+    review 2026-12-25 A1."""
+    m = model.meta
+    issues: list[str] = []
+    if m.heartbeat_ms <= 0 or 2 * m.heartbeat_ms >= m.link_timeout_ms:
+        issues.append(
+            f"meta: link_timeout_ms {m.link_timeout_ms} must be more than "
+            f"2 x heartbeat_ms {m.heartbeat_ms}"
+        )
+    for s in model.settings:
+        if s.name == "deadman" and s.default != m.link_timeout_ms:
+            issues.append(
+                f"setting deadman: default {s.default} must be link_timeout_ms {m.link_timeout_ms}"
+            )
+    return issues
+
+
 def validate(model: ProtocolModel) -> list[str]:
     issues: list[str] = []
     enum_names = {e.name for e in model.enums}
@@ -98,6 +117,7 @@ def validate(model: ProtocolModel) -> list[str]:
         ids.add(s.id)
         setting_names.add(s.name)
 
+    issues += _link_timing_issues(model)
     for g in model.golden:
         if g.frame not in names:
             issues.append(f"golden: unknown frame {g.frame}")

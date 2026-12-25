@@ -235,3 +235,20 @@ def test_cmd_diff_breaking_with_bump(repo: Path) -> None:
 def test_cmd_diff_bad_ref(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cmd_diff(repo, "no-such-ref") == 2
     assert "protogen: cannot read defs at no-such-ref" in capsys.readouterr().err
+
+
+def test_cmd_diff_reads_an_old_meta_without_the_link_timing(repo: Path) -> None:
+    """Review 2026-12-25 A1: refs before heartbeat_ms / link_timeout_ms still diff (not on the
+    wire)."""
+    meta = repo / "protocol" / "defs" / "meta.yaml"
+    now = meta.read_text(encoding="utf-8")
+    old = "".join(
+        line
+        for line in now.splitlines(keepends=True)
+        if not line.startswith(("heartbeat_ms", "link_timeout_ms"))
+    )
+    assert old != now
+    meta.write_text(old, encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "old meta")
+    meta.write_text(now, encoding="utf-8")
+    assert cmd_diff(repo, "HEAD") == 0

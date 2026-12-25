@@ -115,6 +115,7 @@ flowchart LR
 - Setting ids unique; defaults within min/max; fixed-point scale representable.
 - Every client message has a role and a route; every telemetry field has a unit.
 - Breaking change (removed/changed field) requires a protocol version bump (`protogen diff` vs last release).
+- Link timing (2026-12-25, review A1): `meta.yaml` `heartbeat_ms` (100) and `link_timeout_ms` (300); `2 × heartbeat_ms < link_timeout_ms`, and the `deadman` setting's default equals `link_timeout_ms`. Emitted as `proto::kHeartbeatMs` / `proto::kLinkTimeoutMs` (`uint16_t`) and `HEARTBEAT_MS` / `LINK_TIMEOUT_MS` in Python; the ESP32's heartbeat (`core::kHeartbeatMs`), the Uno's link-loss watch (`LinkSession::kLinkTimeoutMs`) and the Lite deadman (`kDeadmanMs`) use them. Not on the wire (no version bump); `protogen diff` fills them from today's `meta.yaml` for older refs.
 
 ## Usage
 - `protogen write` regenerates outputs (committed, so firmware builds need no Python).

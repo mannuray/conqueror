@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
 
+#include "generated/cq_protocol.h"
+
 namespace cq {
 
 enum class LinkChange : uint8_t { kNone, kLost, kRestored };
@@ -9,7 +11,7 @@ enum class LinkChange : uint8_t { kNone, kLost, kRestored };
 // Uno-originated request (WIFI/ADMIN reset) resent every 500 ms until ESP_ACK.
 class LinkSession {
  public:
-  static constexpr uint16_t kLinkTimeoutMs = 300;
+  static constexpr uint16_t kLinkTimeoutMs = proto::kLinkTimeoutMs;  // meta.yaml link_timeout_ms (300)
   static constexpr uint16_t kRepeatMs = 500;
 
   // Link watch (every 10 ms): reports alive/dead edges and runs onLinkLost() on a loss.

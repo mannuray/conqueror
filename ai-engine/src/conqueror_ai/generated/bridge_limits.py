@@ -24,3 +24,9 @@ GAME_TURN_CM: Final = 15
 GAME_RUN_AWAY_MS: Final = 3000
 # a close sighting in fewer pictures (the last 1 s) does not block a blind turn (R34.19)
 GAME_CONFIRM_PICS: Final = 2
+# the AI words (with their loose names) the bridge keeps from hello / skill_things
+THING_WORDS_ITEMS: Final = 48
+# loose names one AI word may have
+THING_NAMES_ITEMS: Final = 8
+# one loose name's bytes, as the bridge's Logo keeps it
+THING_NAME_BYTES: Final = 24

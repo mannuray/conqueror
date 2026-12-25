@@ -257,3 +257,17 @@ test("marksColours fills a kept array again: the old picture's colours cleared",
   assert.deepEqual(Array.from(into), [0, 0, 0, 0, 255, 150, 30, 179]);
   assert.deepEqual(Array.from(A.marksColours(new Uint8Array([0, 3]), 2, 1)), Array.from(into));
 });
+
+// Review 2026-12-26 (M6): the page's teach check keeps the bridge's generated bounds (protocol/defs/limits.yaml).
+test("the teach check keeps the generated name bounds", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const h = fs.readFileSync(path.join(__dirname, "../../src/generated/bridge_limits.h"), "utf8");
+  const lim = (name) => Number(h.match(new RegExp(name + " = (\\d+);"))[1]);
+  const names = lim("kThingNamesItems"), bytes = lim("kThingNameBytes");
+  assert.equal(A.teachCheck("a".repeat(bytes), []), null);
+  assert.equal(A.teachCheck("a".repeat(bytes + 1), []), "That word is too long.");
+  const many = (n) => Array.from({ length: n }, (_, i) => "n" + "abcdefghijklmnop"[i]);
+  assert.equal(A.teachCheck("cup", many(names)), null);
+  assert.equal(A.teachCheck("cup", many(names + 1)), "At most " + names + " names.");
+});

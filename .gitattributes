@@ -35,3 +35,7 @@ ai-engine/src/conqueror_ai/generated/bridge_limits.py export-ignore
 protocol/generator/tests/** export-ignore
 logo/tests/** export-ignore
 scripts/tests/** export-ignore
+# 2026-12-25 (design-notes §318): ~15 KB spare was too little - the Uno's tests (as the bridge's above) and the sim's
+# result files are left out too; the code, the specs and the LLDs stay in.
+firmware/uno/test/** export-ignore
+ai-engine/sim/results/** export-ignore

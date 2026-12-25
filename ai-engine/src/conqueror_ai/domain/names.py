@@ -7,10 +7,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from conqueror_ai.domain.vocabulary import Vocabulary
+from conqueror_ai.generated import bridge_limits as lim
 
-MAX_WORDS = 48
-MAX_NAMES = 8
-MAX_NAME_BYTES = 24
+MAX_WORDS = lim.THING_WORDS_ITEMS
+MAX_NAMES = lim.THING_NAMES_ITEMS
+MAX_NAME_BYTES = lim.THING_NAME_BYTES
 NEVER = "person"
 BALL = "ball"
 

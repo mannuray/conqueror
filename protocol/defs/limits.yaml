@@ -2,7 +2,7 @@
 # UART and not part of protocol_version: protogen emits them to the bridge (firmware/esp32/src/generated/
 # bridge_limits.h) and to the engine (ai-engine/src/conqueror_ai/generated/bridge_limits.py), so neither side copies
 # a number. The bridge decides; the engine keeps inside them. The unit is the name's end: _ms, _cm, _bytes, _per_s,
-# _pics, _parts.
+# _pics, _parts, _items.
 rate_deadman_ms:
   value: 300
   doc: no drive_rate / skill_drive for this long and the bridge stops the tracks (the lease deadman)
@@ -30,3 +30,12 @@ game_run_away_ms:
 game_confirm_pics:
   value: 2
   doc: a close sighting in fewer pictures (the last 1 s) does not block a blind turn (R34.19)
+thing_words_items:
+  value: 48
+  doc: the AI words (with their loose names) the bridge keeps from hello / skill_things
+thing_names_items:
+  value: 8
+  doc: loose names one AI word may have
+thing_name_bytes:
+  value: 24
+  doc: one loose name's bytes, as the bridge's Logo keeps it

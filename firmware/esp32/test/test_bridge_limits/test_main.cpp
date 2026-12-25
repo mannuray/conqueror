@@ -6,6 +6,8 @@
 #include "core/game_mode.h"
 #include "core/keep_out.h"
 #include "core/motion_config.h"
+#include "core/thing_list.h"
+#include "logo/thing_names.h"
 #include "core/ws_clients.h"
 #include "core/ws_codec.h"
 #include "generated/bridge_limits.h"
@@ -35,6 +37,12 @@ void test_the_bridge_uses_them() {
   TEST_ASSERT_EQUAL(cq::limits::kGameConfirmPics, cq::core::kConfirmPics);
   cq::core::WsCommand c;
   TEST_ASSERT_EQUAL(cq::limits::kSkillThingBytes + 1, sizeof c.thing);
+  // the AI words and their loose names (review nit 2026-12-25)
+  TEST_ASSERT_EQUAL(cq::limits::kThingWordsItems, cq::core::ThingList::kMaxWords);
+  TEST_ASSERT_EQUAL(cq::limits::kThingNamesItems, cq::core::ThingList::kNameStride);
+  TEST_ASSERT_EQUAL(cq::limits::kThingWordsItems, cq::logo::ThingNames::kMaxWords);
+  TEST_ASSERT_EQUAL(cq::limits::kThingNamesItems, cq::logo::ThingNames::kMaxNames);
+  TEST_ASSERT_EQUAL(cq::limits::kThingNameBytes, cq::logo::ThingNames::kMaxLen);
 }
 
 int main(int, char**) {

@@ -201,14 +201,16 @@ bool httpServerStart() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.server_port = board::kHttpPort;
   cfg.ctrl_port = 32768;
-  cfg.max_open_sockets = 6;  // 4 WS + 2 page loads; lwIP budget: Task 1 Step 6
+  cfg.max_open_sockets = 6;  // 4 WS + 2 page loads; lwIP budget: Task 1 Step 6. R40: > the async jobs (2 pages + 1 Logo)
   cfg.max_uri_handlers = 20;  // Plan N3: + 5 Tank Logo handlers
   cfg.uri_match_fn = httpd_uri_match_wildcard;  // /logo/programs/<name>
   cfg.lru_purge_enable = true;
   cfg.stack_size = 6144;
   cfg.core_id = 0;
   cfg.close_fn = onSockClose;
-  cfg.send_wait_timeout = 1;  // s (default 5): page bodies (I2); WS sockets 100 ms and never written when full (R39.3)
+  // s (default 5): small replies on this task; the page workers' sends wait this per call, bounded in all (R40);
+  // WS sockets 100 ms and never written when full (R39.3)
+  cfg.send_wait_timeout = 1;
   cfg.recv_wait_timeout = 1;
   if (httpd_start(&g_server, &cfg) != ESP_OK) {
     logf("http: start failed");

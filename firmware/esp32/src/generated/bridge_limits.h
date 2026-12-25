@@ -25,6 +25,12 @@ constexpr int16_t kGameTurnCm = 15;
 constexpr uint32_t kGameRunAwayMs = 3000;
 // a close sighting in fewer pictures (the last 1 s) does not block a blind turn (R34.19)
 constexpr uint8_t kGameConfirmPics = 2;
+// the AI words (with their loose names) the bridge keeps from hello / skill_things
+constexpr uint8_t kThingWordsItems = 48;
+// loose names one AI word may have
+constexpr uint8_t kThingNamesItems = 8;
+// one loose name's bytes, as the bridge's Logo keeps it
+constexpr uint16_t kThingNameBytes = 24;
 
 }  // namespace limits
 }  // namespace cq

@@ -4,12 +4,16 @@
 
 #include <stdint.h>
 
+#include "generated/bridge_limits.h"
+
 namespace cq {
 namespace logo {
 
 class ThingNames {
  public:
-  static constexpr uint8_t kMaxWords = 48, kMaxNames = 8, kMaxLen = 24;
+  static constexpr uint8_t kMaxWords = limits::kThingWordsItems, kMaxNames = limits::kThingNamesItems;
+  static_assert(limits::kThingNameBytes <= 255, "kMaxLen is a uint8_t");
+  static constexpr uint8_t kMaxLen = limits::kThingNameBytes;
 
   // words[i] has n_names[i] names, found at names[i * kMaxNames + j]. The word itself resolves too.
   // "person" (as a word or a name) is skipped, never stored: a server's otherwise good list stays usable.

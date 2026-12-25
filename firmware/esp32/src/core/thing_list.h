@@ -6,11 +6,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "generated/bridge_limits.h"
+
 namespace cq {
 namespace core {
 
 struct ThingList {
-  static constexpr uint8_t kMaxWords = 48, kNameStride = 8;
+  static constexpr uint8_t kMaxWords = limits::kThingWordsItems, kNameStride = limits::kThingNamesItems;
   uint8_t n = 0;
   const char* word[kMaxWords] = {};
   uint8_t n_names[kMaxWords] = {};

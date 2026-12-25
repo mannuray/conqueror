@@ -12,7 +12,7 @@ var AiCore = (function () {
   // Words for people, refused when teaching (design-notes §203; the engine's PERSON_WORDS) - a second check.
   var PERSON_WORDS = ("person people human humans kid kids child children baby babies toddler man men woman women boy boys" +
     " girl girls mum mummy mom mommy mother dad daddy father brother sister grandma grandpa granny me").split(" ");
-  var MAX_NAMES = 8, MAX_BYTES = 24;
+  var MAX_NAMES = 8, MAX_BYTES = 24;  // the bridge's limits.yaml (a test keeps them equal)
   var WORD_RE = /^[a-z][a-z -]*$/;
 
   function squeeze(s) { return String(s).toLowerCase().split(/\s+/).filter(Boolean).join(" "); }

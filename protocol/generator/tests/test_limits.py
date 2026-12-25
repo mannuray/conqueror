@@ -25,6 +25,9 @@ VALUES = {
     "game_turn_cm": 15,
     "game_run_away_ms": 3000,
     "game_confirm_pics": 2,
+    "thing_words_items": 48,
+    "thing_names_items": 8,
+    "thing_name_bytes": 24,
 }
 
 

@@ -58,7 +58,10 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
   m_out.ack(fd, id);
   m_out.all(core::jsonLogoStarted(m_out.buf(), m_out.cap(), m_tel.nextEventSeq(), m_tel.tankMs(), m_name,
                                   m_out.clients().name(fd)));
-  const uint16_t refused = m_h.game_start != nullptr ? m_h.game_start(m_prog.game, now) : 0;  // R34: the lock, the cap
+  // R34: the lock, the cap. Review 2026-12-25 F2: fails closed - a game program without the game hooks is refused.
+  const uint16_t refused = m_prog.game && !gameWired()       ? kErrNoGame
+                           : m_h.game_start != nullptr ? m_h.game_start(m_prog.game, now)
+                                                       : 0;
   if (refused != 0) endWith(refused, now);
 }
 
@@ -77,6 +80,12 @@ void LogoController::onKeptAway(uint32_t now) {
   if (!m_running || m_skill_id < 0) return;
   endLease(true, core::LeaseEnd::kEnded, core::EndReason::kDone, now);
   if (m_running) handle(m_rc.onSkillEnd(logo::SkillEnd::kDone, now), now);
+}
+
+bool LogoController::gameWired() const {
+  return m_h.game_start != nullptr && m_h.game_ready != nullptr && m_h.game_caught != nullptr &&
+         m_h.game_end != nullptr && m_h.game_backing != nullptr && m_h.game_escaping != nullptr &&
+         m_h.game_cap != nullptr;
 }
 
 void LogoController::endWith(uint16_t code, uint32_t now) {

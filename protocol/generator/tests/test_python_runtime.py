@@ -86,6 +86,7 @@ def test_registry_and_tables() -> None:
     assert generated.ERRORS["NOT_OWNER"].code == "COMMAND_3001"
     assert generated.SettingId.DEADMAN == 15
     assert generated.BAUD == 250000
+    assert (generated.HEARTBEAT_MS, generated.LINK_TIMEOUT_MS) == (100, 300)  # review 2026-12-25 A1
 
 
 def _golden(i: int) -> bytes:

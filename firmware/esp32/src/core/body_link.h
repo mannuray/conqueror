@@ -17,7 +17,7 @@
 namespace cq {
 namespace core {
 
-constexpr uint32_t kHeartbeatMs = 100;
+constexpr uint32_t kHeartbeatMs = proto::kHeartbeatMs;  // meta.yaml heartbeat_ms (100)
 constexpr uint32_t kHelloRetryMs = 1000;
 constexpr uint32_t kUnoSilentMs = 1000;  // synced Uno silent this long -> re-handshake
 constexpr uint32_t kStopResendMs = 50;
@@ -100,6 +100,7 @@ class BodyLink {
   // R34: the one exit every DRIVE takes (the stick and the motion service) asks the game's gate; a refused DRIVE goes
   // out as zeros (the stream stays alive), an allowed one may be clamped (the game's cap). nullptr: no gate.
   using DriveGateFn = bool (*)(void* ctx, int8_t& v, int8_t& w, proto::Source src);
+  bool hasDriveGate() const { return m_gate != nullptr; }  // game mode needs it (review 2026-12-25 F2)
   void setDriveGate(DriveGateFn fn, void* ctx) {
     m_gate = fn;
     m_gate_ctx = ctx;

@@ -18,8 +18,8 @@ constexpr const gen::EngineWord& engineWord(AskQ q) { return gen::kAsks[static_c
 constexpr const gen::EngineWord& engineWord(SkillKind k) { return gen::kSkills[static_cast<uint8_t>(k)]; }
 // The engine words' questions carry the run: a 1 s answer, a list or an ack
 constexpr bool isMapAsk(AskQ q) { return engineWord(q).run; }
-// FACE / ESCAPE / FOLLOW: their input is the person (generated last in SkillKind)
-constexpr bool isGameWord(SkillKind k) { return engineWord(k).person; }
+// FACE / ESCAPE / FOLLOW: the word table's game flag (every person word is one, Tank Logo LLD §27.10)
+constexpr bool isGameWord(SkillKind k) { return gen::kWords[engineWord(k).word].game; }
 // A move carries the LOOKFOR thing; the new moves (no value) end through ENDED, never the program for not getting
 // there (Tank Logo LLD §29.3); LOOKSTILL / CHECK give a value.
 constexpr bool carriesLookFor(SkillKind k) { return engineWord(k).look_for; }

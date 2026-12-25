@@ -11,6 +11,8 @@ int8_t absI8(int8_t v) { return v < 0 ? static_cast<int8_t>(-v) : v; }
 }  // namespace
 
 uint16_t GameController::onRunStart(bool game, uint32_t now) {
+  // Review 2026-12-25 F2: the keep-out and the cap live in the drive gate - never a game without it (fails closed).
+  if (game && (m_h.drive_gated == nullptr || !m_h.drive_gated())) return kErrNoCap;
   const bool people = m_h.people != nullptr && m_h.people();
   switch (m_mode.startRun(game, people, m_cap, now)) {
     case core::GameMode::Start::kHeld: return kErrHeld;  // review I2: held until a STOP (design-notes §236)

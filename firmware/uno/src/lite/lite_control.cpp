@@ -3,6 +3,7 @@
 #include "domain/lite/drive_pipeline_lite.h"
 #include "domain/lite/encoder_lite.h"
 #include "domain/ui/catalogues.h"
+#include "generated/cq_protocol.h"
 #include "lite/lite_app.h"
 #include "lite/lite_tasks.h"
 #include "ports/clock.h"
@@ -12,7 +13,7 @@ namespace cq {
 namespace lite {
 
 namespace {
-constexpr uint16_t kDeadmanMs = 300;      // full default (setting 15)
+constexpr uint16_t kDeadmanMs = proto::kLinkTimeoutMs;  // meta.yaml link_timeout_ms = setting 15's default
 constexpr uint16_t kIrHandbackMs = 3000;  // full default (setting 19)
 IrController g_ir;
 bool g_ir_driving = false;  // an IR drive key is held (its release frees the stall / runaway latch)

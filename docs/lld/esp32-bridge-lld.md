@@ -4279,6 +4279,13 @@ classDiagram
 **Tests:** a lone 15 cm sighting lets a blind turn pass (sonar clear); a 2-picture one holds; a message without
 `pics` holds (confirmed); the codec reads `pics` and refuses out-of-range values.
 
+### R34.20 Game mode fails closed (2026-12-25, review F2; Tank Logo LLD §27.10)
+- `GameController::Hooks::drive_gated` (wired to `BodyLink::hasDriveGate` in `link_task.cpp` and `host_bridge.cpp`):
+  a game run with no drive gate is refused **7060** before game mode leaves Off - the keep-out and the cap live in
+  the gate. `BodyLink`'s null gate still allows a DRIVE (non-game runs, tests).
+- `LogoController` refuses a game program with **7060** when any game hook is unset (`gameWired()`); before, a null
+  `game_start` started the game program as a non-game.
+
 ## R35. The engine words on the wire (Spec 11 Part 2; design-notes §274, §275; Tank Logo LLD §29, AI engine LLD §29 — approved 2026-12-07)
 
 The words, their kinds and their ends are listed once, in Tank Logo LLD §29.2-§29.3. This section is the wire and

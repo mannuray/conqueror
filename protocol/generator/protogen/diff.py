@@ -7,6 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import yaml
+
 from .loader import DEFS_FILES, load
 from .model import Field, Frame, ProtocolModel
 
@@ -126,8 +128,25 @@ def _load_ref(root: Path, ref: str, tmp: Path) -> ProtocolModel:
             capture_output=True,
             text=True,
         ).stdout
+        if stem == "meta":
+            text = _with_link_timing(text, root)
         (tmp / f"{stem}.yaml").write_text(text, encoding="utf-8")
     return load(tmp)
+
+
+# meta.yaml keys added after older refs, never on the wire: an old ref takes today's values
+# (review 2026-12-25 A1)
+LATER_META_KEYS = ("heartbeat_ms", "link_timeout_ms")
+
+
+def _with_link_timing(text: str, root: Path) -> str:
+    old = yaml.safe_load(text)
+    if all(k in old for k in LATER_META_KEYS):
+        return text
+    now = yaml.safe_load((root / "protocol" / "defs" / "meta.yaml").read_text(encoding="utf-8"))
+    for k in LATER_META_KEYS:
+        old.setdefault(k, now[k])
+    return yaml.safe_dump(old)
 
 
 def cmd_diff(root: Path, ref: str) -> int:

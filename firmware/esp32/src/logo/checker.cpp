@@ -116,7 +116,7 @@ void Checker::visitCall(Node* n, int16_t def, const Caps& caps, CheckResult& r) 
   libraryWords(w, n, caps);
   if (is(w.name, "OUTPUT") && def < 0) error(7026, n->tok);
   if (is(w.name, "BLOCKED?")) r.handles_obstacles = true;
-  if (isGameWord(w.name)) r.game = true;  // Tank Logo LLD §27.2: anywhere in the program
+  if (w.game) r.game = true;  // Tank Logo LLD §27.2 / §27.10: anywhere in the program, the generated flag
   if (is(w.name, "PLAY") && n->first != nullptr && n->first->kind == NodeKind::kList) checkNotes(n->first);
   checkTemplateWord(w, n);
   uint8_t i = 0;
@@ -167,10 +167,6 @@ bool Checker::personAsked(const gen::WordSpec& w, bool person, CheckResult& r) {
   if (!person || !(is(w.name, "SEE?") || is(w.name, "HOWFAR"))) return false;
   r.game = true;
   return true;
-}
-
-bool Checker::isGameWord(const char* name) {
-  return is(name, "CAUGHT?") || is(name, "FACE") || is(name, "ESCAPE") || is(name, "FOLLOW");
 }
 
 // 7062: a written word at a person place (FACE / ESCAPE / FOLLOW) that is not one of the person words.

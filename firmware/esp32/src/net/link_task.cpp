@@ -298,6 +298,7 @@ bool gameSound(uint8_t id) {
 void wireGame() {
   app::GameController::Hooks g;
   g.people = [] { return g_skills.people(); };
+  g.drive_gated = [] { return g_link.hasDriveGate(); };  // F2: no gate, no game
   g.server = [] { return g_skills.server(); };
   g.new_id = [] { return g_skills.newId(); };
   g.event_seq = [] { return g_tel.nextEventSeq(); };

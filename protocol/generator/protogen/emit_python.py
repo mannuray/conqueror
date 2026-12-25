@@ -84,6 +84,8 @@ def emit_python(model: ProtocolModel) -> str:
         f"SYNC = 0x{m.sync:02X}",
         f"MAX_PAYLOAD = {m.max_payload}",
         f"BAUD = {m.baud}",
+        f"HEARTBEAT_MS = {m.heartbeat_ms}",
+        f"LINK_TIMEOUT_MS = {m.link_timeout_ms}",
     ]
     for e in model.enums:
         lines += _enum(e)

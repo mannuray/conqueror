@@ -162,6 +162,8 @@ class Meta(BaseModel):
     crc_poly: int
     crc_init: int
     baud: int
+    heartbeat_ms: int
+    link_timeout_ms: int
 
 
 class ProtocolModel(BaseModel):

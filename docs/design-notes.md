@@ -5270,3 +5270,14 @@ each fix with a test seen failing first unless noted:
   `meta.yaml`, with `2 × heartbeat < link timeout` and deadman default = link timeout. Tank Logo LLD §26.3 / §27.10,
   bridge LLD R34.20, protocol-generator LLD.
 - Held back: BLOCKED as a pulse (uno A1) - it changes how moves end at walls; floor check first.
+- Deep review of the branch (fresh reviewer, 2026-12-25): two real defects, both fixed with a test seen failing:
+  (1) the Lite's new stop < slow rule broke loading - `load()` replays stop before slow and measured a saved stop
+  against the default slow, so a saved stop ≥ 50 wiped every Lite setting at power-on; the order is now checked on
+  the loaded pair (`test_a_saved_stop_above_the_default_slow_loads`); (2) list compares (`=` / `<>`, MEMBER? into
+  nested lists) and SENTENCE's second list were not charged to the slice (`ListCompare` counts its steps;
+  `test_comparing_big_lists_is_charged_to_the_slice`: 0 of 450 000 compared cells counted before).
+  Left as minors: the game skills' wall-clock timers (ESCAPE's start wait, run tries, FACE / FOLLOW `seconds`) still
+  run through a stale gap, so a ~1 s camera gap can end ESCAPE NO_WAY; `moves:` defaults to false for a future word
+  that is neither a skill nor an encoder word; a STOP's answer is dropped if the Uno's ack beats a lost socket
+  open, and waiters are not cleared on close (before this branch); `EngineWord.game` vs `WordSpec.game` naming;
+  `Places.changed` no longer read.

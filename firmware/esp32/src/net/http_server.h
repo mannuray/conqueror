@@ -16,6 +16,7 @@ httpd_handle_t httpServer();
 bool wsSend(int fd, const char* json, size_t len);  // false: out queue full (counted)
 bool wsClose(int fd);  // reap / OTA: close a WS session; false = not a live WS session (no kWsClose follows)
 uint32_t wsDropped();
+void wsKick();  // R39.3: link task, every 100 ms - a stuck client's held message is tried again
 
 }  // namespace net
 }  // namespace cq

@@ -33,6 +33,7 @@
 #include "core/ws_json.h"
 #include "core/ws_json_skill.h"
 #include "net/app_settings.h"
+#include "net/http_server.h"
 #include "net/log.h"
 #include "net/logo_worker.h"
 #include "net/psram.h"
@@ -137,6 +138,7 @@ void linkTask(void*) {
     if (now - last_publish >= 100) {
       last_publish = now;
       publishStatus();
+      wsKick();  // R39.3: a held message (a stuck client) tried again
     }
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(board::kLinkTickMs));
   }

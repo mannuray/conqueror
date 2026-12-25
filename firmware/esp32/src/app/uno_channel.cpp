@@ -3,8 +3,8 @@
 namespace cq {
 namespace app {
 
+// Any fd may wait (review 2026-12-25): its open may still be queued behind the STOP; Replies only sends to a client.
 void UnoChannel::waitStop(int fd, int32_t id) {
-  if (!m_out.clients().contains(fd)) return;
   if (m_stop_n < kMaxStopWaiters) {
     m_stop_waiters[m_stop_n++] = Waiter{fd, id};
   } else {

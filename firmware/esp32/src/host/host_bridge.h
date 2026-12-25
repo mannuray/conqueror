@@ -7,6 +7,12 @@
 
 #include <string>
 
+#include "app/command_router.h"
+#include "app/game_controller.h"
+#include "app/logo_controller.h"
+#include "app/motion_controller.h"
+#include "app/settings_controller.h"
+#include "app/uno_event_router.h"
 #include "host/host_body.h"
 
 namespace cq {
@@ -28,6 +34,17 @@ bool bridgeEngineReady();  // the engine's hello came and its things list is in
 bool bridgeBodyReady();  // the Uno said hello and its telemetry flows (a run before is refused BODY_OFFLINE)
 bool bridgeRunning();
 HostBody& bridgeBody();
+// R39.2: the hooks the wiring set, for the test that pins it (every slot set, the drive gate in place).
+struct WiringView {
+  const app::GameController::Hooks* game;
+  const app::LogoController::Hooks* logo;
+  const app::CommandRouter::GameHooks* router_game;
+  const app::MotionController::Hooks* motion;
+  const app::SettingsController::Hooks* settings;
+  const app::UnoEventRouter::Sinks* events;
+  bool drive_gate;
+};
+WiringView bridgeWiring();
 
 }  // namespace host
 }  // namespace cq

@@ -40,6 +40,7 @@ class MotionController {
       : m_out(out), m_log(log), m_link(link), m_tel(tel), m_motion(owner) {}
   void begin();  // counts per metre and roll-on from flash
   void setHooks(const Hooks& h) { m_h = h; }
+  const Hooks& hooks() const { return m_h; }  // R39.2: the wiring pin test
   void onTurn(int fd, int32_t id, const core::WsCommand& c, uint32_t now);
   void onDriveRate(int fd, const core::WsCommand& c, uint32_t now);
   void onMove(int fd, int32_t id, const core::WsCommand& c, uint32_t now);

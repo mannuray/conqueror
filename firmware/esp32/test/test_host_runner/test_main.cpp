@@ -80,6 +80,20 @@ void telem(int dist_mm) {
                                 ",\"x_mm\":0,\"y_mm\":0}", g_t);
 }
 
+// R39.2: every slot of a hook struct (function pointers only) is set.
+template <typename T>
+int unsetSlots(const T* hooks) {
+  using Fn = void (*)();
+  static_assert(sizeof(T) % sizeof(Fn) == 0, "a hook struct holds function pointers only");
+  int unset = 0;
+  for (size_t i = 0; i < sizeof(T) / sizeof(Fn); ++i) {
+    Fn f = nullptr;
+    memcpy(&f, reinterpret_cast<const unsigned char*>(hooks) + i * sizeof(Fn), sizeof(Fn));
+    if (f == nullptr) ++unset;
+  }
+  return unset;
+}
+
 }  // namespace
 
 void setUp() {
@@ -281,6 +295,19 @@ void test_check_json_is_the_tanks_check_reply() {
   TEST_ASSERT_TRUE_MESSAGE(json.find("7070") != std::string::npos, json.c_str());
 }
 
+// R39.2: the wiring the tank shares sets every game hook, every hook the game's safety goes through, and the drive
+// gate - a hook can no longer be left unwired on one side.
+void test_the_wiring_sets_every_hook_and_the_drive_gate() {
+  const host::WiringView w = host::bridgeWiring();
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.game), "GameController hooks");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.logo), "LogoController hooks");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.router_game), "CommandRouter game hooks");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.motion), "MotionController hooks");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.settings), "SettingsController hooks");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.events), "UnoEventRouter sinks");
+  TEST_ASSERT_TRUE_MESSAGE(w.drive_gate, "the drive gate");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_stdio_link_round_trip);
@@ -295,5 +322,6 @@ int main(int, char**) {
   RUN_TEST(test_look_sends_the_camera_to_the_sim);
   RUN_TEST(test_the_body_is_ready_after_the_uno_hello);
   RUN_TEST(test_check_json_is_the_tanks_check_reply);
+  RUN_TEST(test_the_wiring_sets_every_hook_and_the_drive_gate);
   return UNITY_END();
 }

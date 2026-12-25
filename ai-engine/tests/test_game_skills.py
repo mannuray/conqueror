@@ -1482,3 +1482,96 @@ def test_pass_plan_on_walled_in_spots_is_quick() -> None:
     took = time.perf_counter() - t
     assert p is not None and p.side == 1 and p.arc_deg == 165.0  # through the tunnel, as before the check
     assert took < 0.1, f"{took * 1e3:.0f} ms"
+
+
+# ---- the timers count only fresh time (LLD §36, design-notes §316 minor): a camera gap is not waiting
+GAP_TICKS = 12  # ~1.2 s stale: over LOST_S / START_WAIT_S / RUN_START_S, under STALE_GIVE_UP_S
+
+
+def _fresh_input(person: PersonEst | None, t_s: float, ok: bool = True) -> SkillInput:
+    t_us = round(t_s * 1e6)
+    snap = RoomMap().snapshot(t_us, Pose(t_us, 0.0, 0.0, 0.0, 0.0, 0.0), False, True)
+    return make_input(at=(0.0, 0.0, 0.0), snap=snap, map_ok=ok, person=person)
+
+
+def test_escape_start_wait_counts_only_fresh_time() -> None:
+    skill = EscapeSkill(LIM, 0.80)
+    t = T0_S
+    assert skill.tick(t, _fresh_input(None, t)).cmd == STOP  # the start: nobody yet, it waits
+    for _ in range(GAP_TICKS):  # a camera gap
+        t += LIM.dt_s
+        assert skill.tick(t, _fresh_input(None, t, ok=False)).result is None
+    t += LIM.dt_s
+    out = skill.tick(t, _fresh_input(None, t))  # fresh again, the person's picture not in yet
+    assert out.result is None and out.cmd == STOP, out.result
+    t += LIM.dt_s
+    near = PersonEst(True, 0.4, 0.0, 0, 0.9, round(t * 1e6))
+    out = skill.tick(t, _fresh_input(near, t))
+    assert out.result is None and skill.state == "back"
+
+
+class _TurnsAndResumes:
+    """A run's route skill that turns; after a stale map it starts again from standing (one STOP), as the
+    real route skills do."""
+
+    def __init__(self) -> None:
+        self.phase, self.paused = "drive", False
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        if not inp.map_ok:
+            self.paused = True
+            return SkillOut(STOP, None)
+        if self.paused:
+            self.paused = False
+            return SkillOut(STOP, None)
+        return SkillOut(Command(0.0, LIM.spin_dps), None)
+
+
+def test_escape_run_try_interrupted_by_a_stale_gap_is_not_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    made: list[_TurnsAndResumes] = []
+
+    def make(*a: object, **k: object) -> _TurnsAndResumes:
+        made.append(_TurnsAndResumes())
+        return made[-1]
+
+    monkeypatch.setattr(game_skills, "RouteFollower", make)
+    i = first(play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=10.0), "run")
+    made.clear()
+    gap = (i + 3, i + 3 + GAP_TICKS)
+    p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=(gap[1] + 4) * LIM.dt_s, stale=gap)
+    assert first(p, "run") == i and p.result is None
+    # the same try after the gap (it stood ~0.1 s of fresh time, not 1.3 s): never the next option's turn
+    assert set(p.states[i:]) == {"run"} and len(made) == 1
+
+
+def test_follow_seconds_count_only_fresh_time() -> None:
+    p = play(FollowSkill(LIM, 2.0, 1.0), (0.9 + FRONT_M, 0.0), limit_s=6.0, stale=(5, 5 + GAP_TICKS))
+    assert p.result == Result.DONE
+    assert len(p.cmds) == pytest.approx(21 + GAP_TICKS, abs=2)  # 2 s of fresh time, the gap on top
+
+
+def test_face_watch_counts_only_fresh_time() -> None:
+    skill = FaceSkill(LIM)
+    t = T0_S
+    seen = PersonEst(True, 1.0, 0.0, 0, 0.9, round(t * 1e6))
+    assert skill.tick(t, _fresh_input(seen, t)).result is None  # facing them: watch FACE_MIN_S
+    for _ in range(GAP_TICKS):
+        t += LIM.dt_s
+        skill.tick(t, _fresh_input(seen, t, ok=False))
+    t += LIM.dt_s
+    seen = replace(seen, t_us=round(t * 1e6))
+    assert skill.tick(t, _fresh_input(seen, t)).result is None  # 0.1 s of fresh watching, not 1.3 s
+
+
+def test_orbit_waits_lost_s_of_fresh_time_for_its_sighting() -> None:
+    r = PASS_M + LIM.body_half_w_m
+    t = T0_S
+    after = round(10 * T0_S * 1e6)  # every sighting here is from before the turn: not new enough
+    o = OrbitSkill(LIM, PassPlan((1.0, 0.0), r, 1, 90.0, (1.0, -r, -math.pi / 2)), 90.0, after)
+    old = PersonEst(True, 1.0, 0.0, 0, 0.9, round(T0_S * 1e6))
+    assert o.tick(t, _fresh_input(old, t)).result is None
+    for _ in range(GAP_TICKS):
+        t += LIM.dt_s
+        o.tick(t, _fresh_input(old, t, ok=False))
+    t += LIM.dt_s
+    assert o.tick(t, _fresh_input(old, t)).result is None

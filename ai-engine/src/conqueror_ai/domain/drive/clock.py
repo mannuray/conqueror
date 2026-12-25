@@ -26,6 +26,7 @@ class SkillClock:
         self.lim = lim
         self.dt = lim.dt_s  # the time since the last tick, clamped at MAX_TICK_S (the ramp's)
         self.gap_s = lim.dt_s  # ... the same, not clamped (the games' unseen time counts it all)
+        self.fresh_s = 0.0  # the time of the ticks that could see, summed: the games' timers (LLD §36)
         self._last_s: float | None = None
         self._stale_t0: float | None = None
 
@@ -46,6 +47,7 @@ class SkillClock:
         """The stale rule: ok - the map, the pose and a snapshot are there."""
         if ok:
             self._stale_t0 = None
+            self.fresh_s += self.gap_s  # a stale gap adds only the one tick that ends it
             return Seeing.OK
         if self._stale_t0 is None:
             self._stale_t0 = now_s

@@ -14,7 +14,8 @@
 #   does             - what the tank does (motion maps onto the bridge's motion service; nothing new on the Uno)
 #   needs            - encoders | ai (the word is refused with the matching error when the need is not met)
 #   moves            - true: the word moves the tank, its camera or where it may go - never inside LAUNCH (7057,
-#                      Tank Logo LLD §26.3). Required of every skill word and every word that needs the encoders
+#                      Tank Logo LLD §26.3). Every command says true or false (a forgotten one fails logogen,
+#                      LLD §34); true is required of every skill word and every word that needs the encoders
 #   game             - a game word: using it anywhere makes the program a game run (child-play envelope + keep-out,
 #                      Tank Logo LLD §27.10). Every word with a person input is one (game: false is refused); a word
 #                      without one says game: true (CAUGHT?)
@@ -116,6 +117,7 @@ words:
     level: 1
     kind: command
     group: flow
+    moves: false
     inputs: [{name: seconds, type: number, unit: s, range: [0, 60]}]
     does: pause (decimals allowed); see also WAIT UNTIL (level 2)
     help: wait that many seconds
@@ -132,6 +134,7 @@ words:
     level: 1
     kind: command
     group: show
+    moves: false
     inputs: [{name: colour, type: colour}]
     does: sets the tank's light (a colour word or a list [r g b], 0-255 each)
     help: change the light
@@ -140,6 +143,7 @@ words:
     level: 1
     kind: command
     group: show
+    moves: false
     does: a short beep
     help: beep once
     example: BEEP
@@ -147,6 +151,7 @@ words:
     level: 1
     kind: command
     group: show
+    moves: false
     inputs: [{name: sound, type: sound}]
     does: plays a sound from the tank's catalogue (presets.sound)
     help: play a sound
@@ -219,6 +224,7 @@ words:
     level: 2
     kind: command
     group: show
+    moves: false
     inputs: [{name: notes, type: notes}]
     does: plays the notes one after another (TONE frames)
     help: play a tune
@@ -227,6 +233,7 @@ words:
     level: 2
     kind: command
     group: show
+    moves: false
     inputs: [{name: words, type: text}]
     does: the page shows the text and speaks it; nothing happens on the tank
     help: say something
@@ -900,6 +907,7 @@ words:
     level: 2
     kind: command
     group: flow
+    moves: false
     inputs: [{name: code, type: number}, {name: thing, type: any}]
     library_only: true
     does: ends the tank's own FIND, WANDER or EXPLORE with an error (only the tank's own procedures)

@@ -391,6 +391,7 @@ def _person_word(**extra: object) -> dict[str, object]:
         "kind": "command",
         "level": 2,
         "group": "move",
+        "moves": False,
         "inputs": person,
         **extra,
     }
@@ -456,6 +457,20 @@ def test_an_encoder_word_that_does_not_say_it_moves_is_refused() -> None:
 
 
 def test_the_colour_group_no_longer_decides_moves() -> None:
-    word = {"name": "WIGGLE", "kind": "command", "level": 1, "group": "move"}
+    word = {"name": "WIGGLE", "kind": "command", "level": 1, "group": "move", "moves": False}
     (wiggle,) = model._load_words([word])  # pyright: ignore[reportPrivateUsage]
     assert not wiggle.moves
+
+
+def test_a_command_that_does_not_say_moves_is_refused() -> None:  # design-notes §316 minor, LLD §34
+    word = {"name": "BLINK", "kind": "command", "level": 1, "group": "show"}
+    with pytest.raises(ValueError, match="BLINK: a command must say moves: true or false"):
+        model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    (blink,) = model._load_words([{**word, "moves": False}])  # pyright: ignore[reportPrivateUsage]
+    assert not blink.moves
+
+
+def test_a_reporter_needs_no_moves() -> None:
+    word = {"name": "TILT", "kind": "reporter", "level": 1, "group": "sense"}
+    (tilt,) = model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    assert not tilt.moves

@@ -243,15 +243,19 @@ def _game(name: str, raw: dict[str, Any], inputs: list[Input]) -> bool:
 
 
 def _moves(name: str, raw: dict[str, Any], wire: Wire | None, needs: list[str]) -> bool:
-    """`moves: true` in words.yaml (Tank Logo LLD §26.3) - required of every skill word and every word that needs the
-    encoders, so a new moving word is never allowed inside LAUNCH by mistake. Not guessed from the colour group."""
-    moves = raw.get("moves", False)
+    """`moves:` in words.yaml (Tank Logo LLD §26.3, §34): true is required of every skill word and every word that
+    needs the encoders, so a new moving word is never allowed inside LAUNCH by mistake; every command says true or
+    false (a forgotten field fails here, design-notes §316). Not guessed from the colour group."""
+    said = raw.get("moves")
+    moves = False if said is None else said
     if not isinstance(moves, bool):
         raise TypeError(f"{name}: moves must be true or false")
     if wire is not None and wire.msg == "skill" and not moves:
         raise ValueError(f"{name}: a skill word must say moves: true")
     if "encoders" in needs and not moves:
         raise ValueError(f"{name}: a word that needs the encoders must say moves: true")
+    if said is None and raw.get("kind") == "command":
+        raise ValueError(f"{name}: a command must say moves: true or false")
     return moves
 
 

@@ -33,5 +33,5 @@ firmware/esp32/test/** export-ignore
 ai-engine/src/conqueror_ai/generated/logo_wire.py export-ignore
 ai-engine/src/conqueror_ai/generated/bridge_limits.py export-ignore
 protocol/generator/tests/** export-ignore
-logo/generator/tests/** export-ignore
+logo/tests/** export-ignore
 scripts/tests/** export-ignore

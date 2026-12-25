@@ -95,7 +95,38 @@ void test_a_stuck_client_is_held_not_waited_on() {
   TEST_ASSERT_EQUAL(0, net.sends_to_stuck);  // no blocking send
   TEST_ASSERT_TRUE(s.holding());
   TEST_ASSERT_EQUAL(0, static_cast<int>(net.closed.size()));  // not closed on the first full socket
-  TEST_ASSERT_EQUAL(0, static_cast<int>(net.sent.size()));   // order kept: nothing goes before it
+  // deep review 2026-12-25: only that client waits - the others (STOP answers, the engine's asks) go on
+  TEST_ASSERT_EQUAL(1, static_cast<int>(net.sent.size()));
+  TEST_ASSERT_EQUAL_STRING("4:b", net.sent[0].c_str());
+}
+
+void test_a_held_client_keeps_its_own_order() {
+  net.stuck_fd = 3;
+  put(3, "a");
+  put(4, "b");
+  put(3, "c");
+  s.pass(port(), 0);
+  net.stuck_fd = -1;
+  s.pass(port(), 20);
+  TEST_ASSERT_EQUAL(3, static_cast<int>(net.sent.size()));
+  TEST_ASSERT_EQUAL_STRING("4:b", net.sent[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("3:a", net.sent[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("3:c", net.sent[2].c_str());
+  TEST_ASSERT_FALSE(s.holding());
+}
+
+void test_a_client_holding_more_than_it_may_is_closed() {
+  net.stuck_fd = 3;
+  for (int i = 0; i <= cq::core::kWsHeldPerClient; ++i) put(3, "x");
+  put(4, "b");
+  s.pass(port(), 0);
+  s.pass(port(), 0);  // more messages than one pass takes
+  TEST_ASSERT_EQUAL(1, static_cast<int>(net.closed.size()));
+  TEST_ASSERT_EQUAL(3, net.closed[0]);
+  TEST_ASSERT_EQUAL(static_cast<unsigned>(cq::core::kWsHeldPerClient + 1), s.dropped());
+  TEST_ASSERT_EQUAL_STRING("4:b", net.sent[0].c_str());
+  TEST_ASSERT_EQUAL(cq::core::kWsHeldPerClient + 2, static_cast<int>(net.done));  // every ring item back
+  TEST_ASSERT_FALSE(s.holding());
 }
 
 void test_a_held_message_goes_first_when_the_client_recovers() {
@@ -106,8 +137,8 @@ void test_a_held_message_goes_first_when_the_client_recovers() {
   net.stuck_fd = -1;
   TEST_ASSERT_EQUAL(static_cast<int>(WsSender::Pass::kDrained), static_cast<int>(s.pass(port(), 40)));
   TEST_ASSERT_EQUAL(2, static_cast<int>(net.sent.size()));
-  TEST_ASSERT_EQUAL_STRING("3:a", net.sent[0].c_str());
-  TEST_ASSERT_EQUAL_STRING("4:b", net.sent[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("4:b", net.sent[0].c_str());  // went in the first pass
+  TEST_ASSERT_EQUAL_STRING("3:a", net.sent[1].c_str());
   TEST_ASSERT_FALSE(s.holding());
 }
 
@@ -126,7 +157,7 @@ void test_a_client_stuck_past_the_limit_is_closed_and_the_others_are_served() {
   TEST_ASSERT_EQUAL(1, static_cast<int>(net.closed.size()));
   TEST_ASSERT_EQUAL(3, net.closed[0]);
   TEST_ASSERT_EQUAL(0, net.sends_to_stuck);
-  TEST_ASSERT_EQUAL(2, static_cast<int>(net.sent.size()));  // fd 4's two, in order
+  TEST_ASSERT_EQUAL(2, static_cast<int>(net.sent.size()));  // fd 4's two, in order (in the first pass)
   TEST_ASSERT_EQUAL_STRING("4:d", net.sent[1].c_str());
   TEST_ASSERT_EQUAL(2u, s.dropped());  // fd 3's two
   TEST_ASSERT_EQUAL(4, static_cast<int>(net.done));  // every ring item given back
@@ -171,6 +202,8 @@ int main() {
   RUN_TEST(test_messages_go_out_in_order);
   RUN_TEST(test_a_stuck_client_is_held_not_waited_on);
   RUN_TEST(test_a_held_message_goes_first_when_the_client_recovers);
+  RUN_TEST(test_a_held_client_keeps_its_own_order);
+  RUN_TEST(test_a_client_holding_more_than_it_may_is_closed);
   RUN_TEST(test_a_client_stuck_past_the_limit_is_closed_and_the_others_are_served);
   RUN_TEST(test_a_closed_client_s_held_message_is_dropped);
   RUN_TEST(test_a_failed_send_closes_the_client_and_the_others_are_served);

@@ -458,6 +458,25 @@ void test_the_learned_coast_waits_while_a_program_runs() {
   TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_coast.size()));
 }
 
+// Deep review 2026-12-25: a phone's stick drives the tracks without a primitive or a program - still no flash write
+// (it stalls both cores), until the tracks stop.
+void test_the_learned_coast_waits_while_the_tracks_turn() {
+  syncedWithEncoders();
+  doneTurn(100);
+  uint8_t f[64];
+  proto::TelemFastMsg t{};
+  t.pwm_l = 40;
+  t.pwm_r = 40;
+  unoSends(f, cqtest::frame(t, 3, f), 200);
+  mc->tick(app::MotionController::kLearnedSaveGapMs + 10);
+  TEST_ASSERT_EQUAL(0, static_cast<int>(fakes::world().saved_coast.size()));
+  t.pwm_l = 0;
+  t.pwm_r = 0;
+  unoSends(f, cqtest::frame(t, 4, f), 300);
+  mc->tick(app::MotionController::kLearnedSaveGapMs + 20);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_coast.size()));
+}
+
 void test_logo_move_starts_without_a_reply_and_its_end_reaches_the_program() {
   syncedWithEncoders();
   logoHooks();
@@ -682,6 +701,7 @@ int main() {
   RUN_TEST(test_a_cancelled_turn_learns_nothing);
   RUN_TEST(test_many_turns_write_the_coast_at_most_once_per_gap);
   RUN_TEST(test_the_learned_coast_waits_while_a_program_runs);
+  RUN_TEST(test_the_learned_coast_waits_while_the_tracks_turn);
   RUN_TEST(test_a_failed_learned_save_waits_a_whole_gap);
   RUN_TEST(test_a_learned_roll_on_is_saved_later);
   RUN_TEST(test_begin_loads_the_gyro_scale_and_calib_shows_it);

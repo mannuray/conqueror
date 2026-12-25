@@ -115,6 +115,7 @@ void publishStatus() {
   s.frames_tx = g_link.stats().frames_tx;
   s.frames_rx = g_link.stats().frames_rx;
   s.bad_crc = g_link.parserStats().bad_crc;
+  s.bad_decode = g_link.stats().bad_decode;
   s.tx_dropped = g_tx.dropped();
   s.logo_running = g_logo->running();
   portENTER_CRITICAL(&g_status_mux);

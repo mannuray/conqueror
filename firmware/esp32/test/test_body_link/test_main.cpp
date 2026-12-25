@@ -421,6 +421,19 @@ void test_self_test_record_and_calibrate() {
   TEST_ASSERT_EQUAL(1, wire->count(FT::kCalibrate));
 }
 
+// Review 2: a frame whose CRC is good but whose payload does not decode is counted, not dropped silently.
+void test_a_frame_that_does_not_decode_is_counted() {
+  uint8_t f[16];
+  const size_t n = cqtest::frame(proto::AckMsg{1, 0}, 9, f);  // 2-byte payload ...
+  f[2] = static_cast<uint8_t>(FT::kTelemFast);               // ... relabelled as a TELEM_FAST
+  f[n - 1] = proto::crc8(f + 1, static_cast<uint8_t>(n - 2));
+  TEST_ASSERT_EQUAL_UINT32(0, bl->stats().bad_decode);
+  unoSends(f, n, 10);
+  TEST_ASSERT_EQUAL_UINT32(1, bl->stats().frames_rx);
+  TEST_ASSERT_EQUAL_UINT32(1, bl->stats().bad_decode);
+  TEST_ASSERT_FALSE(bl->snapshot().fast_valid);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_start_master_sends_heartbeat_and_hello_req);

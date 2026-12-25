@@ -78,6 +78,7 @@ struct LinkEvent {
 struct LinkStats {
   uint32_t frames_tx = 0;
   uint32_t frames_rx = 0;
+  uint32_t bad_decode = 0;  // review 2: good CRC, payload that does not decode (wrong length / version)
 };
 
 class BodyLink {
@@ -135,6 +136,12 @@ class BodyLink {
   uint16_t gyroScale() const { return m_heading.scale(); }
   const ParserStats& parserStats() const { return m_parser.stats(); }
   const LinkStats& stats() const { return m_stats; }
+
+ private:
+  template <class Msg>
+  bool decodeCounted(const FrameView& f, Msg& m);  // false: counted in bad_decode
+
+ public:
   uint32_t lastRxMs() const { return m_last_rx_ms; }
 
  private:

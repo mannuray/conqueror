@@ -5341,3 +5341,5 @@ Branch `dev-2`, each with a test seen failing first.
 - **Needs the tank:** the page workers (the stalled-reader STOP check and the others in R40.4).
 - Seen once in a full engine run on a laptop at load ~36: the frame pacer's timing test failed; it passes alone
   every time and the branch does not touch the pacer - load, as before (§310).
+- dev-2 merged into main 2026-12-26 (owner: "yes"). Pending: flash the bridge and the R40.4 stand checks; one clean
+  full engine run on a quiet laptop.

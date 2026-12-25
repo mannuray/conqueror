@@ -4770,7 +4770,8 @@ From the 2026-12-25 review (P2.4, P3 "the wiring exists twice", P2.7) and the §
   - `kLearnedSaveGapMs` (30 s) has passed since the last try.
 - The limit is per value: coast and roll-on are two NVS keys, at most one write each per 30 s.
 - A failed write waits a whole gap too (no NVS retry every 2 ms).
-- The first write waits 30 s after power-on. A power-off before that loses only the newest few ms of learning.
+- The first write waits 30 s after power-on. A power-off loses what was learned since the last write (a long
+  program writes only after it ends).
 - The calibration reset still writes at once (the owner pressed it) and marks the flash value.
 - `core::DeferredSave` holds the rule (the stored value and the last try); not moved to another task, because a flash
   write stalls both cores.
@@ -4831,9 +4832,14 @@ classDiagram
   - still full 1 s after the hold began (today's limit): the client is closed and the others are served.
 - A WS socket's send timeout is 100 ms (`kWsSendTimeoutMs`, was 1 s). It bounds only a frame bigger than the free
   space at "writable" (the big replies, up to 3.6 KB).
+- A WS session's send override (`sendWhole`) turns a short write (the timeout ran out part-way) into a failure, so a
+  cut frame always closes the client (it reconnects) instead of running into the next frame.
+- While one client's message is held, every message behind it waits too (up to 1 s), the STOP's ack and the
+  engine's messages included. No worse than before: the STOP *action* is prompt, its *answer* may wait.
 - The STOP's own path is unchanged (front of the link queue, the StopBarrier).
-- Not changed: page bodies (30-38 KB gzipped, first loads and after an OTA) are still sent on the httpd task, so a
-  slow first page load can still hold a STOP. A 304 (the usual reload) has no body. Next step if needed: serve page
+- Not changed: page bodies (30-38 KB gzipped, first loads and after an OTA) are still sent on the httpd task. Each
+  partial send gets a fresh 1 s timeout, so a slowly draining phone loading a page can hold a STOP for several
+  seconds. A 304 (the usual reload) has no body. Next step if needed: serve page
   bodies from their own worker with async requests, as `/logo/*` and the stream do.
 
 ```mermaid
@@ -4850,6 +4856,9 @@ sequenceDiagram
   L->>H: wsKick (100 ms)
   H->>H: select(P) still full ... after 1 s: close P, send the rest
 ```
+
+- Only compile-checked on the ESP32 (select, the send timeout, the override): needs a tank check - one phone asleep
+  mid-run, STOP on the laptop.
 
 ### R39.4 STOP answers: a late open, a closed socket
 

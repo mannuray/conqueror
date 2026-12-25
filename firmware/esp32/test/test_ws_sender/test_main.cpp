@@ -18,6 +18,7 @@ struct FakeNet {
   std::vector<std::string> sent;  // "fd:text"
   std::vector<int> closed;
   int stuck_fd = -1;  // its socket is full
+  int broken_fd = -1;  // writable, but its send fails (a short write after the send timeout)
   int sends_to_stuck = 0;
   size_t done = 0;
 };
@@ -53,7 +54,7 @@ WsTxPort port() {
   };
   p.writable = [](void*, int fd) { return fd != net.stuck_fd; };
   p.send = [](void*, const WsOut& m) {
-    if (m.fd == net.stuck_fd) {
+    if (m.fd == net.stuck_fd || m.fd == net.broken_fd) {
       ++net.sends_to_stuck;  // today: this send blocks up to 1 s, then fails
       return false;
     }
@@ -141,6 +142,24 @@ void test_a_closed_client_s_held_message_is_dropped() {
   TEST_ASSERT_EQUAL(1u, s.dropped());
 }
 
+// A send that fails on a writable socket (a big frame cut by the 100 ms send timeout): the client is closed at once,
+// its later messages are dropped, the others are served, every ring item goes back.
+void test_a_failed_send_closes_the_client_and_the_others_are_served() {
+  net.broken_fd = 3;
+  put(3, "a");
+  put(4, "b");
+  put(3, "c");
+  TEST_ASSERT_EQUAL(static_cast<int>(WsSender::Pass::kDrained), static_cast<int>(s.pass(port(), 0)));
+  TEST_ASSERT_EQUAL(1, static_cast<int>(net.closed.size()));
+  TEST_ASSERT_EQUAL(3, net.closed[0]);
+  TEST_ASSERT_EQUAL(1, net.sends_to_stuck);  // tried once; "c" never written
+  TEST_ASSERT_EQUAL(1, static_cast<int>(net.sent.size()));
+  TEST_ASSERT_EQUAL_STRING("4:b", net.sent[0].c_str());
+  TEST_ASSERT_EQUAL(2u, s.dropped());
+  TEST_ASSERT_EQUAL(3, static_cast<int>(net.done));
+  TEST_ASSERT_FALSE(s.holding());
+}
+
 void test_a_pass_is_bounded() {
   for (int i = 0; i < 20; ++i) put(3, "x");
   TEST_ASSERT_EQUAL(static_cast<int>(WsSender::Pass::kMore), static_cast<int>(s.pass(port(), 0)));
@@ -154,6 +173,7 @@ int main() {
   RUN_TEST(test_a_held_message_goes_first_when_the_client_recovers);
   RUN_TEST(test_a_client_stuck_past_the_limit_is_closed_and_the_others_are_served);
   RUN_TEST(test_a_closed_client_s_held_message_is_dropped);
+  RUN_TEST(test_a_failed_send_closes_the_client_and_the_others_are_served);
   RUN_TEST(test_a_pass_is_bounded);
   return UNITY_END();
 }

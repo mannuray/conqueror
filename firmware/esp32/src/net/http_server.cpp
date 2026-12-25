@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <freertos/ringbuf.h>
+#include <errno.h>
 #include <lwip/sockets.h>
 #include <string.h>
 
@@ -68,6 +69,14 @@ bool sendFrame(void*, const core::WsOut& m) {
   return httpd_ws_send_frame_async(g_server, m.fd, &f) == ESP_OK;
 }
 
+// A WS session's send (R39.3): a short write (the 100 ms send timeout ran out part-way) is a failure, never a partial
+// count, so a broken frame always closes the client instead of running into the next frame.
+int sendWhole(httpd_handle_t, int fd, const char* buf, size_t len, int flags) {
+  const int n = send(fd, buf, len, flags);
+  if (n >= 0 && static_cast<size_t>(n) == len) return n;
+  return (n < 0 && errno != EAGAIN && errno != EINTR) ? HTTPD_SOCK_ERR_FAIL : HTTPD_SOCK_ERR_TIMEOUT;
+}
+
 void closeClient(void*, int fd) { httpd_sess_trigger_close(g_server, fd); }  // kWsClose follows: link_task drops it
 
 // Review I2 / P2.7 (R39.3): the httpd task also receives every drive / STOP, so a pass is bounded and never waits on
@@ -110,6 +119,7 @@ void postWsOpen(httpd_req_t* req, int fd) {
   // R39.3: a frame larger than the free space a writable socket guarantees waits at most this long, not 1 s.
   timeval tv{0, static_cast<suseconds_t>(core::kWsSendTimeoutMs * 1000)};
   setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+  httpd_sess_set_send_override(g_server, fd, sendWhole);
 }
 
 // A STOP must not be lost to a full queue (review 2026-12-24): retry like a close, then log it. The Uno's deadman

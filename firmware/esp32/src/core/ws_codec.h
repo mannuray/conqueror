@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "core/keep_out.h"
+#include "generated/bridge_limits.h"
 #include "logo/generated/words.h"
 #include "logo/wire_types.h"
 
@@ -123,7 +124,7 @@ struct WsCommand {
   bool has_things = false;    // hello / skill_things carried a "things" key (its list: parseThingList)
   logo::SkillEnd skill_end = static_cast<logo::SkillEnd>(0);  // skill_failed: the reason (kNotFound..kStale)
   uint8_t part = 0, of = 0;   // skill_things: part i of n (1 <= part <= of <= 48)
-  char thing[25] = "";        // skill_failed: the thing's word (optional)
+  char thing[limits::kSkillThingBytes + 1] = "";  // skill_failed: the thing's word (optional)
   char t0[24] = "";  // ping: number echoed verbatim in pong
   char client[24] = "";
   uint16_t page_port = 0;  // hello (Plan Z2b-1, R27.2): "page":{"port","proto"} - where the engine's AI feed is; 0 = none

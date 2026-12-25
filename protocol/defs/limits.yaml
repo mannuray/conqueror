@@ -1,0 +1,29 @@
+# The bridge's limits the AI engine works inside (review 2026-12-25 F4, protocol generator LLD: Bridge limits). Not on the
+# UART and not part of protocol_version: protogen emits them to the bridge (firmware/esp32/src/generated/
+# bridge_limits.h) and to the engine (ai-engine/src/conqueror_ai/generated/bridge_limits.py), so neither side copies
+# a number. The bridge decides; the engine keeps inside them. The unit is the name's end: _ms, _cm, _bytes, _per_s,
+# _pics.
+rate_deadman_ms:
+  value: 300
+  doc: no drive_rate / skill_drive for this long and the bridge stops the tracks (the lease deadman)
+stream_per_s:
+  value: 25
+  doc: drive_rate / skill_drive frames a second one client may send; more are refused
+ws_message_bytes:
+  value: 200
+  doc: one WebSocket JSON message's buffer on the bridge, its end byte included; longer is refused
+skill_thing_bytes:
+  value: 24
+  doc: skill_failed's thing, as the bridge keeps it
+game_blind_turn_cm:
+  value: 30
+  doc: a game, the person out of view - a turn on the spot only when they were last seen this far (R34.14)
+game_turn_cm:
+  value: 15
+  doc: the game's keep-out - no turn on the spot with the person nearer than this (R34.14)
+game_run_away_ms:
+  value: 3000
+  doc: a game, out of view - forward passes this long, forward time summed (ESCAPE's run, R34.17)
+game_confirm_pics:
+  value: 2
+  doc: a close sighting in fewer pictures (the last 1 s) does not block a blind turn (R34.19)

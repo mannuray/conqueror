@@ -13,6 +13,7 @@
 #include "core/skill_hub.h"
 #include "core/thing_list.h"
 #include "core/ws_codec.h"
+#include "generated/bridge_limits.h"
 
 namespace cq {
 namespace app {
@@ -53,7 +54,7 @@ class SkillServerController {
   core::SkillHub* m_hub = nullptr;
   core::AiPages* m_pages = nullptr;
   GameHooks m_game;
-  char m_copy[201];          // skill_things: parsed in place (one LinkCommand holds at most 200 bytes)
+  char m_copy[limits::kWsMessageBytes + 1];  // skill_things: parsed in place (one LinkCommand at most)
   core::ThingList m_things;  // ~1.7 KB: a member, never on the link task's stack
 };
 

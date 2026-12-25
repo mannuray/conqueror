@@ -28,6 +28,7 @@ def _read(path: Path) -> Any:
 def load(defs_dir: Path) -> ProtocolModel:
     raw = {stem: _read(defs_dir / f"{stem}.yaml") for stem in DEFS_FILES}
     errors = raw["errors"]
+    limits = defs_dir / "limits.yaml"  # not on the wire; older refs have none (LLD "Bridge limits")
     return ProtocolModel.model_validate(
         {
             "meta": raw["meta"],
@@ -38,5 +39,6 @@ def load(defs_dir: Path) -> ProtocolModel:
             "events": raw["events"],
             "settings": raw["settings"],
             "golden": raw["golden"],
+            "limits": _read(limits) if limits.exists() else None,
         }
     )

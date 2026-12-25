@@ -23,10 +23,11 @@ from websockets.exceptions import ConnectionClosed, WebSocketException
 from conqueror_ai.adapters.drive_link import drive_msg
 from conqueror_ai.adapters.page_proto import PROTO as PAGE_PROTO
 from conqueror_ai.domain.drive.curves import Command
+from conqueror_ai.generated.bridge_limits import SKILL_THING_BYTES, WS_MESSAGE_BYTES
 
-FRAME_MAX = 190  # the bridge's WS path holds 200-byte messages (R26.2); list answers too (LLD §29.4)
+FRAME_MAX = WS_MESSAGE_BYTES - 10  # under the bridge's buffer (R26.2), a margin; list answers too (§29.4)
 PARTS_MAX = 48
-THING_MAX_BYTES = 24  # skill_failed's thing, as the bridge bounds it
+THING_MAX_BYTES = SKILL_THING_BYTES  # skill_failed's thing, as the bridge bounds it
 PING_S = 1.0
 HELLO_WAIT_S = 3.0
 

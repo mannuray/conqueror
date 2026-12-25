@@ -28,9 +28,10 @@ class GameMode {
   static constexpr uint32_t kReleaseMs = 2000;  // ... this long to release a catch
   static constexpr uint32_t kSweepMs = 3000;   // or out of view this long (FACE's camera sweep, R34.14) ...
   static constexpr int16_t kClearCm = 30;      // ... with no echo ahead inside this
-  static constexpr int16_t kBlindTurnCm = 30;  // out of view: a turn on the spot only when last seen this far
+  // out of view: a turn on the spot only when last seen this far (30, limits.yaml)
+  static constexpr int16_t kBlindTurnCm = limits::kGameBlindTurnCm;
   static constexpr int16_t kBehindDeg = 90;     // out of view, placed at least this far round: behind (R34.15)
-  static constexpr uint32_t kRunAwayMs = 3000;  // ... forward passes this long, forward time summed (R34.17)
+  static constexpr uint32_t kRunAwayMs = limits::kGameRunAwayMs;  // ... forward passes 3 s, summed (R34.17)
   static constexpr uint32_t kRunGapMs = motion::kRateDeadmanMs;  // ... a forward message this soon after the last
   // adds the gap: the tracks drive on that long (final review I1: 250 counted nothing at 251-300 ms apart)
 

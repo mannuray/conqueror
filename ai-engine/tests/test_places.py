@@ -90,9 +90,8 @@ def test_rename_unname() -> None:
     ps = Places()
     p = ps.name_at(snap(BLOCK), 1.0, 0.0, "bed")
     assert isinstance(p, Place)
-    ps.changed = False
     r = ps.rename(p.id, "Cot")
-    assert isinstance(r, Place) and r.name == "cot" and ps.changed
+    assert isinstance(r, Place) and r.name == "cot" and ps.all() == [r]
     assert ps.rename(99, "x") == Refusal("I can't find that name.")
     assert ps.unname(p.id) and ps.all() == [] and not ps.unname(p.id)
 

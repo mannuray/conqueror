@@ -17,7 +17,12 @@ class UnoChannel {
  public:
   UnoChannel(core::BodyLink& link, core::FrameTx& tx, Replies& out) : m_link(link), m_tx(tx), m_out(out) {}
   bool request(const core::AckedOp& op) { return m_ops.push(op); }  // false: 8 queued - the caller nacks BUSY
-  void waitStop(int fd, int32_t id);  // the STOP already went (urgent slot): answer fd when the Uno acks it
+  void waitStop(int fd, int32_t id, uint32_t now);  // the STOP already went (urgent slot): answer fd when the Uno acks it
+  // R39.4: a socket's open (an answer kept for it is sent now) and its close (its waiters are dropped: a new socket on
+  // the same fd never gets an old id's answer). An answer for a socket not yet open is kept kStopKeepMs from its STOP.
+  void onClientOpen(int fd);
+  void onClientClose(int fd);
+  static constexpr uint32_t kStopKeepMs = core::kStopResendMs * core::kStopMaxSends;  // the STOP's resend window
   void onAck(uint8_t seq, uint8_t status);
   void onStopResult(uint8_t status);
   void onSettingValue(uint8_t id, int32_t value);
@@ -39,6 +44,9 @@ class UnoChannel {
   struct Waiter {
     int fd;
     int32_t id;
+    uint32_t at;     // when its STOP came
+    uint8_t status;  // the Uno's answer, kept while `held` (the socket was not open yet)
+    bool held;
   };
   static constexpr size_t kMaxStopWaiters = 2 * core::kMaxWsClients;  // review M8
 
@@ -49,6 +57,9 @@ class UnoChannel {
   bool logo(const core::AckedOp& op, uint8_t status);  // true: the program's request, answered through its sink
   bool game(const core::AckedOp& op, uint8_t status);  // true: game mode's ENVELOPE, answered through its sink
   bool internal(const core::AckedOp& op, uint8_t status);  // the program's or the game's: answered, true
+  void answerStop(const Waiter& w);
+  void dropWaiter(size_t i);
+  void expireKept(uint32_t now);
 
   core::BodyLink& m_link;
   core::FrameTx& m_tx;

@@ -4,24 +4,62 @@ namespace cq {
 namespace app {
 
 // Any fd may wait (review 2026-12-25): its open may still be queued behind the STOP; Replies only sends to a client.
-void UnoChannel::waitStop(int fd, int32_t id) {
+void UnoChannel::waitStop(int fd, int32_t id, uint32_t now) {
   if (m_stop_n < kMaxStopWaiters) {
-    m_stop_waiters[m_stop_n++] = Waiter{fd, id};
+    m_stop_waiters[m_stop_n++] = Waiter{fd, id, now, 0, false};
   } else {
     m_out.nack(fd, id, core::BridgeReason::kBusy);  // review M8: answered; the STOP was still applied
   }
 }
 
+void UnoChannel::answerStop(const Waiter& w) {
+  if (w.status == 0) {
+    m_out.ack(w.fd, w.id);
+  } else {
+    m_out.nackStatus(w.fd, w.id, w.status);
+  }
+}
+
+void UnoChannel::dropWaiter(size_t i) { m_stop_waiters[i] = m_stop_waiters[--m_stop_n]; }
+
+// R39.4: a socket that is not open yet keeps its answer (held) until its open or the end of the resend window.
 void UnoChannel::onStopResult(uint8_t status) {
-  for (size_t i = 0; i < m_stop_n; ++i) {
-    const Waiter& w = m_stop_waiters[i];
-    if (status == 0) {
-      m_out.ack(w.fd, w.id);
+  for (size_t i = 0; i < m_stop_n;) {
+    Waiter& w = m_stop_waiters[i];
+    if (w.held) {  // answered by an earlier result: kept as it was
+      ++i;
+      continue;
+    }
+    w.status = status;
+    if (!m_out.clients().contains(w.fd)) {
+      w.held = true;
+      ++i;
+      continue;
+    }
+    answerStop(w);
+    dropWaiter(i);
+  }
+}
+
+void UnoChannel::onClientOpen(int fd) {
+  for (size_t i = 0; i < m_stop_n;) {
+    if (m_stop_waiters[i].fd == fd && m_stop_waiters[i].held) {
+      answerStop(m_stop_waiters[i]);
+      dropWaiter(i);
     } else {
-      m_out.nackStatus(w.fd, w.id, status);
+      ++i;
     }
   }
-  m_stop_n = 0;
+}
+
+void UnoChannel::onClientClose(int fd) {
+  for (size_t i = 0; i < m_stop_n;) {
+    if (m_stop_waiters[i].fd == fd) {
+      dropWaiter(i);
+    } else {
+      ++i;
+    }
+  }
 }
 
 bool UnoChannel::logo(const core::AckedOp& op, uint8_t status) {
@@ -101,8 +139,19 @@ void UnoChannel::backstop(uint32_t now) {  // the slot was reset without an answ
   m_ops.done();
 }
 
+void UnoChannel::expireKept(uint32_t now) {  // R39.4: a kept answer whose socket never opened
+  for (size_t i = 0; i < m_stop_n;) {
+    if (m_stop_waiters[i].held && now - m_stop_waiters[i].at > kStopKeepMs) {
+      dropWaiter(i);
+    } else {
+      ++i;
+    }
+  }
+}
+
 void UnoChannel::tick(uint32_t now) {
   backstop(now);
+  expireKept(now);
   core::AckedOp op;
   if (m_ops.busy() || m_link.ackPending() || !m_ops.front(op)) return;
   uint8_t seq = 0;

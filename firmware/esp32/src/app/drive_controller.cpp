@@ -86,7 +86,7 @@ void DriveController::onStop(int fd, int32_t id, uint32_t post_seq, uint32_t now
   m_motion.end(core::MotionEvent::kStop, now);  // Plan H: a STOP from anyone ends a primitive
   // Review 2026-12-25: answered when the Uno acks the STOP - also for a socket whose open is still queued behind
   // its STOP (the help page sends hello + stop at once); the answer goes out once it is a client.
-  m_uno.waitStop(fd, id);
+  m_uno.waitStop(fd, id, now);
   if (!ws.contains(fd)) return;
   ws.admit(fd, core::WsCmdKind::kStop, now);  // never limited; counts as alive
 }
@@ -166,11 +166,13 @@ void DriveController::onClientOpen(int fd, uint32_t now) {
     return;
   }
   ports::logLine("ws: %s connected (%u clients)", ws.name(fd), static_cast<unsigned>(ws.count()));
+  m_uno.onClientOpen(fd);  // R39.4: a STOP answer kept for this socket
   applyOwner(m_owner.onWsOpen(fd), now);
 }
 
 void DriveController::onClientClose(int fd, uint32_t now) {
   core::WsClients& ws = m_out.clients();
+  m_uno.onClientClose(fd);  // R39.4: also a socket that sent a STOP before its open
   if (!ws.contains(fd)) return;  // a plain HTTP socket
   char name[12];
   snprintf(name, sizeof(name), "%s", ws.name(fd));

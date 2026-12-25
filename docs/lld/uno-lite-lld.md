@@ -698,3 +698,12 @@ sequenceDiagram
   D-->>C: DriveOutLite
   C->>C: SafetySupervisor.apply(pwm_l, pwm_r)
 ```
+
+## 26. Stopping never follows the acceleration caps; stop below slow (review 2026-12-25, design-notes §316)
+
+- `RampLite::step` slows at max(2 × accel, `kSlowMinPctS` 400 %/s): a STOP, the deadman, link loss or a reversal
+  goes from 100 % to 0 within 0.25 s whatever `accel_limit` (min 10) or the envelope's `accel_cap` (min 1) say -
+  before, ~5 s and ~10 s. The caps limit speeding up only. +14 B flash.
+- `SettingsLite::set` keeps `obstacle_stop` < `obstacle_slow` (out of range otherwise), as the Full profile's order;
+  a host test walks `kSettingDescriptors` against the Lite's ranges and defaults. +50 B flash (30 576 B).
+- Not changed (needs a floor check first): BLOCKED as a short pulse (review uno A1).

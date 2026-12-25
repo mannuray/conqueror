@@ -2800,3 +2800,10 @@ reply for another program number never starts a run.
   later reopening of the draft can never start the tank); answers' CRLF are normalised; the page's own deadlines end
   "checking" after 8 s and "thinking" / "fixing" after 20 s; an answer arriving while a program runs or loads ends the
   ask ("the tank was busy"). 21 node tests; `logo.html` still 780 lines; `/logo` 37 508 B.
+
+## 33. The slice budget charges list walks (2026-12-25, design-notes §316)
+
+A list word walks its list to count it (`VmOps::listWord`), so a big list could hold the link task for seconds in one
+500-instruction slice. `Vm::run` now charges one instruction per `Vm::kWalkPerStep` (32) cells walked
+(`Vm::walked()` counts them since load): a slice walks at most 500 × 32 cells plus the one word that crossed the
+line. Test: `test_logo_run::test_list_walking_is_charged_to_the_slice` (was 114 699 cells in one slice).

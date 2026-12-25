@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from conqueror_ai.domain.drive.phases import RoamState
+from conqueror_ai.generated.logo_wire import REASON_TEXT
 
 
 @dataclass(frozen=True)
@@ -18,18 +19,10 @@ class Thought:
     say: str
 
 
-# A failed word says the Logo error's own words (words.yaml 7050-7055); blocked has no error of its own
-# (7024 is a move's), so it says it plainly.
-FAILED_SAY = {
-    "not_found": "I couldn't find the {thing}.",
-    "lost": "I lost sight of the {thing}.",
-    "outside_area": "I saw the {thing}, but it's outside the play area.",
-    "no_way": "I can't find a way there.",
-    "blocked": "I'm blocked.",
-    "unknown_thing": "I don't know what a {thing} is.",
-    "stale": "The AI helper stopped answering.",
-    "learning": "I'm learning a new word - try again in a minute.",
-}
+# A failed word says the sentence /logo shows for it: the code the tank ends the program with for that
+# skill_failed reason, generated from words.yaml (Tank Logo LLD §34; review 2026-12-25 F3: "stale" said
+# 7052's words here while /logo showed 7064). 7024's "on line N" is left out: /ai has no line.
+FAILED_SAY: dict[str, str] = {**REASON_TEXT}
 FIND_SAY: dict[str, tuple[str, str, str]] = {  # by the roam's state (RoamState: the same words as strings)
     RoamState.START: ("looking", "curious", "I'm looking round for the {thing}."),
     RoamState.DRIVE: ("searching", "curious", "I'm searching for the {thing}."),

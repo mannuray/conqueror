@@ -29,6 +29,7 @@ class UnoEventRouter {
   UnoEventRouter(Replies& out, core::EventLog& log, TelemetryPublisher& tel, const core::BodyLink& link)
       : m_out(out), m_log(log), m_tel(tel), m_link(link) {}
   void setSinks(const Sinks& s) { m_sinks = s; }
+  const Sinks& sinks() const { return m_sinks; }  // R39.2: the wiring pin test
   void route(const core::LinkEvent& ev, uint32_t now);
 
  private:

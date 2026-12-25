@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from conqueror_ai.domain.camera import CameraModel
+from conqueror_ai.generated.bridge_limits import GAME_CONFIRM_PICS
 
 CUT_PX = 4.0  # a box whose bottom is this near the picture's bottom edge is cut, not standing on the floor
 EDGE_PX = 4.0  # a box this near the picture's side edge: the person is at least that far round (LLD §28.12)
@@ -31,7 +32,7 @@ PICS_WIRE_MAX = 9  # ... sent capped at this
 VEL_US = 600_000  # the person's velocity: a straight-line fit of their spots this far back (LLD §33.2)
 VEL_SPAN_US = 300_000  # ... over at least this long
 VEL_MIN_SPOTS = 3  # ... and this many spots
-CONFIRM_PICS = 2  # a close sighting in fewer pictures: no block on a blind turn (bridge kConfirmPics, R34.19)
+CONFIRM_PICS = GAME_CONFIRM_PICS  # a close sighting in fewer pictures: no block on a blind turn (R34.19)
 
 
 @dataclass(frozen=True)

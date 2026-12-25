@@ -16,6 +16,7 @@ protocol/
 │   ├── telemetry.yaml     wire field ↔ JSON field mapping (scale, unit, sentinel)
 │   ├── events.yaml        event kinds, a/b packing, JSON shape
 │   ├── settings.yaml      setting ids, scope, type, unit, fixed-point scale, min/max/default
+│   ├── limits.yaml        the bridge's limits the engine works inside (not on the UART, 2026-12-25)
 │   └── errors.yaml        domains with code ranges, code, reason, HTTP status, message, retired list
 ├── generator/             Python package "protogen"
 ├── templates/             Jinja2 templates per target
@@ -116,6 +117,32 @@ flowchart LR
 - Every client message has a role and a route; every telemetry field has a unit.
 - Breaking change (removed/changed field) requires a protocol version bump (`protogen diff` vs last release).
 - Link timing (2026-12-25, review A1): `meta.yaml` `heartbeat_ms` (100) and `link_timeout_ms` (300); `2 × heartbeat_ms < link_timeout_ms`, and the `deadman` setting's default equals `link_timeout_ms`. Emitted as `proto::kHeartbeatMs` / `proto::kLinkTimeoutMs` (`uint16_t`) and `HEARTBEAT_MS` / `LINK_TIMEOUT_MS` in Python; the ESP32's heartbeat (`core::kHeartbeatMs`), the Uno's link-loss watch (`LinkSession::kLinkTimeoutMs`) and the Lite deadman (`kDeadmanMs`) use them. Not on the wire (no version bump); `protogen diff` fills them from today's `meta.yaml` for older refs.
+
+## Bridge limits (limits.yaml, 2026-12-25, review F4; Tank Logo LLD §34)
+- `protocol/defs/limits.yaml`: the bridge's limits the AI engine works inside. Each entry is `name: {value, doc}`.
+  The unit is the name's end, and it sets the C++ type: `_ms` uint32, `_cm` int16, `_bytes` uint16, `_per_s`,
+  `_pics` and `_parts` uint8.
+- Today: `rate_deadman_ms` 300, `stream_per_s` 25, `ws_message_bytes` 200, `skill_thing_bytes` 24, `skill_things_parts` 48,
+  `game_blind_turn_cm` 30, `game_turn_cm` 15, `game_run_away_ms` 3000, `game_confirm_pics` 2.
+- Emitted (`emit_limits.py`) to `firmware/esp32/src/generated/bridge_limits.h` (`cq::limits::kRateDeadmanMs` …) and
+  `ai-engine/src/conqueror_ai/generated/bridge_limits.py` (`RATE_DEADMAN_MS` …).
+- The bridge's `motion::kRateDeadmanMs`, `kStreamLimitPerS`, `GameMode::kBlindTurnCm` / `kRunAwayMs`,
+  `KeepOut::kTurnCm`, `kConfirmPics`, `WsCommand::thing`, the `part` / `of` bound, `LinkCommand::text` and the skill server's copy buffer use
+  them. The engine's `DEADMAN_S` (sim), `CONFIRM_PICS`, `FRAME_MAX` (the buffer less a 10-byte margin),
+  `THING_MAX_BYTES` and `PARTS_MAX` use them.
+- Rules: a known unit; more than 0 and fits its type; `skill_thing_bytes < ws_message_bytes`; a doc fits one line.
+- Not on the UART: no `protocol_version` change. `ProtocolModel.limits` is `None` for an older ref without the file,
+  so `protogen diff` still works.
+
+```mermaid
+classDiagram
+    direction LR
+    class ProtocolModel { +limits: dict~str, Limit~ | None }
+    class Limit { +value: int +doc: str }
+    class emit_limits { +UNITS +limit_issues(model) +emit_limits_cpp(model) +emit_limits_python(model) }
+    ProtocolModel *-- Limit
+    emit_limits ..> ProtocolModel
+```
 
 ## Usage
 - `protogen write` regenerates outputs (committed, so firmware builds need no Python).

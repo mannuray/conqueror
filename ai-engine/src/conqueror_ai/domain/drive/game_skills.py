@@ -25,6 +25,7 @@ from conqueror_ai.domain.drive.route_follower import Phase, RouteFollower
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.objects import GATE_DPS
 from conqueror_ai.domain.person import CONFIRM_PICS, PersonEst
+from conqueror_ai.generated import bridge_limits as lim
 
 FACE_PAN_DEG = 35.0  # the camera's comfortable pan; beyond it FACE turns the tank (LLD §28.3)
 FACE_DONE_DEG = 10.0  # turned this near the person's direction: facing them
@@ -35,10 +36,11 @@ SWEEP_STILL_S = (
     0.4  # nobody in view: the camera looks three ways, each this long once it is there (§248, §293)
 )
 CAM_PAN_DPS = 120.0  # the camera servo turns about this fast (floor 2026-12-16): a look can't start sooner
-BLIND_TURN_M = 0.30  # ... not found: the tank turns to look only when last seen this far (bridge R34.14) - or
-# seen in fewer than CONFIRM_PICS pictures (a lone close sighting, design-notes §273, bridge R34.19)
+# ... not found: the tank turns to look only when last seen this far (bridge R34.14) - or seen in fewer than
+# CONFIRM_PICS pictures (a lone close sighting, design-notes §273, bridge R34.19)
+BLIND_TURN_M = lim.GAME_BLIND_TURN_CM / 100
 FACE_STEP_LOOK_S = 1.0  # ... in TURN_STEP_DEG steps, looking this long after each, a full circle at most
-TURN_FROM_M = 0.15  # a turn on the spot only with the person this far or farther (bridge LLD R34.14)
+TURN_FROM_M = lim.GAME_TURN_CM / 100  # a turn on the spot only with the person this far or farther (R34.14)
 LOST_S = 1.0  # not seen this long (while not spinning): lost
 START_WAIT_S = LOST_S  # ESCAPE waits this long for a fresh sighting before no_way (§267: one missed picture)
 VIEW_DEG = 41.0  # half the camera's view: ESCAPE knows where the person is only inside it
@@ -68,7 +70,7 @@ ESCAPE_FROM_M = (
     0.80  # ESCAPE watches the person until they are this near the front (owner, design-notes §257)
 )
 RUN_SHORTER_M = (0.50, 0.30)  # no run of `cm`: these, when shorter (owner §257)
-RUN_GAP_S = 0.30  # a tick at most this long after the last counts as forward time (= the bridge's kRunGapMs)
+RUN_GAP_S = lim.RATE_DEADMAN_MS / 1000  # a tick this soon after the last counts as forward time (kRunGapMs)
 RUN_COUNTS_M = 0.10  # a run try counts once the tank is this far from where it began (LLD §28.25)
 RUN_START_S = 1.0  # ... before that, no forward move this long after its start or its last turn: dropped
 RUN_TURN_MAX_S = 3.5  # ... or never a forward move this long after it began (a 180 deg spin ~2.8 s)
@@ -311,6 +313,11 @@ class _Base:
         self.sight.update(inp, self.clock.gap_s, abs(self.cmd.w_dps) > GATE_DPS)  # ... unseen time all of it
         return None
 
+    def _fresh(self) -> float:
+        """The skill's timer clock: the time it could see (a stale gap is not waiting, not standing and not
+        watching - LLD §36). now_s stays for the inner skills (their own clocks) and the camera's travel."""
+        return self.clock.fresh_s
+
     def _inner(self) -> list[_Ticks]:
         """The skills this one drives through now (none here)."""
         return []
@@ -380,7 +387,7 @@ class FaceSkill(_Base):
         if (stale := self._clock(now_s, inp)) is not None:
             return stale
         if self._t0 is None:
-            self._t0 = now_s
+            self._t0 = self._fresh()
         at = inp.at
         if at is None or self.sight.xy is None:
             return self._unseen(now_s, inp)
@@ -395,7 +402,7 @@ class FaceSkill(_Base):
             # a sighting from before the turn ended: the camera where they should be, wait for a new one
             return self._halt(self._cam_to(at, FACE_PAN_DEG))
         if not self._turns(at):
-            if now_s - self._t0 < FACE_MIN_S - 1e-9:  # facing them already: watch a moment (§251)
+            if self._fresh() - self._t0 < FACE_MIN_S - 1e-9:  # facing them already: watch a moment (§251)
                 self.state = "watch"
                 return self._halt(self._cam_to(at, FACE_PAN_DEG))
             return self._end(Result.DONE, cam=self._cam_to(at, FACE_PAN_DEG))
@@ -432,9 +439,9 @@ class FaceSkill(_Base):
             out = self._spin_to(at, self._step_th)
             if out is not None:
                 return out
-            self._step_th, self._steps, self._look_s = None, self._steps + 1, now_s
+            self._step_th, self._steps, self._look_s = None, self._steps + 1, self._fresh()
             return self._halt()
-        if now_s - self._look_s < FACE_STEP_LOOK_S - 1e-9:
+        if self._fresh() - self._look_s < FACE_STEP_LOOK_S - 1e-9:
             return self._halt()
         if self._steps * TURN_STEP_DEG >= 360.0 - 1e-9:
             return self._end(Result.LOST, "the person is not in view")
@@ -462,9 +469,9 @@ class FaceSkill(_Base):
         if now_s < self._there_s - 1e-9 or not cam_still:
             self._still_s = None
             return False
-        if self._still_s is None:
-            self._still_s = now_s
-        return now_s - self._still_s >= SWEEP_STILL_S - 1e-9
+        if self._still_s is None:  # still time in fresh time (deep review 2026-12-25); the travel stays real
+            self._still_s = self._fresh()
+        return self._fresh() - self._still_s >= SWEEP_STILL_S - 1e-9
 
     def _look(self, pan: float) -> SkillOut:
         self._pan = pan
@@ -509,16 +516,16 @@ class OrbitSkill(_Base):
         if at is None or self.sight.xy is None:
             return self._halt()
         if self._t0 is None:
-            self._t0 = now_s
+            self._t0 = self._fresh()
         cam = self._cam_to(at, ESCAPE_PAN_DEG)
         if self._moving_s is None:  # the sighting must be newer than the turn (I4)
             p = inp.person
             fresh = p is not None and p.seen and (self._after_us is None or p.t_us > self._after_us)
             if not fresh:
-                if now_s - self._t0 >= LOST_S - 1e-9:
+                if self._fresh() - self._t0 >= LOST_S - 1e-9:
                     return self._end(Result.NO_WAY, "the person is not in view", cam)
                 return self._halt(cam)
-            self._moving_s = now_s
+            self._moving_s = self._fresh()
         c = self.sight.xy
         phi = math.atan2(at[1] - c[1], at[0] - c[0])
         if self._phi is not None:
@@ -553,7 +560,7 @@ class OrbitSkill(_Base):
             raise Broken("self._moving_s, self.sight.xy unset")
         if self.sight.lost:
             return "the person is not in view"
-        if now_s - self._moving_s >= PASS_MAX_S - 1e-9:
+        if self._fresh() - self._moving_s >= PASS_MAX_S - 1e-9:
             return "the pass took too long"
         if abs(_wrap(math.degrees(self.sight.heading(at) - at[2]))) < PASS_AHEAD_DEG:
             return "the person moved ahead"
@@ -689,8 +696,8 @@ class EscapeSkill(_Base):
         up to START_WAIT_S first - one missed picture is not "gone" (design-notes §267)."""
         p, snap = inp.person, inp.snap
         if self._start_s is None:
-            self._start_s = now_s
-        waited = now_s - self._start_s >= START_WAIT_S - 1e-9
+            self._start_s = self._fresh()
+        waited = self._fresh() - self._start_s >= START_WAIT_S - 1e-9
         if p is None or not p.seen or p.d_m is None or abs(p.bearing_deg) > VIEW_DEG:
             if not waited:
                 return self._halt()
@@ -849,7 +856,7 @@ class EscapeSkill(_Base):
         out = self._spin_to(at, math.atan2(self._spot[1] - at[1], self._spot[0] - at[0]))
         if out is not None:
             return SkillOut(out.cmd, cam)
-        self._try_from, self._try_t0, self._try_s, self._try_fwd = at, now_s, now_s, False
+        self._try_from, self._try_t0, self._try_s, self._try_fwd = at, self._fresh(), self._fresh(), False
         self._run = RouteFollower(
             Planner(self.lim, spin_from_deg=RUN_SPIN_FROM_DEG, blind_spin=True, unknown_slows=False),
             self._spot,
@@ -912,7 +919,7 @@ class EscapeSkill(_Base):
                 step  # the time to this tick drove forward (the bridge counts the same, R34.17)
             )
         if out.cmd != STOP:
-            self._try_s = now_s  # moving: the 1 s standing counts from its last move
+            self._try_s = self._fresh()  # moving: the 1 s standing counts from its last move
         if not self._ran and math.dist(at[:2], self._try_from[:2]) >= RUN_COUNTS_M - 1e-9:
             self._ran = True
         late = self._fwd_used_s >= RUN_MAX_S - 1e-9
@@ -922,19 +929,19 @@ class EscapeSkill(_Base):
             self._ran and (ended or recovering)
         ):  # never its route's recovery: it backs blind (C1, S4)
             return self._to_search(at)
-        if not self._ran and (ended or recovering or self._dropped(now_s)):
+        if not self._ran and (ended or recovering or self._dropped()):
             return self._start_run(now_s, at, inp)  # dropped before it counted: the next option
         self.cmd = out.cmd
         return SkillOut(out.cmd, cam)
 
-    def _dropped(self, now_s: float) -> bool:
+    def _dropped(self) -> bool:
         """A try that does not get going (LLD §28.25): in its route skill's stuck recovery, standing
         RUN_START_S since its start or its last move, or no forward move RUN_TURN_MAX_S after it began."""
         if self._run is not None and self._run.phase == Phase.RECOVER:
             return True
-        if now_s - self._try_s >= RUN_START_S - 1e-9:
+        if self._fresh() - self._try_s >= RUN_START_S - 1e-9:
             return True
-        return not self._try_fwd and now_s - self._try_t0 >= RUN_TURN_MAX_S - 1e-9
+        return not self._try_fwd and self._fresh() - self._try_t0 >= RUN_TURN_MAX_S - 1e-9
 
     def _to_search(self, at: XYTh) -> SkillOut:
         self.state, self._progress = "search", Progress()
@@ -992,8 +999,8 @@ class FollowSkill(_Base):
         if (stale := self._clock(now_s, inp)) is not None:
             return stale
         if self._t0 is None:
-            self._t0 = now_s
-        if now_s - self._t0 >= self.seconds - 1e-9:
+            self._t0 = self._fresh()
+        if self._fresh() - self._t0 >= self.seconds - 1e-9:
             return self._end(Result.DONE)
         if self.sight.lost:
             return self._end(Result.LOST, "the person is not in view")

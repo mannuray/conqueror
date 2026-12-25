@@ -5962,3 +5962,101 @@ authentication error → Failed "no model set up"; a timeout → Failed "no answ
   map, `cost.memo`); `route()` returns None at once when neither the goal nor an open cell within `near_m` is in a
   part the start reaches (a closed start joins its open neighbours' parts; borderline cases go to the search).
   `reachable()` reuses the labels. ESCAPE's `pass_plan` on walled-in spots: ~9-16 ms (was up to 1.8 s).
+
+## 36. Speed and the stale timers (2026-12-25, design-notes §317)
+
+Review `docs/reviews/2026-12-25-solid-arch-speed-review.md` P2.3, P2.5, P2.6 and the §316 minor. Supersedes the 80 ms
+gap and the polled keep-alive of §17.7 (the table's `MIN_GAP_S` row) and §21.5.
+
+```mermaid
+classDiagram
+    class FramePacer {
+        +rule: PaceRule
+        +cmd: Command
+        +set(cmd, now)
+        +due(now) Command?
+        +sent(cmd, now)
+        +wait_s(now) float
+        +gap_left(now) float
+        +drop()
+    }
+    class PaceRule {
+        +keep_s: float
+        +hold: bool
+    }
+    class PacedFrames {
+        +pacer: FramePacer
+        +drive(cmd)
+        +flush()
+        +run(stop, go_on)
+        +poke()
+    }
+    class DriveLink
+    class LeaseDriver
+    PacedFrames --> FramePacer
+    FramePacer --> PaceRule
+    DriveLink --> PacedFrames : keep 0.2 s, silent when stale
+    LeaseDriver --> PacedFrames : keep 0.1 s, STOP frames when stale
+```
+
+### 36.1 The seeing (P2.3)
+- `depth_tilt_deg`: each row's median by one sort (nan last), not numpy's masked-array `nanmedian`. Same answers
+  (a test compares the old function on varied pictures). 7.6 → 2.8 ms a VGA picture.
+- The floor depth depends only on the camera's pitch (pan and heading turn the rays about the vertical). It is worked
+  out looking along x for the real tilt and cached per real tilt, the 16 most recently used kept (was per pan / tilt /
+  fix, oldest out: every new pan missed).
+- `LensTables.norms`: the ray lengths once per calibration, read-only.
+- `DepthScaler.fit` thins to every 3rd pixel before it masks (the same pixels, the same order).
+- A whole `see`: 15.7 → 9.3 ms still, 18.2 → 9.0 ms panning (the test calibration at VGA).
+
+### 36.2 One drive-frame pacer (P2.5)
+- `adapters/frame_pacer.py`: `FramePacer` is pure (the caller's clock); `PacedFrames` runs it on the loop.
+- A new command goes out at once when `MIN_GAP_S` has passed since the last frame, else exactly at the gap's end:
+  `run()` waits on an event that `drive()` / `poke()` set, with the gap or keep-alive as its time-out. No poll.
+- `MIN_GAP_S` 50 ms: at most 20 frames a second. The bridge admits 25 drive frames per client in a fixed 1 s window
+  (`ws_clients.h`) and 60 messages of any kind; the lease's socket also carries the person stream and camera moves.
+  5 spare covers WiFi bunching. One gap for moves and stops.
+- Kept: the lease's keep-alive 0.1 s and the drive link's 0.2 s (under the 300 ms deadman); `FRESH_FOR_S` 0.5 s; after
+  it the lease sends STOP frames (`hold`) and the link goes silent. Every `drive()` makes a frame due, changed or not.
+- Changed: `DriveLink`'s stop after motion keeps the gap too (an id-less nack such as RATE_LIMITED ends its run).
+  `LeaseDriver.finish` sends its last v 0 frame after the gap. `drop()`: STOP with nothing waiting (the link's `stop`
+  message, the lease's last frame).
+- A command 10 ms after a frame: out 82 ms after that frame before, 50 ms now.
+
+### 36.3 The tick gate (P2.6)
+- `app/tick_gate.py`: `tick_gate(lock)` acquires `tick_lock` without blocking, polling every 2 ms on the loop.
+  Perception and the sim use it (was a copy in each).
+- RULEOUT / MISSED, a question's copy of the run's memory (`copy_book`, now async) and the home's prune go through
+  it. A slow tick no longer holds the loop; a hung one no longer freezes it.
+- The copy stays on the loop: loop code writes the book without the lock (a word's start adds its maybes, telemetry
+  sets the origin), so a copy in a thread would race them. `LookedFloor` and `VisitLog` copy as containers (their
+  cells and times are plain values): a big book 15-32 → ~0.2 ms.
+- `HomeKeeper.save_soon` only asks; its writer task waits at the gate, prunes, builds the home on the loop and saves
+  in a thread. `finish` cancels a writer still at the gate.
+
+### 36.4 The game skills' timers count fresh time (§316 minor)
+- `SkillClock.fresh_s`: the ticks that could see, summed (a stale gap adds only the tick that ends it, as Sight's
+  unseen time). `_Base._fresh()` reads it.
+- On it: ESCAPE's start wait, its run tries (`_try_t0`, `_try_s`), FACE's watch (`_t0`) and step looks, FOLLOW's
+  `seconds`, the pass's sighting wait (`_t0`, LOST_S - not in the review's list, the same fault) and its length.
+- Still on the real time: the inner skills (their own clocks), the camera's travel, and the forward-time count
+  (`_run_prev_s`, it mirrors the bridge's R34.17).
+- A ~1.2 s camera gap no longer ends ESCAPE no_way, drops a run try or shortens FOLLOW.
+
+### 36.5 Small
+- `Places.changed` removed (set, never read).
+
+### 36.6 Deep review fixes (2026-12-25)
+
+- **Messages per second on the lease's socket:** at ~19 pictures a second the drive frames, the person stream and a
+  `cam_set` on every tick came to ~57 of the bridge's 60 messages / s per client. `SkillRunner` now sends a camera
+  angle only when it changes (rounded to 0.1°) or `CAM_REFRESH_S` 0.5 s after the last (one may be lost).
+- **The lease's last frame:** `LeaseDriver.finish()` sends its `v 0` at once and shielded - it runs in the runner's
+  `finally`, where the gap's sleep was a cancel point that could lose it.
+- **The engine's own stop after motion** waits at most the 50 ms gap (the lease's was up to 45 ms + a 20 ms poll;
+  the drive link's went at once). Kept: sending stops inside the gap could pass the bridge's 25 frames / s when a
+  skill alternates move and stop on every picture, and a refused frame ends the run. The tank's own STOP paths
+  (the button, the obstacle brake, link loss, `{"t":"stop"}`) are untouched.
+- **RULEOUT / MISSED** check the run again inside the tick gate: a new run started while one waited is not given the
+  old run's spot (answered `stale`).
+- **FACE's sweep look** counts its still time (`SWEEP_STILL_S`) in fresh time too; the camera's travel stays real.

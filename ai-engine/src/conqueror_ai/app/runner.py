@@ -14,6 +14,8 @@ from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, TickSink
 from conqueror_ai.domain.ports import Driver
 
+CAM_REFRESH_S = 0.5  # an unchanged camera angle is sent again after this long (a cam_set may be lost)
+
 TICK_S = 0.2  # tick at least this often, with or without a new picture
 
 
@@ -58,7 +60,19 @@ class SkillRunner:
         self.view = view
         self.tick_lock = tick_lock
         self.view_errors = 0  # a broken viewer never ends a run (counted, said by the CLI)
+        self._cam_sent: tuple[float, float] | None = None
+        self._cam_at = 0.0
         self.last: SkillOut | None = None  # the skill's last out (a move's end word and value, LLD §29.5)
+
+    def _cam_due(self, cam: tuple[float, float], now: float) -> bool:
+        """A camera angle goes only when it changed, or CAM_REFRESH_S after the last (one may be lost): the
+        lease's socket shares the bridge's 60 messages / s with the drive frames and the person stream (deep
+        review 2026-12-25: the games asked for the same angle on every picture)."""
+        rounded = (round(cam[0], 1), round(cam[1], 1))
+        if rounded == self._cam_sent and now - self._cam_at < CAM_REFRESH_S:
+            return False
+        self._cam_sent, self._cam_at = rounded, now
+        return True
 
     def _tick(self, skill: Skill, now_s: float, inp: SkillInput) -> SkillOut:
         if self.tick_lock is None:
@@ -88,7 +102,7 @@ class SkillRunner:
                 self.last = out
                 try:
                     await self.driver.drive(out.cmd)
-                    if out.cam is not None:
+                    if out.cam is not None and self._cam_due(out.cam, now):
                         await self.driver.cam(*out.cam)
                 except Exception as e:  # the link went down between checks (Z7 final review minor 2)
                     return Result.FAILED, f"{type(e).__name__}: {e}"

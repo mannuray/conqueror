@@ -27,6 +27,7 @@ class CommandRouter {
     void (*on_person)(const core::PersonEst& e, uint32_t now) = nullptr;  // at receipt (review I6)
     void (*on_page)(int fd) = nullptr;  // an /ai page said hello: the game's state now (G3 final review I1)
   };
+  const GameHooks& gameHooks() const { return m_game; }  // R39.2: the wiring pin test
   void setGameHooks(const GameHooks& g) {
     m_game = g;
     m_skill.setGameHooks({g.on_answer, g.on_person, g.on_page});

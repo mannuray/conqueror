@@ -6,13 +6,15 @@
 
 #include <stdint.h>
 
+#include "generated/bridge_limits.h"
+
 namespace cq {
 namespace core {
 
 // The engine's estimate of where the person is (the `person` message, AI engine LLD §28.2): d_cm is the pessimistic
 // distance from the tank's front edge (unsure = nearer), −1 when it has none; bearing in degrees, + left.
 // A close sighting in fewer pictures (the last 1 s) does not block a blind turn (R34.19, design-notes §273).
-constexpr uint8_t kConfirmPics = 2;
+constexpr uint8_t kConfirmPics = limits::kGameConfirmPics;  // 2 (limits.yaml, the engine's CONFIRM_PICS)
 
 struct PersonEst {
   bool seen = false;
@@ -37,7 +39,8 @@ struct Move {
 class KeepOut {
  public:
   static constexpr int16_t kCaughtCm = 10;     // the absolute level: never closer (owner 2026-11-13, §248)
-  static constexpr int16_t kTurnCm = 15;       // the turn level: the front corners sweep ~4 cm nearer while turning
+  // the turn level (15, limits.yaml): the front corners sweep ~4 cm nearer while turning
+  static constexpr int16_t kTurnCm = limits::kGameTurnCm;
   static constexpr int16_t kMarginCm = 5;      // over the stopping distance
   static constexpr int16_t kAheadDeg = 60;     // "towards": the person within this of ahead
   static constexpr uint32_t kUnseenMs = 1000;  // owner: hold, then look

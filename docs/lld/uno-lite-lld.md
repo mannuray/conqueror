@@ -707,3 +707,12 @@ sequenceDiagram
 - `SettingsLite::set` keeps `obstacle_stop` < `obstacle_slow` (out of range otherwise), as the Full profile's order;
   a host test walks `kSettingDescriptors` against the Lite's ranges and defaults. +50 B flash (30 576 B).
 - Not changed (needs a floor check first): BLOCKED as a short pulse (review uno A1).
+
+## 27. The task table in flash (review 2026-12-25 uno A5, design-notes §317)
+
+- `Scheduler` takes a `const TaskSpec[]` (fn, period, phase) kept in PROGMEM on AVR and a RAM array of due times
+  (`uint32_t g_due[n]`); it reads one spec with `memcpy_P` (host tests: `memcpy`). Its constructor is `constexpr`, so
+  it is built at compile time. Lite and Mega tables both moved.
+- Static RAM 1 500 → 1 413 B (123 B headroom, was 36 B); flash 30 582 → 30 634 B.
+- Not done: the loop timing in TELEM_SLOW (uno A4). Any 32-bit timing costs ~120 B of flash and the Uno would go over
+  its 30 720 B gate; it needs a flash saving first (the review's register-level UART, ~500 B).

@@ -5283,3 +5283,36 @@ each fix with a test seen failing first unless noted:
   `Places.changed` no longer read.
 - fix-review-3 merged into main 2026-12-25 (owner: "yes"). Pending: flash the Uno and the bridge and the stand
   check; BLOCKED as a pulse (floor check first); the owner's call on the Mega Full profile.
+
+## 317. The remaining development work from the 2026-12-25 review (owner 2026-12-25: "so complete the development work")
+
+Branch `dev-uno`: my Uno part, three agents in their own worktrees (engine speed, bridge, one source), merged, then a
+fresh deep review and its fixes. Each change with a test seen failing first unless noted.
+- **Engine (AI engine LLD §36):** `depth_tilt_deg` 7.6 → 2.8 ms per VGA picture (whole `see` ~16-18 → ~9 ms); one
+  drive-frame pacer for the drive link and the lease (50 ms gap, no poll: a command leaves at the gap's end, not
+  ~82 ms later); a tick gate keeps event-loop code from blocking on a ticking skill (book copy 15-32 → 0.2 ms); the
+  game timers count only fresh time, so a ~1 s camera gap no longer ends ESCAPE NO_WAY; `Places.changed` removed.
+- **Bridge (bridge LLD R39):** the learned coast / roll-on written to flash only when idle, changed and ≥ 30 s
+  apart; one shared wiring for the tank and the sim (`app/bridge_wiring`); the send pass never waits on a stuck
+  phone (a zero-wait check before each send, held messages, a 100 ms send timeout, a cut frame closes the client);
+  STOP answers kept for a socket not yet open, waiters cleared on close.
+- **One source (Tank Logo LLD §34, protocol-generator LLD):** the wire's reason → code → text table generated for
+  C++, JS and Python (the 7064 / 7052 drift fixed: `/ai` and `/logo` show the same text); `protocol/defs/limits.yaml`
+  for the bridge's limits the engine works inside, generated to both sides; `moves:` required on every command;
+  the wire's game question renamed `asks_game`.
+- **Uno (Uno Lite LLD §27):** the task table in flash - static RAM 1 500 → 1 413 B (123 B headroom, was 36 B). The
+  loop timing in TELEM_SLOW is not done: it needs ~120 B of flash the Uno does not have (it needs the register UART).
+- **Build:** the tank's source archive was over its partition; regenerable engine modules and test folders left out
+  (14.6 KB spare now - the next growth needs a bigger cut).
+- **Deep review (fresh reviewer):** nothing weakens a safety feature. Fixed with tests: camera angles sent only
+  when they change (the lease's socket was near the bridge's 60 messages / s in the games); the lease's last frame
+  at once and shielded; a RULEOUT for a run that ended while it waited changes nothing; FACE's sweep look in fresh
+  time; a stuck phone holds only its own messages (the others, STOP answers included, go on); the idle check's
+  tracks test. Kept as a ruling: the engine's own stop after motion waits ≤ 50 ms (sending inside the gap could pass
+  25 frames / s and end the run); the tank's STOP paths are untouched.
+- **Needs the tank:** the send pass (select, send timeout, send override), the deferred flash saves, the 50 ms pacing
+  and the fresh-time timers in a game; page bodies still sent on the httpd task (a slow page load can still hold a
+  STOP up to seconds - a later fix).
+- **Designs for the owner:** `docs/superpowers/specs/2026-12-25-14-structure-design.md` (Spec 14 draft: EngineKit,
+  Perception / World, ESCAPE phases, `/ai` words, Grid, a virtual-clock sim, bridge controllers, the robot profile)
+  and the Mega Full profile decision (freeze it, recommended, or one core).

@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <freertos/ringbuf.h>
+#include <errno.h>
 #include <lwip/sockets.h>
 #include <string.h>
 
@@ -10,6 +11,7 @@
 #include "board_config.h"
 #include "core/ws_codec.h"
 #include "core/ws_json.h"
+#include "core/ws_sender.h"
 #include "net/link_task.h"
 #include "net/log.h"
 
@@ -22,62 +24,71 @@ namespace {
 // or 3.6 KB queue item copied three times). One ring keeps every client's messages in the order they were sent. Its
 // size holds everything the two queues held (24 small + 2 big replies), so nothing fits less than before.
 constexpr size_t kRingBytes = 24 * 1024;  // 24 x 396 + 2 x 3 596 B, + one big item lost at the wrap
-constexpr size_t kPassBytes = 8 * 1024;  // a send pass stops after this much (the httpd task also takes drive / STOP)
 
 httpd_handle_t g_server = nullptr;
 RingbufHandle_t g_ring = nullptr;
 std::atomic<bool> g_work_pending{false};
+std::atomic<bool> g_holding{false};  // a stuck client's message is held: the link task kicks a pass every 100 ms
 std::atomic<uint32_t> g_dropped{0};
+core::WsSender g_sender;  // httpd task only
+uint32_t g_sender_dropped = 0;
 
 void queueSendWork();
 
-// Review I2: the httpd task also receives every drive/stop, so a send pass is bounded and a client
-// whose send fails (sleeping phone, full socket buffer) is closed instead of blocking again.
-struct SendPass {
-  int failed[4];
-  int n_failed = 0;
-  void send(int fd, char* data, uint16_t len) {
-    for (int i = 0; i < n_failed; ++i) {
-      if (failed[i] == fd) {
-        ++g_dropped;
-        return;
-      }
-    }
-    if (httpd_ws_get_fd_info(g_server, fd) != HTTPD_WS_CLIENT_WEBSOCKET) {
-      ++g_dropped;  // review M6: closed meanwhile, or the fd now belongs to another session
-      return;
-    }
-    httpd_ws_frame_t f{};
-    f.final = true;
-    f.type = HTTPD_WS_TYPE_TEXT;
-    f.payload = reinterpret_cast<uint8_t*>(data);
-    f.len = len;
-    if (httpd_ws_send_frame_async(g_server, fd, &f) != ESP_OK) {
-      ++g_dropped;
-      if (n_failed < 4) failed[n_failed++] = fd;
-      httpd_sess_trigger_close(g_server, fd);  // kWsClose follows: link_task drops the client
-    }
-  }
-};
+// ---- the send pass's ports (R39.3): the ring, the session, select() for "can take a frame now", the send ----
+bool takeItem(void*, core::WsOut& out) {
+  size_t n = 0;
+  auto* item = static_cast<uint8_t*>(xRingbufferReceive(g_ring, &n, 0));
+  if (item == nullptr) return false;
+  memcpy(&out.fd, item, sizeof out.fd);
+  out.data = reinterpret_cast<const char*>(item + sizeof out.fd);
+  out.len = static_cast<uint16_t>(n - sizeof out.fd);
+  out.item = item;
+  return true;
+}
 
+void itemDone(void*, const core::WsOut& m) { vRingbufferReturnItem(g_ring, m.item); }  // only after the send
+
+bool liveSession(void*, int fd) { return httpd_ws_get_fd_info(g_server, fd) == HTTPD_WS_CLIENT_WEBSOCKET; }
+
+// lwIP calls a socket writable only with at least TCP_SNDLOWAT (2873 B) free: a message up to that size never waits.
+bool canTake(void*, int fd) {
+  fd_set w;
+  FD_ZERO(&w);
+  FD_SET(fd, &w);
+  timeval none{0, 0};
+  return select(fd + 1, nullptr, &w, nullptr, &none) > 0;
+}
+
+bool sendFrame(void*, const core::WsOut& m) {
+  httpd_ws_frame_t f{};
+  f.final = true;
+  f.type = HTTPD_WS_TYPE_TEXT;
+  f.payload = reinterpret_cast<uint8_t*>(const_cast<char*>(m.data));
+  f.len = m.len;
+  return httpd_ws_send_frame_async(g_server, m.fd, &f) == ESP_OK;
+}
+
+// A WS session's send (R39.3): a short write (the 100 ms send timeout ran out part-way) is a failure, never a partial
+// count, so a broken frame always closes the client instead of running into the next frame.
+int sendWhole(httpd_handle_t, int fd, const char* buf, size_t len, int flags) {
+  const int n = send(fd, buf, len, flags);
+  if (n >= 0 && static_cast<size_t>(n) == len) return n;
+  return (n < 0 && errno != EAGAIN && errno != EINTR) ? HTTPD_SOCK_ERR_FAIL : HTTPD_SOCK_ERR_TIMEOUT;
+}
+
+void closeClient(void*, int fd) { httpd_sess_trigger_close(g_server, fd); }  // kWsClose follows: link_task drops it
+
+// Review I2 / P2.7 (R39.3): the httpd task also receives every drive / STOP, so a pass is bounded and never waits on
+// a client - a full socket's message is held and tried again; a client stuck for 1 s is closed.
 void sendWork(void*) {
   g_work_pending = false;  // cleared first: a message posted while we drain queues new work
-  constexpr int kMaxPerPass = 16;
-  SendPass pass;
-  size_t bytes = 0;
-  for (int sent = 0; sent < kMaxPerPass && bytes < kPassBytes; ++sent) {
-    size_t n = 0;
-    auto* item = static_cast<uint8_t*>(xRingbufferReceive(g_ring, &n, 0));
-    if (item == nullptr) break;
-    int fd = -1;
-    memcpy(&fd, item, sizeof fd);
-    pass.send(fd, reinterpret_cast<char*>(item + sizeof fd), static_cast<uint16_t>(n - sizeof fd));
-    vRingbufferReturnItem(g_ring, item);  // only after the send: the text is read from the ring itself
-    bytes += n;
-  }
-  UBaseType_t waiting = 0;
-  vRingbufferGetInfo(g_ring, nullptr, nullptr, nullptr, nullptr, &waiting);
-  if (waiting > 0) queueSendWork();  // the rest next pass
+  static const core::WsTxPort port{takeItem, itemDone, liveSession, canTake, sendFrame, closeClient, nullptr};
+  const core::WsSender::Pass p = g_sender.pass(port, millis());
+  g_dropped += g_sender.dropped() - g_sender_dropped;
+  g_sender_dropped = g_sender.dropped();
+  g_holding = p == core::WsSender::Pass::kHolding;
+  if (p == core::WsSender::Pass::kMore) queueSendWork();  // the rest next pass; a held one waits for a kick
 }
 
 void queueSendWork() {
@@ -105,6 +116,10 @@ void postWsOpen(httpd_req_t* req, int fd) {
   }
   req->sess_ctx = &g_ws_open_marker;
   req->free_ctx = noFree;
+  // R39.3: a frame larger than the free space a writable socket guarantees waits at most this long, not 1 s.
+  timeval tv{0, static_cast<suseconds_t>(core::kWsSendTimeoutMs * 1000)};
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+  httpd_sess_set_send_override(g_server, fd, sendWhole);
 }
 
 // A STOP must not be lost to a full queue (review 2026-12-24): retry like a close, then log it. The Uno's deadman
@@ -193,7 +208,7 @@ bool httpServerStart() {
   cfg.stack_size = 6144;
   cfg.core_id = 0;
   cfg.close_fn = onSockClose;
-  cfg.send_wait_timeout = 1;  // s (default 5): a stuck client must not stall drive/stop reception (I2)
+  cfg.send_wait_timeout = 1;  // s (default 5): page bodies (I2); WS sockets 100 ms and never written when full (R39.3)
   cfg.recv_wait_timeout = 1;
   if (httpd_start(&g_server, &cfg) != ESP_OK) {
     logf("http: start failed");
@@ -234,6 +249,10 @@ bool wsClose(int fd) {
 }
 
 uint32_t wsDropped() { return g_dropped; }
+
+void wsKick() {  // link task, every 100 ms: a held message is tried again
+  if (g_holding) queueSendWork();
+}
 
 }  // namespace net
 }  // namespace cq

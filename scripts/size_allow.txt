@@ -107,6 +107,7 @@ firmware/esp32/src/logo/printer.cpp:cq::logo::printReads@params  # baseline 2026
 firmware/esp32/src/logo/printer.cpp:cq::logo::procName@params  # baseline 2026-12-24
 firmware/esp32/src/logo/program.cpp:cq::logo::valueText@params  # baseline 2026-12-24
 firmware/esp32/src/logo/vm_lists.cpp:cq::logo::VmOps::listRun@params  # baseline 2026-12-24
+firmware/esp32/src/net/http_server.cpp:cq::net::sendWhole@params  # ESP-IDF httpd_send_func_t: 5 parameters fixed by the framework (bridge LLD R39.3)
 firmware/uno/src/domain/calibration/cal_script_runner.cpp:cq::CalScriptRunner::tickRelay@params  # baseline 2026-12-24
 firmware/uno/src/domain/estimation/attitude.cpp:cq::Attitude::update@params  # baseline 2026-12-24
 firmware/uno/src/domain/estimation/bump_detector.cpp:cq::BumpDetector::update@params  # baseline 2026-12-24

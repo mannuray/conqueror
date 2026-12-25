@@ -116,9 +116,6 @@ RunOut answerAsk(World& w, RunController& rc) {
 
 // A skill is running: its end comes at once (the case's next one); "stop" is the STOP key.
 RunOut endSkill(World& w, RunController& rc) {
-  static const char* const kNames[] = {"done",  "not_found", "lost",   "outside_area", "no_way",   "blocked", "unknown_thing",
-                                       "stale", "learning",  "refused", "caught",      "no_frame", "no_place"};
-  static_assert(sizeof kNames / sizeof kNames[0] == static_cast<size_t>(SkillEnd::kNoPlace) + 1, "one name per SkillEnd");
   char tok[24];
   if (!w.ends.next(tok, sizeof tok)) return RunOut();
   if (strcmp(tok, "stop") == 0) return rc.onMotionEvent(MotionEvent::kStop);
@@ -132,8 +129,8 @@ RunOut endSkill(World& w, RunController& rc) {
     m.value = tok[6] == '1';
     return rc.onSkillEnd(SkillEnd::kDone, w.now, m);
   }
-  for (uint8_t i = 0; i < sizeof kNames / sizeof kNames[0]; ++i) {
-    if (strcmp(tok, kNames[i]) == 0) return rc.onSkillEnd(static_cast<SkillEnd>(i), w.now);
+  for (uint8_t i = 0; i < gen::kSkillEndCount; ++i) {  // the names from words.yaml skill_ends (LLD §34)
+    if (strcmp(tok, gen::kSkillEndNames[i]) == 0) return rc.onSkillEnd(static_cast<SkillEnd>(i), w.now);
   }
   TEST_FAIL_MESSAGE(tok);
   return RunOut();

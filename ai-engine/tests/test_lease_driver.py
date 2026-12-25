@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import time
 from collections.abc import AsyncIterator
@@ -121,6 +122,24 @@ async def test_finish_once(bridge: FakeBridge) -> None:
         fs = drives(bridge)
         assert [m["v"] for m in fs] == [drive_msg(Command(20.0, 0.0))["v"], 0]
         assert d.cmd == STOP
+    finally:
+        await link.close()
+
+
+async def test_finish_sends_its_last_frame_without_waiting(bridge: FakeBridge) -> None:
+    """Deep review 2026-12-25: finish() runs in the runner's `finally`; a sleep there is a cancel point that
+    could lose the last v 0 frame. It goes at once (one frame inside the gap is within 25 / s)."""
+    link = await connected(bridge)
+    try:
+        d = LeaseDriver(link, 5)
+        await d.drive(Command(20.0, 0.0))
+        task = asyncio.ensure_future(d.finish())
+        await asyncio.sleep(0)  # finish() starts; a cancel right after must not lose the frame
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        await until(lambda: len(drives(bridge)) == 2)
+        assert drives(bridge)[-1]["v"] == 0
     finally:
         await link.close()
 

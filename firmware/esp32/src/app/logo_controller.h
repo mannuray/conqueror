@@ -70,6 +70,7 @@ class LogoController {
                  logo::Program& running, logo::Vm& vm, logo::Vm& launched)
       : m_out(out), m_log(log), m_link(link), m_tel(tel), m_prog(running), m_rc(vm, launched) {}
   void setHooks(const Hooks& h) { m_h = h; }
+  const Hooks& hooks() const { return m_h; }  // R39.2: the wiring pin test
   void onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_t now);  // logo_run
   void onStep(int fd, int32_t id);
   void onStop(int fd, int32_t id, uint32_t now);

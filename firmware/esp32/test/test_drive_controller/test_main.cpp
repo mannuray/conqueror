@@ -133,6 +133,48 @@ void test_stop_before_its_socket_is_open_is_still_answered() {
   TEST_ASSERT_TRUE(has(5, "\"t\":\"ack\",\"id\":1"));
 }
 
+// R39.4 (design-notes §316 minor): the Uno's ack can beat a socket's late open; the answer is kept for that STOP's
+// resend window and sent once the socket is a client.
+void test_a_stop_acked_before_its_socket_opens_is_answered_on_open() {
+  sync();
+  stopFrom(5, 1, 110);  // fd 5 is not a client yet
+  ackStop(120);         // the Uno answers first
+  TEST_ASSERT_FALSE(has(5, "\"t\":\"ack\",\"id\":1"));
+  drive->onClientOpen(5, 130);  // the open came late
+  TEST_ASSERT_EQUAL(1, fakes::countTo(5, "\"t\":\"ack\",\"id\":1"));
+  drive->onClientClose(5, 140);
+  drive->onClientOpen(5, 150);  // answered once only
+  TEST_ASSERT_EQUAL(1, fakes::countTo(5, "\"t\":\"ack\",\"id\":1"));
+}
+
+void test_a_kept_stop_answer_ends_with_the_resend_window() {
+  sync();
+  stopFrom(5, 1, 110);
+  ackStop(120);
+  uno->tick(110 + core::kStopResendMs * core::kStopMaxSends + 2);  // the window is over
+  drive->onClientOpen(5, 700);
+  TEST_ASSERT_FALSE(has(5, "\"id\":1"));
+}
+
+// R39.4: a client's STOP waiters go with its socket - a new socket on the same fd never gets the old id's answer.
+void test_a_closed_client_s_stop_waiter_is_cleared() {
+  sync();
+  stopFrom(4, 7, 110);
+  drive->onClientClose(4, 112);
+  drive->onClientOpen(4, 113);  // the fd is reused
+  ackStop(120);
+  TEST_ASSERT_FALSE(has(4, "\"id\":7"));
+}
+
+void test_a_socket_closed_before_its_open_loses_its_stop_waiter() {
+  sync();
+  stopFrom(5, 1, 110);           // fd 5 never became a client ...
+  drive->onClientClose(5, 111);  // ... and closed
+  drive->onClientOpen(5, 112);   // a new socket on fd 5
+  ackStop(120);
+  TEST_ASSERT_FALSE(has(5, "\"id\":1"));
+}
+
 void test_stop_is_never_rate_limited() {
   sync();
   for (int i = 0; i < 60; ++i) stopFrom(3, i, 100 + static_cast<uint32_t>(i));
@@ -301,6 +343,10 @@ int main() {
   RUN_TEST(test_second_phone_gets_not_owner_once_per_stream);
   RUN_TEST(test_stop_from_anyone_is_sent_and_answered);
   RUN_TEST(test_stop_before_its_socket_is_open_is_still_answered);
+  RUN_TEST(test_a_stop_acked_before_its_socket_opens_is_answered_on_open);
+  RUN_TEST(test_a_kept_stop_answer_ends_with_the_resend_window);
+  RUN_TEST(test_a_closed_client_s_stop_waiter_is_cleared);
+  RUN_TEST(test_a_socket_closed_before_its_open_loses_its_stop_waiter);
   RUN_TEST(test_stop_is_never_rate_limited);
   RUN_TEST(test_motion_posted_before_a_stop_is_dropped);
   RUN_TEST(test_stop_from_non_driver_holds_until_stick_released);

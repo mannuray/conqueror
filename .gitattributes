@@ -28,3 +28,10 @@ firmware/uno/src/generated/** export-ignore
 firmware/esp32/src/generated/** export-ignore
 ai-engine/tests/** export-ignore
 firmware/esp32/test/** export-ignore
+# 2026-12-25 (design-notes §317): the archive was ~2 KB over its partition - leave out regenerable engine modules and
+# the generators' and scripts' own tests, as the other generated files and test folders above.
+ai-engine/src/conqueror_ai/generated/logo_wire.py export-ignore
+ai-engine/src/conqueror_ai/generated/bridge_limits.py export-ignore
+protocol/generator/tests/** export-ignore
+logo/tests/** export-ignore
+scripts/tests/** export-ignore

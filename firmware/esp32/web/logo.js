@@ -268,9 +268,9 @@ var LogoCore = (function () {
         s.st = "ended"; s.mine = false; s.end = { reason: ev.reason, line: ev.line, msg: ev.msg };
         break;
       case "hidden": case "closed":  // the bridge ends a program whose page went away (7046, bridge R11)
-        if (s.mine || s.st === "starting") {
+        if (s.mine || s.st === "starting") {  // ev.msg: 7046's text from words.json (Tank Logo LLD §34)
           s.st = "ended"; s.mine = false;
-          s.end = { reason: 7046, line: s.line, msg: "Stopped: the page was hidden or the link dropped." };
+          s.end = { reason: 7046, line: s.line, msg: ev.msg || "" };
         }
         s.other = false;
         break;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .emit_limits import limit_issues
 from .model import WIRE_RANGE, Frame, ProtocolModel
 from .naming import pascal
 
@@ -118,6 +119,7 @@ def validate(model: ProtocolModel) -> list[str]:
         setting_names.add(s.name)
 
     issues += _link_timing_issues(model)
+    issues += limit_issues(model)
     for g in model.golden:
         if g.frame not in names:
             issues.append(f"golden: unknown frame {g.frame}")

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
@@ -19,21 +20,23 @@ from conqueror_ai.domain.types import Pose
 FloatArray = NDArray[np.float64]
 NEAR_M, FAR_M = 0.25, 2.5  # the floor fit is trusted between these (LLD §5.3)
 
-MAX_DEPTHS = 16  # expected floor depths kept per calibration (a few camera angles in use at a time)
+MAX_DEPTHS = 16  # expected floor depths kept per calibration (a few camera tilts in use at a time)
 Grid = tuple[FloatArray, FloatArray, NDArray[np.bool_]]
 
 
 class LensTables:
     """What is worked out once per calibration (LLD §5.3; review S-E8 - were module-level caches keyed by
-    id()): the lens's fold, every pixel's undistorted coordinates and the expected floor depth per camera
-    angle (it does not depend on the tank's pose; the newest MAX_DEPTHS kept). One per Calibration, made with
-    it and gone with it; the seeing runs in a worker thread (LLD §18.3), so every write takes the lock."""
+    id()): the lens's fold, every pixel's undistorted coordinates and ray length, and the expected floor depth
+    per camera tilt (it depends on neither the pan nor the tank's pose - only the pitch, LLD §36; the
+    MAX_DEPTHS most recently used kept). One per Calibration, made with it and gone with it; the seeing runs
+    in a worker thread (LLD §18.3), so every write takes the lock."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._fold: tuple[float, float] | None = None
         self._grid: Grid | None = None
-        self._depths: dict[tuple[float, float, float], FloatArray] = {}
+        self._norms: FloatArray | None = None
+        self._depths: OrderedDict[float, FloatArray] = OrderedDict()
 
     def fold(self, cal: Calibration) -> tuple[float, float]:
         if self._fold is None:
@@ -51,16 +54,27 @@ class LensTables:
             return out
         return self._grid
 
-    def depth(self, key: tuple[float, float, float], make: Callable[[], FloatArray]) -> FloatArray:
+    def norms(self, cal: Calibration) -> FloatArray:
+        if self._norms is None:
+            xn, yn, good = self.grid(cal)
+            out = np.where(good, np.sqrt(xn * xn + yn * yn + 1.0), np.nan)
+            out.flags.writeable = False  # shared by every picture
+            with self._lock:
+                self._norms = out
+            return out
+        return self._norms
+
+    def depth(self, tilt_deg: float, make: Callable[[], FloatArray]) -> FloatArray:
         with self._lock:
-            hit = self._depths.get(key)
-        if hit is not None:
-            return hit
+            hit = self._depths.get(tilt_deg)
+            if hit is not None:
+                self._depths.move_to_end(tilt_deg)  # least recently used goes first
+                return hit
         out = make()
         with self._lock:
-            if key not in self._depths and len(self._depths) >= MAX_DEPTHS:
-                self._depths.pop(next(iter(self._depths)))
-            self._depths[key] = out
+            if tilt_deg not in self._depths and len(self._depths) >= MAX_DEPTHS:
+                self._depths.popitem(last=False)
+            self._depths[tilt_deg] = out
         return out
 
 
@@ -129,6 +143,18 @@ def _grid_of(cal: Calibration) -> Grid:
     with np.errstate(invalid="ignore"):
         good = (rd < _fold(cal)[1]) & (np.hypot(back_x - xd, back_y - yd) <= 1e-7)
     return xn, yn, good
+
+
+def _floor_depths(cal: Calibration, pitch_rad: float) -> FloatArray:
+    """Every pixel's distance along its ray to the floor for a camera pitched pitch_rad (+ up), worked out
+    looking along the room's x: right (0, -1, 0), down (sin p, 0, -cos p), forward (cos p, 0, sin p)."""
+    xn, yn, good = undistorted_grid(cal)
+    sp, cp = math.sin(pitch_rad), math.cos(pitch_rad)
+    rz = sp - yn * cp
+    norm = np.sqrt((yn * sp + cp) ** 2 + xn**2 + rz**2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = np.where(good & (rz < -1e-9), -cal.cam_height_m / rz * norm, np.inf)
+    return out.astype(np.float64)
 
 
 @dataclass(frozen=True)
@@ -287,21 +313,10 @@ class CameraModel:
 
     def expected_floor_depth(self) -> FloatArray:
         """For every pixel, the distance along its ray to the floor (inf above the horizon or past the lens's
-        fold) - all at once, cached per (calibration, pan, tilt, tilt fix)."""
-        return self.cal.lens.depth((self.pan_deg, self.tilt_deg, self.tilt_fix_deg), self._floor_depths)
-
-    def _floor_depths(self) -> FloatArray:
-        xn, yn, good = undistorted_grid(self.cal)
-        right, down, fwd = self.axes()
-        rz = xn * right[2] + yn * down[2] + fwd[2]
-        norm = np.sqrt(
-            (xn * right[0] + yn * down[0] + fwd[0]) ** 2
-            + (xn * right[1] + yn * down[1] + fwd[1]) ** 2
-            + rz**2
-        )
-        with np.errstate(divide="ignore", invalid="ignore"):
-            out = np.where(good & (rz < -1e-9), -self.cal.cam_height_m / rz * norm, np.inf)
-        return out.astype(np.float64)
+        fold) - all at once, cached per (calibration, real tilt): the pan and the heading only turn the rays
+        about the vertical, which changes neither their slope nor their length (LLD §36)."""
+        tilt = self.real_tilt_deg()
+        return self.cal.lens.depth(tilt, lambda: _floor_depths(self.cal, math.radians(tilt)))
 
     def unit_rays(self, stride: int = 1) -> FloatArray:
         """Every stride-th pixel's unit ray in the room, (h / stride, w / stride, 3); nan past the fold. Not
@@ -316,9 +331,8 @@ class CameraModel:
     def ray_norms(self) -> FloatArray:
         """Per pixel, the length of its ray (x_n, y_n, 1): range = depth along the camera's axis x this. A
         depth model gives (inverse) depth along the axis; the floor's expected depth is a range (LLD §18.4).
-        nan past the lens's fold."""
-        xn, yn, good = undistorted_grid(self.cal)
-        return np.where(good, np.sqrt(xn * xn + yn * yn + 1.0), np.nan)
+        nan past the lens's fold. Per calibration, read-only (LLD §36)."""
+        return self.cal.lens.norms(self.cal)
 
     def floor_mask(self) -> NDArray[np.bool_]:
         d = self.expected_floor_depth()

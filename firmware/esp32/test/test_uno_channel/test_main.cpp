@@ -134,7 +134,7 @@ void test_stop_overtakes_queued_requests() {  // Review Focus 1
   uno->request(op(core::AckedOp::Kind::kCamHome, 3, 7));
   uno->tick(100);  // SOUND in flight
   link->sendStop(105);
-  uno->waitStop(3, 9);
+  uno->waitStop(3, 9, 0);
   wire.drain(*tx);
   TEST_ASSERT_EQUAL(1, wire.count(FT::kStop));
   ackLast(FT::kStop, 0, 110);
@@ -158,7 +158,7 @@ void test_ota_answers_everything_and_stops_master() {
   uno->request(op(core::AckedOp::Kind::kCamHome, 3, 1));
   uno->request(op(core::AckedOp::Kind::kSettingGet, 3, 2));
   uno->tick(100);
-  uno->waitStop(3, 3);
+  uno->waitStop(3, 3, 0);
   uno->stopForOta();
   TEST_ASSERT_FALSE(link->synced());
   TEST_ASSERT_EQUAL(3, fakes::countTo(3, "nack"));

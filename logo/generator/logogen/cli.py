@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gencheck import write_or_check
 
-from logogen import emit, model
+from logogen import emit, emit_wire, model
 
 ROOT = Path(__file__).resolve().parents[3]
 ESP = ROOT / "firmware" / "esp32"
@@ -17,6 +17,12 @@ OUTPUTS = {
     ESP / "web" / "generated" / "words.json": emit.render_words_json,
     ESP / "test" / "test_logo_conformance" / "cases.h": emit.render_cases_h,
     ESP / "test" / "test_logo_running" / "cases.h": emit.render_running_h,
+    ROOT
+    / "ai-engine"
+    / "src"
+    / "conqueror_ai"
+    / "generated"
+    / "logo_wire.py": emit_wire.render_logo_wire_py,
 }
 STALE = "logogen: stale {path} - run: cd logo && uv run logogen write"
 

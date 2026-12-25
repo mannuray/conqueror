@@ -88,7 +88,7 @@ Value build(Build& bd, Builtin b, const In& in) {
 }
 
 // EMPTY? MEMBER? WORD? NUMBER? LIST?: questions.
-Value ask(const Build& bd, Builtin b, const In& in) {
+Value ask(Build& bd, Builtin b, const In& in) {
   switch (b) {
     case Builtin::kEmptyP: return boolean(in.count == 0);
     case Builtin::kWordP: return boolean(in.x.tag == VTag::kWord);
@@ -96,13 +96,19 @@ Value ask(const Build& bd, Builtin b, const In& in) {
     case Builtin::kListP: return boolean(isList(in.x));
     default: {  // MEMBER?: one pass along the list (review I2)
       ListCursor cur = ListCursor::at(in.list);
+      ListCompare cmp{bd.p, bd.pool};
       Value x;
-      while (cur.step(bd.p, bd.pool, x)) {
-        if (sameAny(bd.p, bd.pool, in.x, x)) return boolean(true);
-      }
-      return boolean(false);
+      bool found = false;
+      while (!found && cur.step(bd.p, bd.pool, x)) found = cmp.same(in.x, x);
+      bd.walk += cmp.steps;
+      return boolean(found);
     }
   }
+}
+
+// SENTENCE copies its second list too: the cells it walks beyond the counted first input.
+uint32_t joinWalk(const Program& p, const ListPool* pool, Builtin b, const In& in) {
+  return b == Builtin::kSentence && isList(in.y) ? ListView(p, pool, in.y).count() : 0;
 }
 
 void lineArg(const Vm& vm, char* out, size_t cap) { snprintf(out, cap, "%u", static_cast<unsigned>(vm.line())); }
@@ -167,12 +173,12 @@ void VmOps::listWord(Vm& vm, Builtin b) {
   const bool joins = b == Builtin::kList || b == Builtin::kSentence;  // they read no list input
   in.list = n == 2 && !joins ? in.y : in.x;                             // the others' list is the last input
   in.count = isList(in.list) ? ListView(*vm.m_p, vm.m_pool, in.list).count() : 0;
-  vm.m_walked += in.count;
-  vm.m_slice_walk += in.count;
+  charge(vm, in.count + joinWalk(*vm.m_p, vm.m_pool, b, in));  // review 2026-12-25: the walk is charged to the slice
   vm.m_hold = kEmptyList;
   Build bd{*vm.m_p, vm.m_pool, vm.m_roots, vm.m_hold, vm.m_part};
   Value out;
   const bool ok = listRun(vm, b, in, bd, out);
+  charge(vm, bd.walk);
   vm.m_hold = kEmptyList;
   vm.m_sp = static_cast<uint16_t>(vm.m_sp - n);
   if (!ok) return;

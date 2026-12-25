@@ -133,7 +133,9 @@ bool sameScalarAny(const Program& p, Value a, Value b) {
 }
 }  // namespace
 
-bool sameAny(const Program& p, const ListPool* pool, Value a, Value b) {
+bool sameAny(const Program& p, const ListPool* pool, Value a, Value b) { return ListCompare{p, pool}.same(a, b); }
+
+bool ListCompare::same(Value a, Value b) {
   if (a.tag != VTag::kList || b.tag != VTag::kList) return sameScalarAny(p, a, b);
   ListCursor st[2][kMaxCompareDepth];
   uint8_t ns = 0;
@@ -143,6 +145,7 @@ bool sameAny(const Program& p, const ListPool* pool, Value a, Value b) {
     Value x, y;
     const bool hx = st[0][ns - 1].step(p, pool, x);
     const bool hy = st[1][ns - 1].step(p, pool, y);
+    ++steps;
     if (hx != hy) return false;  // different lengths
     if (!hx) {
       --ns;

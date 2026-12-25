@@ -16,6 +16,11 @@ struct VmOps {
   static bool appendTo(Vm& vm, Value v);  // MAP / FILTER: a new last item of the result; false: 7035
   struct In;  // vm_lists.cpp
   struct Build;
+  // Cells walked by a list word or a list compare: counted, and charged to the slice (Vm::kWalkPerStep).
+  static void charge(Vm& vm, uint32_t cells) {
+    vm.m_walked += cells;
+    vm.m_slice_walk += cells;
+  }
   static bool listRun(Vm& vm, Builtin b, const In& in, Build& bd, Value& out);
   static bool listInputsOk(Vm& vm, Builtin b, const In& in);
   static bool listItem(Vm& vm, const In& in, Value& out);
@@ -68,6 +73,7 @@ struct VmOps::Build {
   Value& hold;  // the result so far (a root)
   Value& part;  // a copy being made, before it joins the result (a root)
   bool ok = true;  // false: the pool ran out (7035)
+  uint32_t walk = 0;  // cells walked beyond the counted list (MEMBER?'s nested compares), charged by listWord
 
   ListView view(Value v) const { return ListView(p, pool, v); }
 

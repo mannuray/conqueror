@@ -565,6 +565,29 @@ void test_list_walking_is_charged_to_the_slice() {
   TEST_ASSERT_LESS_OR_EQUAL_UINT32(500u * Vm::kWalkPerStep + 3001u, most);
 }
 
+// Deep review 2026-12-25: comparing two big lists walks both - charged too (= / <>, MEMBER? into nested lists).
+void test_comparing_big_lists_is_charged_to_the_slice() {
+  // RUNIT's inputs (the two lists) are built before its body, so "SAY 1" marks the start of the comparisons
+  TEST_ASSERT_TRUE(load("TO GROW :n :xs IF :n = 0 [ OUTPUT :xs ] OUTPUT GROW :n - 1 FPUT :n :xs END\n"
+                        "TO SAME :k :a :b IF :k = 0 [ OUTPUT 0 ] IF :a = :b [ BEEP ] OUTPUT SAME :k - 1 :a :b END\n"
+                        "TO RUNIT :a :b SAY 1 SAY SAME 300 :a :b END\n"
+                        "RUNIT GROW 1500 [ ] GROW 1500 [ ]"));
+  uint32_t most = 0, start = 0;
+  bool comparing = false;
+  for (int i = 0; i < 400000 && g_rc.state() != RunState::kEnded; ++i) {
+    const uint32_t before = g_vm.walked();
+    g_last = g_rc.tick(g_tel, g_now);
+    note(g_last);
+    if (comparing && g_vm.walked() - before > most) most = g_vm.walked() - before;
+    if (!comparing && strstr(g_trace, "SAY 1") != nullptr) comparing = true, start = g_vm.walked();
+    g_now += 2;
+  }
+  TEST_ASSERT_EQUAL(0, g_last.code);
+  TEST_ASSERT_TRUE(comparing);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(300u * 1500u, g_vm.walked() - start);  // every comparison's walk counted
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32(500u * Vm::kWalkPerStep + 1501u, most);
+}
+
 void test_launch_and_main_keep_their_lists_through_a_collection() {  // Review Focus 2
   static Cell cells[40];
   static ListPool pool(cells, 40);
@@ -717,6 +740,7 @@ int main(int, char**) {
   RUN_TEST(test_garbage_every_tick_never_runs_out);
   RUN_TEST(test_a_live_list_bigger_than_the_pool_ends_7035);
   RUN_TEST(test_list_walking_is_charged_to_the_slice);
+  RUN_TEST(test_comparing_big_lists_is_charged_to_the_slice);
   RUN_TEST(test_launch_and_main_keep_their_lists_through_a_collection);
   RUN_TEST(test_stop_during_map_then_a_new_run_starts_with_an_empty_pool);
   RUN_TEST(test_answer_list_built_in_pool);

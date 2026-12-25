@@ -166,8 +166,11 @@ class Talk:
             self.reply(page, {"t": "cannot", "id": rid, "say": out.say})
         else:
             self.reply(page, {"t": "ask_failed", "id": rid, "why": out.why})
-        # review 2: the file write in a worker thread - a slow disk never holds the loop
-        await asyncio.to_thread(self._record, page, rid, req, out, time.monotonic() - t0)
+        # review 2: the file write in a worker thread - a slow disk never holds the loop; in its own task,
+        # not the ask's, so the page's automatic fix is never "still thinking" while it writes (deep review 2)
+        rec = asyncio.create_task(asyncio.to_thread(self._record, page, rid, req, out, time.monotonic() - t0))
+        self._tasks.add(rec)
+        rec.add_done_callback(self._tasks.discard)
 
     def _failed(self, page: int, rid: int, why: str) -> None:
         self.reply(page, {"t": "ask_failed", "id": rid, "why": why})

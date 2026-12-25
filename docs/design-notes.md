@@ -5243,3 +5243,13 @@ minors (the talk timing, a wrong comment) fixed. Left as nits: the decode test c
 Checks: engine 1537 passed / 1 skipped (before the last talk change; Talk tests 20/20 after), bridge native 1254,
 Uno native 319, bridge and Uno builds (flash 48.6 % / 94.6 %).
 - fix-review-2 merged into main 2026-12-25 (owner: "yes").
+
+## 315. Whole-code review for SOLID, architecture and speed (owner 2026-12-25: "yes")
+
+Seven read-only reviewers; report `docs/reviews/2026-12-25-solid-arch-speed-review.md` (area reports beside it).
+Found a live bug (FIND / EXPLORE refused on the tank since Spec 12: `word_session` checks `depth is None`), latent
+safety gaps (the Uno's STOP slows through the acceleration ramp: ~5 s at `accel_limit` 10; game skills ignore
+`map_ok`; the game flag from a hand list; the help STOP unacked; Logo list walks unbounded per slice; the LAUNCH
+"moves" flag from the editor group), speed spots (GO THERE spots up to 171 ms on the loop, an ESCAPE tick up to 1.8 s,
+8 ms of 22 per picture in a masked median, NVS writes on the link task) and hand-copied knowledge (the WebSocket JSON,
+the bridge's limits in the engine, the bridge's wiring twice). Proposed order and fixes wait for the owner.

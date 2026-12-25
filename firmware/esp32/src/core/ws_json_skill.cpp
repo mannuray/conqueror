@@ -65,7 +65,7 @@ size_t jsonSkillAsk(char* out, size_t cap, int32_t id, const logo::Action& a, ui
   wireArgs(arg, sizeof arg, w, a);
   runArg(r, sizeof r, w, run);
   return fmt(out, cap, "{\"t\":\"skill_ask\",\"id\":%ld%s,\"q\":\"%s\"%s%s}", static_cast<long>(id), r, w.wire, arg,
-             w.game && game ? ",\"game\":true" : "");
+             w.asks_game && game ? ",\"game\":true" : "");
 }
 
 // {"t":"skill_start","id":n[,"run":n],"skill":…, its arguments[,"look_for":…]} (bridge LLD R26.2, R35.2, R36.1)

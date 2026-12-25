@@ -339,6 +339,15 @@ def test_engine_table_rows() -> None:
     assert '"face", false, false, false, true, false, 1, {WireKey::kThing}},  // FACE' in h
 
 
+# Tank Logo LLD §34: the wire's game question is not WordSpec.game (a game word)
+def test_the_wire_game_question_has_its_own_name() -> None:
+    s = spec()
+    h = emit.render_words_h(s)
+    assert "bool run; bool look_for; bool asks_game; bool person;" in h
+    asks_game = [w.name for w in s.words if w.wire is not None and w.wire.asks_game]
+    assert asks_game == ["SEE?", "HOWFAR"]
+
+
 def test_words_json_has_no_wire() -> None:  # the pages stay as they are
     assert "wire" not in json.loads(emit.render_words_json(spec()))["words"][0]
     assert "goto_near" not in emit.render_words_json(spec())
@@ -408,7 +417,7 @@ def test_a_person_word_marked_not_game_is_refused() -> None:
 
 
 def test_the_game_words_are_exactly_caught_face_escape_follow() -> None:
-    """SEE? / HOWFAR's wire.game (they say "game" in a game run) is not the word's game flag."""
+    """SEE? / HOWFAR's wire.asks_game (they say "game" in a game run) is not the word's game flag."""
     s = spec()
     assert [w.name for w in s.words if w.game] == ["FACE", "ESCAPE", "FOLLOW", "CAUGHT?"]
     assert not s.word("SEE?").game and not s.word("HOWFAR").game

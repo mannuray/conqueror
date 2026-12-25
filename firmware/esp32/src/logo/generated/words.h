@@ -196,7 +196,7 @@ inline constexpr uint8_t kAliasCount = 8;
 // The engine words on the wire (Tank Logo LLD §29.10): one EngineWord per SkillKind / AskQ
 enum class WireKey : uint8_t { kThing, kTo, kAt, kS, kCm, kDeg, kPan, kMs };
 inline constexpr const char* kWireKeys[] = {"thing", "to", "at", "s", "cm", "deg", "pan", "ms"};
-struct EngineWord { uint8_t word; const char* wire; bool run; bool look_for; bool game; bool person; bool value; uint8_t n_keys; WireKey keys[2]; };
+struct EngineWord { uint8_t word; const char* wire; bool run; bool look_for; bool asks_game; bool person; bool value; uint8_t n_keys; WireKey keys[2]; };
 enum class SkillKind : uint8_t { kFind, kWander, kExplore, kSetxy, kGoto, kGotoNear, kGotoFor, kApproach, kSpin, kLookStill, kCheck, kFace, kEscape, kFollow };
 inline constexpr EngineWord kSkills[] = {
     {63, "find", false, false, false, false, false, 1, {WireKey::kThing}},  // FIND

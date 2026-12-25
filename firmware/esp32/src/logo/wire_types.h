@@ -11,7 +11,7 @@ namespace cq {
 namespace logo {
 
 // The engine words (Tank Logo LLD §29.10): SkillKind / AskQ and one generated EngineWord each (gen::kSkills /
-// gen::kAsks) - the wire name, the keys, run / look_for / game. SEE? / HOWFAR first, then the engine words' questions.
+// gen::kAsks) - the wire name, the keys, run / look_for / asks_game. SEE? / HOWFAR first, then the engine words' questions.
 using AskQ = gen::AskQ;
 using SkillKind = gen::SkillKind;
 constexpr const gen::EngineWord& engineWord(AskQ q) { return gen::kAsks[static_cast<uint8_t>(q)]; }

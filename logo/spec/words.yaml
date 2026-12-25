@@ -26,7 +26,7 @@
 #   library          - the word has a version in the built-in library (Tank Logo LLD §31): with the developer
 #                      switch on, a call compiles to the library's procedure; needs_library: only there (7070 off);
 #                      library_only: only the library may use it (FAIL, 7069 in a child's program)
-#                      run: true carries the run; look_for: true a move's LOOKFOR; game: true "game":true in a
+#                      run: true carries the run; look_for: true a move's LOOKFOR; asks_game: true "game":true in a
 #                      game run (SEE? / HOWFAR); cpp: the C++ enumerator when the name does not give it
 
 version: 2
@@ -613,7 +613,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
-    wire: {ask: "see?", game: true, send: [thing]}
+    wire: {ask: "see?", asks_game: true, send: [thing]}
     gives: TRUE when the thing was seen in the last half second
     help: is the thing in sight
     example: IF SEE? "ball [ SOUND FANFARE ]
@@ -623,7 +623,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
-    wire: {ask: howfar, game: true, send: [thing]}
+    wire: {ask: howfar, asks_game: true, send: [thing]}
     gives: the thing's distance from the camera in cm; -1 when it is not seen
     help: how far away a thing is
     example: IF HOWFAR "ball < 50 [ BEEP ]

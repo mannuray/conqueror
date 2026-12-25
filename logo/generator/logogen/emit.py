@@ -89,7 +89,7 @@ def _engine_table(spec: Spec) -> list[str]:
         "enum class WireKey : uint8_t { " + ", ".join("k" + k.capitalize() for k in keys) + " };\n",
         f"inline constexpr const char* kWireKeys[] = {{{', '.join(c_string(k) for k in keys)}}};\n",
         (
-            "struct EngineWord { uint8_t word; const char* wire; bool run; bool look_for; bool game; bool person; "
+            "struct EngineWord { uint8_t word; const char* wire; bool run; bool look_for; bool asks_game; bool person; "
             f"bool value; uint8_t n_keys; WireKey keys[{WIRE_MAX_KEYS}]; }};\n"
         ),
     ]
@@ -104,7 +104,7 @@ def _engine_table(spec: Spec) -> list[str]:
             assert wire is not None
             ks = ", ".join("WireKey::k" + k.capitalize() for k in wire.send) or "WireKey::kThing"
             lines.append(
-                f"    {{{i}, {c_string(wire.name)}, {_b(wire.run)}, {_b(wire.look_for)}, {_b(wire.game)}, "
+                f"    {{{i}, {c_string(wire.name)}, {_b(wire.run)}, {_b(wire.look_for)}, {_b(wire.asks_game)}, "
                 f"{_b(_person(w))}, {_b(w.kind == 'reporter')}, {len(wire.send)}, {{{ks}}}}},  // {w.name}\n"
             )
         lines.append("};\n")

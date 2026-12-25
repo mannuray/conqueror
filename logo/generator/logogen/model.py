@@ -84,7 +84,8 @@ class Wire:
     send: list[str] = field(default_factory=list[str])
     run: bool = False
     look_for: bool = False
-    game: bool = False
+    # an ask that says "game":true in a game run (SEE? / HOWFAR) - not a game word (WordSpec.game)
+    asks_game: bool = False
     cpp: str = ""  # the C++ enumerator's name without k ("" = from the word's name)
 
 
@@ -204,7 +205,7 @@ def _load_wire(name: str, raw: dict[str, Any] | None, inputs: list[Input]) -> Wi
     msgs = [m for m in ("skill", "ask") if m in raw]
     if len(msgs) != 1:
         raise ValueError(f"{name}: wire needs exactly one of skill: or ask:")
-    known = {"skill", "ask", "send", "run", "look_for", "game", "cpp"}
+    known = {"skill", "ask", "send", "run", "look_for", "asks_game", "cpp"}
     if set(raw) - known:
         raise ValueError(f"{name}: wire has unknown fields {sorted(set(raw) - known)}")
     send = [str(k) for k in raw.get("send", [])]
@@ -228,7 +229,7 @@ def _load_wire(name: str, raw: dict[str, Any] | None, inputs: list[Input]) -> Wi
         send=send,
         run=bool(raw.get("run", False)),
         look_for=bool(raw.get("look_for", False)),
-        game=bool(raw.get("game", False)),
+        asks_game=bool(raw.get("asks_game", False)),
         cpp=str(raw.get("cpp", "")),
     )
 

@@ -5318,3 +5318,26 @@ fresh deep review and its fixes. Each change with a test seen failing first unle
   and the Mega Full profile decision (freeze it, recommended, or one core).
 - dev-uno merged into main 2026-12-25 (owner: "yes"). Pending: flash the bridge and the Uno and the stand / game
   checks; the owner's answers on Spec 14 and the Mega Full profile.
+
+## 318. The small items left after §317 (owner 2026-12-25: "yes")
+
+Branch `dev-2`, each with a test seen failing first.
+- **Page bodies off the httpd task (bridge LLD R40):** two page workers send the pages; the httpd task (which reads
+  every STOP) never waits on a slow phone. 304s and bodies of 2 KB or less stay on the httpd task (they never wait);
+  both slots busy → a 503 page that reloads itself after 1 s. A phone that takes nothing for 3 s, or a page not sent
+  within 15 s, is given up. Deep review (fresh reviewer, read against the IDF 5.5.5 sources): a page cut short used a
+  close queued by fd number after the hand-back, which could close a new client given the same number (a WebSocket
+  carrying STOP) or be lost on a full ctrl queue - now the socket is shut down while the worker still owns it, and
+  httpd deletes the session itself; the slot is freed before the hand-back (no needless 503). The stream on port 81
+  keeps its tank-proven order (no STOP there); moving it is a later change with its own tank check.
+- **One source:** the AI words' name bounds (48 words, 8 names, 24 bytes) in `limits.yaml` (a new `_items` unit),
+  read by the bridge's ThingList / ThingNames, the engine's `names.py`; the `/ai` page's teach check pinned to them by
+  a test.
+- **`/ai` says why a word was refused before it starts** (unknown thing, no place, learning, no depth), as `/logo`
+  does; not for "one word at a time" (it would hide the running word).
+- **The tank's source archive:** the Uno's tests and the sim's results left out - ~70 KB spare (was 14.6 KB).
+- **Left, accepted (R40.3):** a purge close queued before a page went async can still run (rare, the Logo jobs share
+  it); 503 churn with 4 WebSocket clients and two stalled page loads.
+- **Needs the tank:** the page workers (the stalled-reader STOP check and the others in R40.4).
+- Seen once in a full engine run on a laptop at load ~36: the frame pacer's timing test failed; it passes alone
+  every time and the branch does not touch the pacer - load, as before (§310).

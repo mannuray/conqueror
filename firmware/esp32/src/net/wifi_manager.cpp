@@ -107,10 +107,10 @@ void WifiManager::startScan(bool join, int fd, int32_t id) {
     logf("wifi: scan could not start");
     if (m_scan_fd >= 0) {
       WifiRequest r;
-      r.kind = WifiRequest::kScan;
+      r.kind = WifiRequest::Kind::kScan;
       r.fd = m_scan_fd;
       r.id = m_scan_id;
-      post(WifiResult::kFailed, r, "scan busy, try again in a few seconds");
+      post(WifiResult::Kind::kFailed, r, "scan busy, try again in a few seconds");
       m_scan_fd = -1;
     }
     return;
@@ -164,11 +164,11 @@ bool WifiManager::inUse(const char* ssid) const {
 // A store change done in RAM and on flash: true; otherwise the failure is posted to the page.
 bool WifiManager::stored(core::StoreResult res, const WifiRequest& r) {
   if (res != core::StoreResult::kOk) {
-    post(WifiResult::kFailed, r, storeError(res));
+    post(WifiResult::Kind::kFailed, r, storeError(res));
     return false;
   }
   if (!saveStore()) {
-    post(WifiResult::kFailed, r, "could not write flash");
+    post(WifiResult::Kind::kFailed, r, "could not write flash");
     return false;
   }
   return true;
@@ -179,7 +179,7 @@ void WifiManager::handleSave(const WifiRequest& r, uint32_t now_ms) {
   const bool was_in_use = inUse(r.ssid) || (r.slot >= 0 && inUse(m_store.ssid(static_cast<uint8_t>(r.slot))));
   if (!stored(m_store.save(r.slot, r.ssid, r.pass), r)) return;
   logf("wifi: saved network \"%s\"", r.ssid);
-  post(WifiResult::kApplied, r);
+  post(WifiResult::Kind::kApplied, r);
   const bool rejoin = was_in_use || m_policy.mode() != core::WifiMode::kStation;  // new credentials: rejoin (focus 1)
   if (rejoin && m_policy.mode() != core::WifiMode::kForcedAp) {
     m_defer = 3;
@@ -196,7 +196,7 @@ void WifiManager::handleForget(const WifiRequest& r, uint32_t now_ms) {
   }
   if (!stored(m_store.forget(r.slot), r)) return;
   logf("wifi: forgot %s", r.slot < 0 ? "all networks" : "a network");
-  post(WifiResult::kApplied, r);
+  post(WifiResult::Kind::kApplied, r);
   if (!was_in_use) return;
   m_defer = 3;
   m_defer_at = now_ms + kDeferMs;
@@ -205,7 +205,7 @@ void WifiManager::handleForget(const WifiRequest& r, uint32_t now_ms) {
 void WifiManager::handleApPassword(const WifiRequest& r, uint32_t now_ms) {
   if (!stored(m_store.setApPassword(r.pass), r)) return;
   logf("wifi: own AP password changed");
-  post(WifiResult::kApplied, r);
+  post(WifiResult::Kind::kApplied, r);
   const core::WifiMode m = m_policy.mode();
   if (m != core::WifiMode::kFallbackAp && m != core::WifiMode::kForcedAp) return;
   m_defer = m == core::WifiMode::kForcedAp ? 1 : 0;  // restart the AP with the new password
@@ -215,16 +215,16 @@ void WifiManager::handleApPassword(const WifiRequest& r, uint32_t now_ms) {
 
 void WifiManager::handle(WifiRequest& r, uint32_t now_ms) {
   switch (r.kind) {
-    case WifiRequest::kStatus:
+    case WifiRequest::Kind::kStatus:
       refreshSnapshot();
-      post(WifiResult::kStatus, r);
+      post(WifiResult::Kind::kStatus, r);
       break;
-    case WifiRequest::kScan: startScan(false, r.fd, r.id); break;
-    case WifiRequest::kSave: handleSave(r, now_ms); break;
-    case WifiRequest::kForget: handleForget(r, now_ms); break;
-    case WifiRequest::kApPassword: handleApPassword(r, now_ms); break;
-    case WifiRequest::kMode:
-      post(WifiResult::kApplied, r);
+    case WifiRequest::Kind::kScan: startScan(false, r.fd, r.id); break;
+    case WifiRequest::Kind::kSave: handleSave(r, now_ms); break;
+    case WifiRequest::Kind::kForget: handleForget(r, now_ms); break;
+    case WifiRequest::Kind::kApPassword: handleApPassword(r, now_ms); break;
+    case WifiRequest::Kind::kMode:
+      post(WifiResult::Kind::kApplied, r);
       m_defer = r.ap ? 1 : 2;
       m_defer_at = now_ms + kDeferMs;
       break;
@@ -264,10 +264,10 @@ void WifiManager::finishScan() {
   refreshSnapshot();
   if (m_scan_fd < 0) return;
   WifiRequest r;
-  r.kind = WifiRequest::kScan;
+  r.kind = WifiRequest::Kind::kScan;
   r.fd = m_scan_fd;
   r.id = m_scan_id;
-  post(WifiResult::kScan, r);
+  post(WifiResult::Kind::kScan, r);
   m_scan_fd = -1;
 }
 
@@ -302,7 +302,7 @@ void WifiManager::reportMode() {  // Plan O: home / own AP / fallback AP into th
   const core::WifiMode m = m_policy.mode();
   if (m == m_reported_mode || m == core::WifiMode::kConnecting || g_res == nullptr) return;
   WifiResult res;
-  res.kind = WifiResult::kModeChanged;
+  res.kind = WifiResult::Kind::kModeChanged;
   res.id = static_cast<int32_t>(m);
   if (xQueueSendToBack(g_res, &res, 0) == pdTRUE) m_reported_mode = m;  // full: tried again next step
 }

@@ -32,10 +32,10 @@ bool wifiRequestOf(const core::PendingChange& ch, core::WifiRequest& r) {
   r.slot = ch.slot;
   r.ap = ch.ap;
   switch (ch.kind) {
-    case core::ChangeKind::kWifiSave: r.kind = core::WifiRequest::kSave; break;
-    case core::ChangeKind::kWifiForget: r.kind = core::WifiRequest::kForget; break;
-    case core::ChangeKind::kWifiMode: r.kind = core::WifiRequest::kMode; break;
-    case core::ChangeKind::kApPassword: r.kind = core::WifiRequest::kApPassword; break;
+    case core::ChangeKind::kWifiSave: r.kind = core::WifiRequest::Kind::kSave; break;
+    case core::ChangeKind::kWifiForget: r.kind = core::WifiRequest::Kind::kForget; break;
+    case core::ChangeKind::kWifiMode: r.kind = core::WifiRequest::Kind::kMode; break;
+    case core::ChangeKind::kApPassword: r.kind = core::WifiRequest::Kind::kApPassword; break;
     default: return false;
   }
   snprintf(r.ssid, sizeof(r.ssid), "%s", ch.ssid);
@@ -99,23 +99,25 @@ bool SettingsController::wifiIsAp() {
 
 void SettingsController::pushFeedback(bool to_ap) {  // jingle + blue (home) / white (own AP) blink
   core::AckedOp snd;
-  snd.kind = core::AckedOp::kSound;
+  snd.kind = core::AckedOp::Kind::kSound;
   snd.a = static_cast<uint8_t>(proto::SoundId::kJingle);
-  m_h.queue_op(snd);
+  // Review 2: the jingle and the blink are a courtesy; a full queue drops them on purpose (the WiFi switch goes on,
+  // the page says the new mode), so their results are not checked.
+  (void)m_h.queue_op(snd);
   core::AckedOp led;
-  led.kind = core::AckedOp::kLed;
+  led.kind = core::AckedOp::Kind::kLed;
   led.a = static_cast<uint8_t>(proto::LedMode::kBlink);
   led.r = to_ap ? 255 : 0;
   led.g = to_ap ? 255 : 0;
   led.b = 255;
   led.period_ms = 200;
   led.duration_ms = 3000;
-  m_h.queue_op(led);
+  (void)m_h.queue_op(led);
 }
 
 void SettingsController::onScan(int fd, int32_t id) {
   core::WifiRequest r;
-  r.kind = core::WifiRequest::kScan;
+  r.kind = core::WifiRequest::Kind::kScan;
   r.fd = fd;
   r.id = id;
   if (!ports::wifiPost(r)) m_out.nack(fd, id, core::BridgeReason::kBusy);
@@ -128,7 +130,7 @@ void SettingsController::onSetting(int fd, int32_t id, const core::WsCommand& c,
   }
   if (!c.has_value) {  // read: SETTING_GET -> SETTING_VALUE
     core::AckedOp op;
-    op.kind = core::AckedOp::kSettingGet;
+    op.kind = core::AckedOp::Kind::kSettingGet;
     op.a = c.setting_id;
     op.fd = fd;
     op.id = id;
@@ -166,7 +168,7 @@ void SettingsController::onTry(int fd, int32_t id, const core::WsCommand& c) {
     return;
   }
   core::AckedOp op;
-  op.kind = core::AckedOp::kSettingSet;
+  op.kind = core::AckedOp::Kind::kSettingSet;
   op.a = c.setting_id;
   op.value = c.value;
   op.fd = fd;
@@ -286,19 +288,22 @@ void SettingsController::applySetting(const core::PendingChange& ch) {
     return;
   }
   core::AckedOp set;
-  set.kind = core::AckedOp::kSettingSet;
+  set.kind = core::AckedOp::Kind::kSettingSet;
   set.a = ch.setting_id;
   set.value = ch.value;
-  m_h.queue_op(set);
   core::AckedOp save;
-  save.kind = core::AckedOp::kSettingsSave;
-  m_h.queue_op(save);
+  save.kind = core::AckedOp::Kind::kSettingsSave;
   core::AckedOp get;  // the reply shows what the Uno stored
-  get.kind = core::AckedOp::kSettingGet;
+  get.kind = core::AckedOp::Kind::kSettingGet;
   get.a = ch.setting_id;
   get.fd = ch.fd;
   get.id = ch.id;
-  m_h.queue_op(get);
+  // Review 2: the queue is shared with the phones' requests, so a push can still be refused; then say BUSY, never
+  // "confirmed" (a SET already queued changes the Uno's RAM only - not saved, the page reads the value back).
+  if (!m_h.queue_op(set) || !m_h.queue_op(save) || !m_h.queue_op(get)) {
+    m_out.nack(ch.fd, ch.id, core::BridgeReason::kBusy);
+    return;
+  }
   m_out.to(ch.fd, core::jsonConfirmed(m_out.buf(), m_out.cap(), core::changeName(ch.kind)));
 }
 
@@ -324,7 +329,7 @@ void SettingsController::onButtonPress(uint32_t now) {
     case core::ButtonAction::kToggleWifi: {
       const bool to_ap = !wifiIsAp();
       core::WifiRequest r;
-      r.kind = core::WifiRequest::kMode;
+      r.kind = core::WifiRequest::Kind::kMode;
       r.ap = to_ap;
       ports::wifiPost(r);
       pushFeedback(to_ap);
@@ -338,19 +343,19 @@ void SettingsController::onButtonPress(uint32_t now) {
 void SettingsController::onWifiResult(const core::WifiResult& res, uint32_t now) {
   static const char* const kWhat[] = {"wifi_status", "wifi_scan", "wifi_save", "wifi_forget", "wifi_mode",
                                       "ap_password"};
-  if (res.kind == core::WifiResult::kModeChanged) {  // Plan O: 0 home, 1 own AP (forced), 2 fallback AP
+  if (res.kind == core::WifiResult::Kind::kModeChanged) {  // Plan O: 0 home, 1 own AP (forced), 2 fallback AP
     const auto m = static_cast<core::WifiMode>(res.id);
     const int32_t a = m == core::WifiMode::kStation ? 0 : (m == core::WifiMode::kForcedAp ? 1 : 2);
     m_log.add(core::LogKind::kWifiMode, a, 0, "", tankMs(), now);
     return;
   }
-  if (res.kind == core::WifiResult::kStatus || res.kind == core::WifiResult::kApplied) {
-    if (res.kind == core::WifiResult::kApplied) {
+  if (res.kind == core::WifiResult::Kind::kStatus || res.kind == core::WifiResult::Kind::kApplied) {
+    if (res.kind == core::WifiResult::Kind::kApplied) {
       m_out.to(res.fd, core::jsonConfirmed(m_out.buf(), m_out.cap(), res.req < 6 ? kWhat[res.req] : "wifi"));
     }
     return sendWifiStatus(res.fd);
   }
-  if (res.kind == core::WifiResult::kScan) {
+  if (res.kind == core::WifiResult::Kind::kScan) {
     core::WifiSnapshot s;
     ports::wifiSnapshot(s);
     return m_out.to(res.fd, core::jsonWifiScan(m_out.buf(), m_out.cap(), s.scan, s.n_scan));

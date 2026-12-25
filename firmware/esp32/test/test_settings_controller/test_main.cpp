@@ -26,6 +26,7 @@ int g_driver = -1;
 int g_calib_sent = 0;
 std::vector<core::AckedOp> g_ops;
 size_t g_free = 8;  // free request slots the fake queue reports
+int g_refuse_at = -1;  // review 2: the queue refuses this push (0-based) although free_slots said room
 uint16_t g_cpm = 7514, g_roll = 27, g_coast = 80, g_gyro = 0;
 bool g_logo_running = false, g_have_image = true, g_logo_lib = false;  // Plan S2 (bridge LLD R37.1)
 
@@ -46,6 +47,7 @@ void setUp() {
   g_calib_sent = 0;
   g_ops.clear();
   g_free = 8;
+  g_refuse_at = -1;
   g_cpm = 7514;
   g_roll = 27;
   g_coast = 80;
@@ -57,6 +59,7 @@ void setUp() {
   h.send_calib = [](int) { ++g_calib_sent; };
   h.queue_op = [](const core::AckedOp& op) {
     if (g_free == 0) return false;
+    if (g_refuse_at-- == 0) return false;
     --g_free;
     g_ops.push_back(op);
     return true;
@@ -157,7 +160,7 @@ void test_change_waits_for_the_button_then_posts_wifi_with_feedback() {
   TEST_ASSERT_EQUAL(1, fakes::world().wifi_posted.size());
   TEST_ASSERT_TRUE(fakes::world().wifi_posted[0].ap);
   TEST_ASSERT_EQUAL(2, g_ops.size());  // jingle + white blink
-  TEST_ASSERT_EQUAL(core::AckedOp::kSound, g_ops[0].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSound, g_ops[0].kind);
 }
 
 void test_double_press_toggles_wifi_with_feedback() {
@@ -195,7 +198,7 @@ void test_setting_confirmed_queues_set_save_get() {
   sc->onCommand(3, 8, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":8}"), 1000);
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(3, g_ops.size());
-  TEST_ASSERT_EQUAL(core::AckedOp::kSettingGet, g_ops[2].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingGet, g_ops[2].kind);
   TEST_ASSERT_EQUAL(3, g_ops[2].fd);
 }
 
@@ -204,6 +207,15 @@ void test_setting_not_applied_half_when_the_queue_is_nearly_full() {  // final r
   g_free = 2;  // phones' sound / camera requests fill the shared queue
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(0, g_ops.size());  // nothing half done
+  TEST_ASSERT_TRUE(has(3, "BUSY"));
+  TEST_ASSERT_FALSE(has(3, "\"t\":\"confirmed\""));
+}
+
+// Review 2: a push the queue refuses after all (the phones' requests share it) is said, never "confirmed".
+void test_setting_refused_by_the_queue_is_busy_not_confirmed() {
+  sc->onCommand(3, 12, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":12}"), 1000);
+  g_refuse_at = 1;  // the SAVE is refused
+  sc->onButtonPress(2000);
   TEST_ASSERT_TRUE(has(3, "BUSY"));
   TEST_ASSERT_FALSE(has(3, "\"t\":\"confirmed\""));
 }
@@ -270,7 +282,7 @@ void test_calib_read_sends_calib() {
 
 void test_wifi_mode_result_is_logged() {
   core::WifiResult r;
-  r.kind = core::WifiResult::kModeChanged;
+  r.kind = core::WifiResult::Kind::kModeChanged;
   r.id = static_cast<int32_t>(core::WifiMode::kForcedAp);
   fakes::world().wifi_results.push_back(r);
   sc->tick(1000);
@@ -296,7 +308,7 @@ void test_restart_refused_while_moving() {
 void test_camera_trim_try_sets_without_the_button() {
   sc->onCommand(3, 20, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"try\":true,\"id\":20}"), 1000);
   TEST_ASSERT_EQUAL(1, g_ops.size());
-  TEST_ASSERT_EQUAL(core::AckedOp::kSettingSet, g_ops[0].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingSet, g_ops[0].kind);
   TEST_ASSERT_EQUAL_UINT8(27, g_ops[0].a);
   TEST_ASSERT_EQUAL_INT32(-50, g_ops[0].value);
   TEST_ASSERT_EQUAL(3, g_ops[0].fd);
@@ -332,14 +344,14 @@ void test_camera_trim_try_follows_the_camera_rule() {
 void test_camera_trim_save_waits_for_the_button_and_reads() {
   sc->onCommand(3, 29, P("{\"t\":\"setting\",\"setting_id\":27,\"id\":29}"), 1000);
   TEST_ASSERT_EQUAL(1, g_ops.size());
-  TEST_ASSERT_EQUAL(core::AckedOp::kSettingGet, g_ops[0].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingGet, g_ops[0].kind);
   sc->onCommand(3, 30, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"id\":30}"), 1000);
   TEST_ASSERT_TRUE(has(3, "\"t\":\"confirm\""));
   TEST_ASSERT_EQUAL(1, g_ops.size());
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(4, g_ops.size());
-  TEST_ASSERT_EQUAL(core::AckedOp::kSettingSet, g_ops[1].kind);
-  TEST_ASSERT_EQUAL(core::AckedOp::kSettingsSave, g_ops[2].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingSet, g_ops[1].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingsSave, g_ops[2].kind);
   sc->onCommand(3, 31, P("{\"t\":\"setting\",\"setting_id\":28,\"value\":-301,\"id\":31}"), 1000);
   TEST_ASSERT_TRUE(has(3, "INVALID_COMMAND"));
 }
@@ -366,6 +378,7 @@ int main() {
   RUN_TEST(test_setting_write_only_track_balance_in_range);
   RUN_TEST(test_setting_confirmed_queues_set_save_get);
   RUN_TEST(test_setting_not_applied_half_when_the_queue_is_nearly_full);
+  RUN_TEST(test_setting_refused_by_the_queue_is_busy_not_confirmed);
   RUN_TEST(test_calib_set_only_for_the_driver_and_not_while_moving);
   RUN_TEST(test_calib_save_failure_is_busy);
   RUN_TEST(test_calib_read_sends_calib);

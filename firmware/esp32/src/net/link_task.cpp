@@ -210,7 +210,7 @@ bool standingStill() {  // the self-test needs a tank that is not driving
 
 bool queueSelfTest(int fd, int32_t id) {
   core::AckedOp op;
-  op.kind = core::AckedOp::kSelfTest;
+  op.kind = core::AckedOp::Kind::kSelfTest;
   op.fd = fd;
   op.id = id;
   return g_uno.request(op);
@@ -278,7 +278,7 @@ void wireLogo() {
 
 bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {  // R34: through the Uno's acked queue
   core::AckedOp op;
-  op.kind = core::AckedOp::kEnvelope;
+  op.kind = core::AckedOp::Kind::kEnvelope;
   op.a = cap;
   op.r = accel;
   op.g = lock;
@@ -288,7 +288,7 @@ bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {  // R34: through t
 
 bool gameSound(uint8_t id) {
   core::AckedOp beep;
-  beep.kind = core::AckedOp::kSound;
+  beep.kind = core::AckedOp::Kind::kSound;
   beep.a = id;
   return g_uno.request(beep);
 }

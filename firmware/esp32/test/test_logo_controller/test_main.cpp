@@ -293,7 +293,7 @@ void test_light_waits_for_the_uno_s_ack() {
   run("LED GREEN FD 10");
   ticks(1);
   TEST_ASSERT_EQUAL(1, g_ops.size());
-  TEST_ASSERT_EQUAL(core::AckedOp::kLed, g_ops[0].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kLed, g_ops[0].kind);
   TEST_ASSERT_EQUAL(core::kLogoClient, g_ops[0].fd);
   TEST_ASSERT_EQUAL(255, g_ops[0].g);
   ticks(20);
@@ -341,7 +341,7 @@ void test_play_goes_in_chunks_of_ten_after_each_other() {
   run("PLAY [ C4 D4 E4 F4 G4 A4 B4 C5 D5 E5 F5 G5 ]");  // 12 notes of 250 ms
   ticks(1);
   TEST_ASSERT_EQUAL(1, g_ops.size());
-  TEST_ASSERT_EQUAL(core::AckedOp::kTone, g_ops[0].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kTone, g_ops[0].kind);
   TEST_ASSERT_EQUAL(10, g_ops[0].n_notes);
   lc->onUnoDone(0, g_now);
   ticks(100);  // 200 ms: the first 10 notes play for 2.5 s
@@ -355,12 +355,12 @@ void test_play_goes_in_chunks_of_ten_after_each_other() {
 void test_look_angles_and_home() {
   run("LOOK [ 30 -10 ] LOOK HOME");
   ticks(1);
-  TEST_ASSERT_EQUAL(core::AckedOp::kCamSet, g_ops[0].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kCamSet, g_ops[0].kind);
   TEST_ASSERT_EQUAL(600, g_ops[0].pan_dd);   // right 30° = the smaller servo angle
   TEST_ASSERT_EQUAL(1000, g_ops[0].tilt_dd);  // down 10°
   lc->onUnoDone(0, g_now);
   ticks(1);
-  TEST_ASSERT_EQUAL(core::AckedOp::kCamHome, g_ops[1].kind);
+  TEST_ASSERT_EQUAL(core::AckedOp::Kind::kCamHome, g_ops[1].kind);
 }
 
 void test_stop_while_waiting_ends_once() {

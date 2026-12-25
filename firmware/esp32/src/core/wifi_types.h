@@ -9,8 +9,8 @@ namespace cq {
 namespace core {
 
 struct WifiRequest {
-  enum Kind : uint8_t { kStatus, kScan, kSave, kForget, kMode, kApPassword };
-  Kind kind = kStatus;
+  enum class Kind : uint8_t { kStatus, kScan, kSave, kForget, kMode, kApPassword };
+  Kind kind = Kind::kStatus;
   int fd = -1;
   int32_t id = -1;
   int8_t slot = -1;
@@ -20,8 +20,8 @@ struct WifiRequest {
 };
 
 struct WifiResult {
-  enum Kind : uint8_t { kStatus, kScan, kApplied, kFailed, kModeChanged };  // kModeChanged: id = core::WifiMode (Plan O log)
-  Kind kind = kStatus;
+  enum class Kind : uint8_t { kStatus, kScan, kApplied, kFailed, kModeChanged };  // kModeChanged: id = core::WifiMode (Plan O log)
+  Kind kind = Kind::kStatus;
   int fd = -1;
   int32_t id = -1;
   uint8_t req = 0;     // WifiRequest::Kind

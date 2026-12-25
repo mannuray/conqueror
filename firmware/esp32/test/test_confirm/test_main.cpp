@@ -111,14 +111,14 @@ void test_change_names() {
 void test_acked_ops_one_at_a_time() {
   AckedOps q;
   AckedOp a{};
-  a.kind = AckedOp::kSound;
+  a.kind = AckedOp::Kind::kSound;
   AckedOp b{};
-  b.kind = AckedOp::kLed;
+  b.kind = AckedOp::Kind::kLed;
   TEST_ASSERT_TRUE(q.push(a));
   TEST_ASSERT_TRUE(q.push(b));
   AckedOp f{};
   TEST_ASSERT_TRUE(q.front(f));
-  TEST_ASSERT_EQUAL(AckedOp::kSound, f.kind);
+  TEST_ASSERT_EQUAL(AckedOp::Kind::kSound, f.kind);
   TEST_ASSERT_FALSE(q.busy());
   q.markSent(42, 0);
   TEST_ASSERT_TRUE(q.busy());
@@ -127,7 +127,7 @@ void test_acked_ops_one_at_a_time() {
   q.done();  // ACK (or timeout) for 42: next op
   TEST_ASSERT_FALSE(q.busy());
   TEST_ASSERT_TRUE(q.front(f));
-  TEST_ASSERT_EQUAL(AckedOp::kLed, f.kind);
+  TEST_ASSERT_EQUAL(AckedOp::Kind::kLed, f.kind);
   q.markSent(43, 10);
   q.done();
   TEST_ASSERT_TRUE(q.empty());

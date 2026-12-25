@@ -153,7 +153,7 @@ bool standingStill() {
 
 bool queueSelfTest(int fd, int32_t id) {
   core::AckedOp op;
-  op.kind = core::AckedOp::kSelfTest;
+  op.kind = core::AckedOp::Kind::kSelfTest;
   op.fd = fd;
   op.id = id;
   return P->uno.request(op);
@@ -217,7 +217,7 @@ void wireLogo() {
 
 bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {
   core::AckedOp op;
-  op.kind = core::AckedOp::kEnvelope;
+  op.kind = core::AckedOp::Kind::kEnvelope;
   op.a = cap;
   op.r = accel;
   op.g = lock;
@@ -227,7 +227,7 @@ bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {
 
 bool gameSound(uint8_t id) {
   core::AckedOp beep;
-  beep.kind = core::AckedOp::kSound;
+  beep.kind = core::AckedOp::Kind::kSound;
   beep.a = id;
   return P->uno.request(beep);
 }

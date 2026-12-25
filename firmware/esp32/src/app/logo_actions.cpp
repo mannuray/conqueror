@@ -21,7 +21,7 @@ core::AckedOp op(core::AckedOp::Kind k) {
 }
 
 core::AckedOp ledOp(const logo::Action& a) {
-  core::AckedOp o = op(core::AckedOp::kLed);
+  core::AckedOp o = op(core::AckedOp::Kind::kLed);
   o.a = static_cast<uint8_t>(proto::LedMode::kSolid);
   o.r = a.r;
   o.g = a.g;
@@ -30,13 +30,13 @@ core::AckedOp ledOp(const logo::Action& a) {
 }
 
 core::AckedOp soundOp(const logo::Action& a) {  // BEEP = SOUND BLIP (design-notes §102)
-  core::AckedOp o = op(core::AckedOp::kSound);
+  core::AckedOp o = op(core::AckedOp::Kind::kSound);
   o.a = a.kind == logo::ActKind::kBeep ? static_cast<uint8_t>(proto::SoundId::kBlip) : a.sound_id;
   return o;
 }
 
 core::AckedOp lookOp(const logo::Action& a) {
-  core::AckedOp o = op(a.kind == logo::ActKind::kLook ? core::AckedOp::kCamSet : core::AckedOp::kCamHome);
+  core::AckedOp o = op(a.kind == logo::ActKind::kLook ? core::AckedOp::Kind::kCamSet : core::AckedOp::Kind::kCamHome);
   o.pan_dd = servoDd(a.pan_deg);
   o.tilt_dd = servoDd(a.tilt_deg);
   return o;
@@ -125,7 +125,7 @@ void LogoController::startTone(const logo::Action& a, uint32_t now) {
 }
 
 void LogoController::toneChunk(uint32_t now) {
-  core::AckedOp o = op(core::AckedOp::kTone);
+  core::AckedOp o = op(core::AckedOp::Kind::kTone);
   uint32_t ms = 0;
   while (o.n_notes < kToneChunk && m_tone_i < m_tone_n) {
     const logo::Note& n = m_tone[m_tone_i++];

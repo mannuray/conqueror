@@ -1833,6 +1833,26 @@ time; `CAUGHT?` false outside a game. Running cases: a caught word ends without 
 - Tests: `test_ws_codec` `stale` → `kRefused`; `test_logo_runner` a refused skill ends 7064; `test_game_controller`
   start while held 7065, held during a run 7066; the deadman still 7052.
 
+### 27.10 The game flag is generated (2026-12-25, review `docs/reviews/2026-12-25-solid-arch-speed/` F1 / F2)
+- **Rule:** a word is a game word when it has an input of type `person`, or says `game: true` in `words.yaml`
+  (only `CAUGHT?`, which has no inputs). logogen derives the flag (`Word.game`, `WordSpec.game`) and **refuses** a
+  person word marked `game: false` - so a new word that drives relative to a person can never run as a non-game
+  (no envelope, no keep-out). `wire.game` (SEE? / HOWFAR saying `"game":true` in a game run) is a different flag;
+  a SEE? / HOWFAR of a person literal still makes a game through `Checker::personAsked`.
+- `Checker` sets `r.game` from `gen::kWords[i].game` (its hand list `isGameWord` is gone); `RunController`'s
+  `logo::isGameWord(SkillKind)` reads the same flag (it read `EngineWord.person` before, not the checker's list).
+- **Fail closed:** `LogoController` refuses a game program with **7060** when any game hook (`game_start`,
+  `game_ready`, `game_caught`, `game_end`, `game_backing`, `game_escaping`, `game_cap`) is not wired; a program that
+  is not a game runs without them. `GameController::onRunStart` refuses a game with 7060 when BodyLink has no drive
+  gate (`Hooks::drive_gated` → `BodyLink::hasDriveGate`), before game mode leaves Off. The drive gate's null = allow
+  stays for runs that are not games (tests).
+- Tests: logogen `test_a_person_input_makes_a_game_word`, `test_a_person_word_marked_not_game_is_refused`,
+  `test_the_game_words_are_exactly_caught_face_escape_follow`, `test_words_h_carries_the_game_flag`;
+  `test_logo_words` `test_the_game_flag_is_every_person_word_and_caught`; `test_logo_controller`
+  `test_a_game_program_without_its_game_hooks_is_refused_7060`, `test_a_non_game_program_runs_without_the_game_hooks`;
+  `test_game_controller` `test_no_drive_gate_refuses_a_game`; `test_drive_gate`
+  `test_the_link_says_whether_a_gate_is_wired`.
+
 ## 28. Revision N10 — lists, Tank Logo v1.1 (Spec 11 Part 1, design-notes §271 — approved 2026-11-29)
 
 ### 28.1 What changes

@@ -381,3 +381,40 @@ def test_write_then_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         write_or_check(tmp_path, {**out, "c.h": ""}, write=False, wrote="", stale="s {path}") == 1
     )
     assert capsys.readouterr().out == "w 1\ns a/b.h\ns c.h\n"
+
+
+# Review 2026-12-25 F1 (Tank Logo LLD §27.10): the game flag is data, never a hand list in C++
+def _person_word(**extra: object) -> dict[str, object]:
+    person = [{"name": "person", "type": "person"}]
+    return {
+        "name": "HIDE",
+        "kind": "command",
+        "level": 2,
+        "group": "move",
+        "inputs": person,
+        **extra,
+    }
+
+
+def test_a_person_input_makes_a_game_word() -> None:
+    (hide,) = model._load_words([_person_word()])  # pyright: ignore[reportPrivateUsage]
+    assert hide.game
+
+
+def test_a_person_word_marked_not_game_is_refused() -> None:
+    with pytest.raises(ValueError, match="HIDE: a person input makes it a game word"):
+        model._load_words([_person_word(game=False)])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_game_words_are_exactly_caught_face_escape_follow() -> None:
+    """SEE? / HOWFAR's wire.game (they say "game" in a game run) is not the word's game flag."""
+    s = spec()
+    assert [w.name for w in s.words if w.game] == ["FACE", "ESCAPE", "FOLLOW", "CAUGHT?"]
+    assert not s.word("SEE?").game and not s.word("HOWFAR").game
+
+
+def test_words_h_carries_the_game_flag() -> None:
+    h = emit.render_words_h(spec())
+    assert "const char* missing; bool game; bool moves;" in h
+    row = next(line for line in h.splitlines() if line.startswith('    {"CAUGHT?"'))
+    assert '"", true, false, false, false, false},' in row

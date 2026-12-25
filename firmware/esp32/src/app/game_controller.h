@@ -21,6 +21,7 @@ class GameController {
   // these to the other controllers.
   struct Hooks {
     bool (*people)() = nullptr;                          // the engine's seeing test passed (SkillHub::people)
+    bool (*drive_gated)() = nullptr;  // BodyLink has the gate (hasDriveGate): no gate, no game (7060, F2)
     int (*server)() = nullptr;                           // the skill server's fd, -1 none (SkillHub::server)
     int32_t (*new_id)() = nullptr;                       // a fresh question id (SkillHub::newId)
     uint32_t (*event_seq)() = nullptr;                   // the pages' next event number (TelemetryPublisher)
@@ -52,7 +53,7 @@ class GameController {
   void setOut(Replies* out) { m_out = out; }  // the engine's and the pages' messages
   void setCap(uint8_t pct) { m_cap = pct; }
   uint8_t cap() const { return m_cap; }
-  // A run starts: 0 to go, 7065 (held: STOP first), 7061 (no seeing test), 7060 (no speed cap).
+  // A run starts: 0 to go, 7065 (held: STOP first), 7061 (no seeing test), 7060 (no speed cap, or no drive gate).
   uint16_t onRunStart(bool game, uint32_t now);
   bool ready() const { return m_mode.state() != core::GameState::kArming; }  // false: the program waits
   bool caught() const { return m_mode.caught(); }

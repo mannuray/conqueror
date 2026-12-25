@@ -133,7 +133,7 @@ def render_words_h(spec: Spec) -> str:
     )
     lines.append(
         "struct WordSpec { const char* name; WordKind kind; uint8_t level; uint8_t needs; "
-        "uint8_t n_inputs; const InputSpec* inputs; const char* example; const char* missing; bool moves; "
+        "uint8_t n_inputs; const InputSpec* inputs; const char* example; const char* missing; bool game; bool moves; "
         "bool library; bool library_only; bool needs_library; };\n\n"
     )
     for i, w in enumerate(spec.words):
@@ -153,7 +153,7 @@ def render_words_h(spec: Spec) -> str:
         lines.append(
             f"    {{{c_string(w.name)}, WordKind::{KIND_ENUM[w.kind]}, {w.level}, {_needs(w.needs)}, "
             f"{len(w.inputs)}, {ins}, {c_string(w.example)}, {c_string(w.missing)}, "
-            f"{_b(_moves(w))}, {_b(w.library)}, {_b(w.library_only)}, {_b(w.needs_library)}}},\n"
+            f"{_b(w.game)}, {_b(_moves(w))}, {_b(w.library)}, {_b(w.library_only)}, {_b(w.needs_library)}}},\n"
         )
     lines.append("};\n")
     lines.append(f"inline constexpr uint8_t kWordCount = {len(spec.words)};\n\n")

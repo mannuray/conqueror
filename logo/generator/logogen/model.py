@@ -104,6 +104,8 @@ class Word:
     library: bool = False  # the built-in library defines it (Tank Logo LLD §31.7)
     library_only: bool = False  # only the library may use it (FAIL: 7069)
     needs_library: bool = False  # only with the developer switch on (FIND?: 7070)
+    # a game word: the program is a game run - the child-play envelope and the keep-out (Tank Logo LLD §27.10)
+    game: bool = False
 
     @property
     def cpp(self) -> str:
@@ -229,6 +231,15 @@ def _load_wire(name: str, raw: dict[str, Any] | None, inputs: list[Input]) -> Wi
     )
 
 
+def _game(name: str, raw: dict[str, Any], inputs: list[Input]) -> bool:
+    """A word is a game word when it has a person input or says `game: true` (Tank Logo LLD §27.10). A person word
+    marked `game: false` is refused: a word driving relative to a person never runs without the game's safety."""
+    person = any(i.type == "person" for i in inputs)
+    if person and raw.get("game", True) is not True:
+        raise ValueError(f"{name}: a person input makes it a game word - it cannot be game: false")
+    return person or bool(raw.get("game", False))
+
+
 def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
     words: list[Word] = []
     for w in raw:
@@ -257,6 +268,7 @@ def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
             )
         words.append(
             Word(
+                game=_game(name, w, inputs),
                 name=name,
                 kind=str(w["kind"]),
                 level=int(w["level"]),

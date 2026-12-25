@@ -21,6 +21,7 @@ constexpr int kServer = 9;  // the engine's socket
 constexpr int kPage = 3;    // an /ai page
 struct Rec {
   bool people = true;
+  bool gated = true;  // BodyLink has the game's drive gate
   bool engine = true;  // a skill server is connected
   int env_n = 0;
   uint8_t env_cap = 0, env_lock = 0;
@@ -38,6 +39,7 @@ cq::app::Replies out(ws);
 GameController::Hooks hooks() {
   GameController::Hooks h;
   h.people = [] { return rec.people; };
+  h.drive_gated = [] { return rec.gated; };
   h.server = [] { return rec.engine ? kServer : -1; };
   h.new_id = [] { return static_cast<int32_t>(40 + ++rec.asks); };
   h.event_seq = [] { return 5u; };
@@ -130,6 +132,24 @@ void test_refusals() {
   g.tick(5);
   TEST_ASSERT_EQUAL(0, rec.env_n);
   TEST_ASSERT_EQUAL(-1, gameOn());
+}
+
+// Review 2026-12-25 F2: game mode is never on without the drive gate (the keep-out and the cap live there) - a game
+// run is refused 7060 and game mode stays off; a non-game run does not need it.
+void test_no_drive_gate_refuses_a_game() {
+  GameController g = made();
+  g.setCap(75);
+  rec.gated = false;
+  TEST_ASSERT_EQUAL_UINT16(7060, g.onRunStart(true, 0));
+  TEST_ASSERT_EQUAL(GameState::kOff, g.state());
+  TEST_ASSERT_EQUAL_UINT16(0, g.onRunStart(false, 0));
+  GameController::Hooks h = hooks();
+  h.drive_gated = nullptr;  // not wired at all
+  g.setHooks(h);
+  TEST_ASSERT_EQUAL_UINT16(7060, g.onRunStart(true, 0));
+  TEST_ASSERT_EQUAL(GameState::kOff, g.state());
+  g.tick(5);
+  TEST_ASSERT_EQUAL(0, rec.env_n);
 }
 
 void test_a_game_arms_the_envelope_and_waits_for_its_ack() {
@@ -495,6 +515,7 @@ void test_a_page_that_says_hello_hears_the_state() {  // G3 final review I1
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_refusals);
+  RUN_TEST(test_no_drive_gate_refuses_a_game);
   RUN_TEST(test_a_game_arms_the_envelope_and_waits_for_its_ack);
   RUN_TEST(test_the_ack_of_a_clearing_envelope_never_arms);
   RUN_TEST(test_an_older_game_envelope_ack_never_arms_a_later_one);

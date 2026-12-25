@@ -76,7 +76,7 @@ void synced() {
   unoSends(f, n, 20);
 }
 
-void hooks() {
+LogoController::Hooks allHooks() {
   LogoController::Hooks h;
   h.claim = [](int, uint32_t) { return g_claim; };
   h.keep = [](int, uint32_t) {
@@ -133,7 +133,10 @@ void hooks() {
   h.game_backing = [](int16_t cm) { g_game_backing = cm; };
   h.game_escaping = [](bool on) { g_game_escaping = on ? 1 : 0; };
   h.game_cap = [] { return g_game_cap_fn != nullptr ? g_game_cap_fn() : static_cast<uint8_t>(0); };
-  lc->setHooks(h);
+  return h;
+}
+void hooks() {
+  lc->setHooks(allHooks());
   lc->setSkillHub(&g_hub);
 }
 
@@ -982,6 +985,46 @@ void test_a_game_run_tells_game_mode_and_a_refusal_ends_it_with_the_code() {
   TEST_ASSERT_EQUAL(1, g_game_ends);
 }
 
+// Review 2026-12-25 F2: the game hooks fail closed - a game program on a bridge without them is refused with 7060
+// (never run as a non-game: no envelope, no keep-out); a program that is not a game does not need them.
+void test_a_game_program_without_its_game_hooks_is_refused_7060() {
+  void (*unwire[])(LogoController::Hooks&) = {
+      [](LogoController::Hooks& h) { h.game_start = nullptr; },
+      [](LogoController::Hooks& h) { h.game_ready = nullptr; },
+      [](LogoController::Hooks& h) { h.game_caught = nullptr; },
+      [](LogoController::Hooks& h) { h.game_end = nullptr; },
+      [](LogoController::Hooks& h) { h.game_backing = nullptr; },
+      [](LogoController::Hooks& h) { h.game_escaping = nullptr; },
+      [](LogoController::Hooks& h) { h.game_cap = nullptr; },
+  };
+  for (auto cut : unwire) {
+    setUp();
+    LogoController::Hooks h = allHooks();
+    cut(h);
+    lc->setHooks(h);
+    run("IF CAUGHT? [ BEEP ] FD 10");
+    ticks(2);
+    TEST_ASSERT_FALSE(lc->running());
+    TEST_ASSERT_EQUAL(0, g_motions.size());
+    TEST_ASSERT_TRUE(sent(4, "7060"));
+  }
+}
+
+void test_a_non_game_program_runs_without_the_game_hooks() {
+  LogoController::Hooks h = allHooks();
+  h.game_start = nullptr;
+  h.game_ready = nullptr;
+  h.game_caught = nullptr;
+  h.game_end = nullptr;
+  h.game_backing = nullptr;
+  h.game_escaping = nullptr;
+  h.game_cap = nullptr;
+  lc->setHooks(h);
+  run("FD 10");
+  ticks(1);
+  TEST_ASSERT_EQUAL(1, g_motions.size());
+}
+
 void test_a_non_game_run_is_not_a_game() {
   run("FD 10");
   TEST_ASSERT_FALSE(g_game_seen);
@@ -1181,6 +1224,8 @@ int main() {
   RUN_TEST(test_a_refused_skill_drive_is_7021_and_no_lease);
   RUN_TEST(test_skill_messages_without_a_program_are_dropped);
   RUN_TEST(test_a_game_run_tells_game_mode_and_a_refusal_ends_it_with_the_code);
+  RUN_TEST(test_a_game_program_without_its_game_hooks_is_refused_7060);
+  RUN_TEST(test_a_non_game_program_runs_without_the_game_hooks);
   RUN_TEST(test_a_non_game_run_is_not_a_game);
   RUN_TEST(test_a_game_waits_until_armed);
   RUN_TEST(test_caught_reaches_the_program);

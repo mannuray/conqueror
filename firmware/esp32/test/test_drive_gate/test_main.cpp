@@ -96,6 +96,16 @@ void test_an_allowed_drive_goes_as_asked() {
   TEST_ASSERT_EQUAL(-20, static_cast<int8_t>(d->payload[2]));
 }
 
+// Review 2026-12-25 F2: game mode asks whether the gate is wired before a game starts (GameController drive_gated).
+void test_the_link_says_whether_a_gate_is_wired() {
+  TEST_ASSERT_FALSE(bl->hasDriveGate());
+  GateSpy spy;
+  bl->setDriveGate(spyGate, &spy);
+  TEST_ASSERT_TRUE(bl->hasDriveGate());
+  bl->setDriveGate(nullptr, nullptr);
+  TEST_ASSERT_FALSE(bl->hasDriveGate());
+}
+
 void test_no_gate_sends_as_today() {
   synced();
   TEST_ASSERT_TRUE(bl->sendDrive(40, -20));
@@ -170,6 +180,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_sendDrive_sends_zeros_when_the_gate_refuses);
   RUN_TEST(test_an_allowed_drive_goes_as_asked);
+  RUN_TEST(test_the_link_says_whether_a_gate_is_wired);
   RUN_TEST(test_no_gate_sends_as_today);
   RUN_TEST(test_stop_is_never_gated);
   RUN_TEST(test_envelope_is_an_acked_frame_answered_to_the_game);

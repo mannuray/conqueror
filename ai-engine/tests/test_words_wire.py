@@ -86,7 +86,7 @@ def test_every_reason_the_engine_sends_is_the_tanks() -> None:
     sent = {wire_reason(r) for r in Result} - {None}
     for path in ("app/word_session.py", "app/words.py", "app/asker.py"):  # the literal reasons
         text = (SRC / path).read_text(encoding="utf-8")
-        sent |= set(re.findall(r'failed\([^,]+,\s*"(\w+)"', text))
+        sent |= set(re.findall(r'(?:failed|_refuse)\([^,]+,\s*"(\w+)"', text))  # _refuse sends link.failed
         sent |= set(re.findall(r'return "(no_\w+)"', text))
     assert {"stale", "learning", "no_place", "no_frame"} <= sent
     assert sent <= set(gen.REASONS), sent - set(gen.REASONS)

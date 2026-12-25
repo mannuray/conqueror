@@ -166,7 +166,8 @@ class Talk:
             self.reply(page, {"t": "cannot", "id": rid, "say": out.say})
         else:
             self.reply(page, {"t": "ask_failed", "id": rid, "why": out.why})
-        self._record(page, rid, req, out, time.monotonic() - t0)
+        # review 2: the file write in a worker thread - a slow disk never holds the loop
+        await asyncio.to_thread(self._record, page, rid, req, out, time.monotonic() - t0)
 
     def _failed(self, page: int, rid: int, why: str) -> None:
         self.reply(page, {"t": "ask_failed", "id": rid, "why": why})

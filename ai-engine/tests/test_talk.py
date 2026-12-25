@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, cast
 
 import pytest
 
@@ -234,3 +234,30 @@ async def test_a_writer_that_raises_answers_a_bad_answer() -> None:
     talk.on_message(1, ask(1))
     await settle(talk)
     assert pages.last(1) == {"t": "ask_failed", "id": 1, "why": "a bad answer"}
+
+
+async def test_the_record_is_written_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 2: talk.jsonl is written in a worker thread - a slow disk never holds the engine's loop."""
+    import threading
+
+    log = tmp_path / "talk.jsonl"
+    threads: list[threading.Thread] = []
+    real_open = Path.open
+
+    def spy(self: Path, *a: Any, **k: Any) -> IO[Any]:
+        if self == log:
+            threads.append(threading.current_thread())
+        return cast(IO[Any], real_open(self, *a, **k))
+
+    monkeypatch.setattr(Path, "open", spy)
+    talk, _, _ = make(log=log)
+    talk.on_message(1, ask(1, "drive"))
+    await settle(talk)
+    for _ in range(50):  # the worker thread may finish just after the answer
+        if log.exists():
+            break
+        await asyncio.sleep(0.01)
+    assert threads and threads[0] is not threading.main_thread()
+    assert json.loads(log.read_text().splitlines()[0])["text"] == "drive"

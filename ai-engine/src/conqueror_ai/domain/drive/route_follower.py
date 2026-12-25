@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
+from conqueror_ai.domain.broken import Broken
 from conqueror_ai.domain.drive.clock import Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
@@ -171,7 +172,8 @@ class RouteFollower:
 
     def at_point(self, at: XYTh) -> bool:
         """The finish (design-notes §283): SETXY's centre-within-done_m, or GOTO's coast rule."""
-        assert self.point is not None
+        if self.point is None:
+            raise Broken("self.point unset")
         d = math.dist(at[:2], self.point)
         if self.coast_m is None:
             return d <= self.done_m
@@ -282,7 +284,8 @@ class RouteFollower:
         stop = self.see(now_s, inp.map_ok and at is not None and snap is not None)
         if stop is not None:
             return stop
-        assert at is not None and snap is not None  # see() was ok
+        if at is None or snap is None:
+            raise Broken("at, snap unset (see() was ok)")
         d = math.dist(at[:2], self.point)
         if self.at_point(at):
             return self.end("done")
@@ -305,7 +308,8 @@ class RouteFollower:
     def _drive(
         self, now_s: float, at: XYTh, cost: CostMap, planner: Planner, sonar_m: float | None
     ) -> SkillOut:
-        assert self.point is not None
+        if self.point is None:
+            raise Broken("self.point unset")
         near = self.near_m
         route = self.routes.route(cost, (at[0], at[1]), self.point, goal_ok=near > 0, near_m=near)
         if route is None:  # no way for NO_ROUTE_S ends it (the tank stands and waits meanwhile)

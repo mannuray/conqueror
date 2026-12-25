@@ -20,6 +20,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from conqueror_ai.domain.broken import Broken
 from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.chase import ChaseSkill
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
@@ -154,7 +155,9 @@ class RoamSkill:
         self.settings = cost or CostSettings()
         self.mode = mode
         self.book = book if book is not None else SearchBook()
-        self.wander = WanderGoal(rng or random.Random(), self.lim, self.book.visited)
+        # no rng given: a fixed seed, so a run without one still replays (review 2; the CLI and the skill
+        # server pass a logged seed, LLD §19.6)
+        self.wander = WanderGoal(rng or random.Random(0), self.lim, self.book.visited)
         # the drive: one cmd, state, pan, clock, progress watch and ways out (review S-E1)
         self.follower = follower or RouteFollower.waypoints(
             planner,
@@ -352,7 +355,8 @@ class RoamSkill:
         stop = self.follower.see(now_s, map_ok and at is not None and snap is not None)
         if stop is not None:
             return stop
-        assert at is not None and snap is not None  # see() was ok
+        if at is None or snap is None:
+            raise Broken("at, snap unset (see() was ok)")
         # find (§187): first the chase's look round from where it stands, then search; seen: go to it
         fix = self._inside(fix)  # seen outside the play area: never chased, its edge checked (§196)
         seen = fix is not None and fix.seen_age_s < LOST_AFTER_S
@@ -589,7 +593,8 @@ class RoamSkill:
         like every turn; refused: the camera as far as it goes); then the camera on it and SECOND_LOOK_S of
         still pictures (SECOND_LOOK_MAX_S at most). The sightings meanwhile are maybes as ever. Then back."""
         sl = self._second
-        assert sl is not None
+        if sl is None:
+            raise Broken("sl unset")
         if sl.i >= len(sl.bearings):
             self._second, self.state, self.follower.pan = None, sl.back, None
             if self._check is not None:  # the check's time doesn't run while it looked elsewhere

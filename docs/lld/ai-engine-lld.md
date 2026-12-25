@@ -6045,3 +6045,18 @@ classDiagram
 
 ### 36.5 Small
 - `Places.changed` removed (set, never read).
+
+### 36.6 Deep review fixes (2026-12-25)
+
+- **Messages per second on the lease's socket:** at ~19 pictures a second the drive frames, the person stream and a
+  `cam_set` on every tick came to ~57 of the bridge's 60 messages / s per client. `SkillRunner` now sends a camera
+  angle only when it changes (rounded to 0.1°) or `CAM_REFRESH_S` 0.5 s after the last (one may be lost).
+- **The lease's last frame:** `LeaseDriver.finish()` sends its `v 0` at once and shielded - it runs in the runner's
+  `finally`, where the gap's sleep was a cancel point that could lose it.
+- **The engine's own stop after motion** waits at most the 50 ms gap (the lease's was up to 45 ms + a 20 ms poll;
+  the drive link's went at once). Kept: sending stops inside the gap could pass the bridge's 25 frames / s when a
+  skill alternates move and stop on every picture, and a refused frame ends the run. The tank's own STOP paths
+  (the button, the obstacle brake, link loss, `{"t":"stop"}`) are untouched.
+- **RULEOUT / MISSED** check the run again inside the tick gate: a new run started while one waited is not given the
+  old run's spot (answered `stale`).
+- **FACE's sweep look** counts its still time (`SWEEP_STILL_S`) in fresh time too; the camera's travel stays real.

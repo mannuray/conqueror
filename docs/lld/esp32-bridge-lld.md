@@ -4827,15 +4827,16 @@ classDiagram
   - a zero-wait `select()` asks whether the socket can take a frame;
   - lwIP calls a socket writable only with at least `TCP_SNDLOWAT` (2873 B of 5744) free, so a message up to that
     size never waits;
-  - a full socket: the message is held (in order: nothing is sent before it) and the pass ends;
+  - a full socket: the message is held for that client only (its own order kept; up to `kWsHeldPerClient` 16, one
+    more closes it) and the other clients go on (deep review 2026-12-25: a pass-wide hold made every client wait);
   - the next pass tries it again: on the next message, or on the link task's 100 ms kick (`wsKick`);
-  - still full 1 s after the hold began (today's limit): the client is closed and the others are served.
+  - no progress for 1 s (today's limit): the client is closed with its held messages.
 - A WS socket's send timeout is 100 ms (`kWsSendTimeoutMs`, was 1 s). It bounds only a frame bigger than the free
   space at "writable" (the big replies, up to 3.6 KB).
 - A WS session's send override (`sendWhole`) turns a short write (the timeout ran out part-way) into a failure, so a
   cut frame always closes the client (it reconnects) instead of running into the next frame.
-- While one client's message is held, every message behind it waits too (up to 1 s), the STOP's ack and the
-  engine's messages included. No worse than before: the STOP *action* is prompt, its *answer* may wait.
+- While one client's messages are held, only that client waits; the STOP's ack and the engine's messages to the
+  others go on (deep review 2026-12-25).
 - The STOP's own path is unchanged (front of the link queue, the StopBarrier).
 - Not changed: page bodies (30-38 KB gzipped, first loads and after an OTA) are still sent on the httpd task. Each
   partial send gets a fresh 1 s timeout, so a slowly draining phone loading a page can hold a STOP for several

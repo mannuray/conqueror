@@ -1,3 +1,5 @@
+#include <avr/pgmspace.h>
+
 #include "drivers/board_config.h"
 #include "domain/util/scheduler.h"
 #include "lite/lite_app.h"
@@ -29,25 +31,27 @@ void linkWatchTask() {
 }
 
 // LITE-TASKS-BEGIN
-Task g_tasks[] = {
-    {imuTask, 2, 0, 0},
-    {irTask, 2, 0, 0},
-    {linkWatchTask, 4, 1, 0},
-    {controlTask, 4, 1, 0},
-    {encodersTask, 4, 2, 0},
-    {settingsTask, 8, 3, 0},
-    {ultrasonicTask, 20, 1, 0},
-    {telemetryFastDue, 8, 0, 0},  // 50 Hz for the bridge motion service (spec 02 §E4)
-    {buttonTask, 8, 7, 0},
-    {batteryTask, 40, 3, 0},
-    {selfTestRecoverTask, 40, 3, 0},
-    {selfTestTask, 40, 3, 0},
-    {cameraTask, 8, 3, 0},
-    {uiTask, 8, 7, 0},
-    {telemetrySlowDue, 400, 3, 0},
+const TaskSpec g_tasks[] PROGMEM = {
+    {imuTask, 2, 0},
+    {irTask, 2, 0},
+    {linkWatchTask, 4, 1},
+    {controlTask, 4, 1},
+    {encodersTask, 4, 2},
+    {settingsTask, 8, 3},
+    {ultrasonicTask, 20, 1},
+    {telemetryFastDue, 8, 0},  // 50 Hz for the bridge motion service (spec 02 §E4)
+    {buttonTask, 8, 7},
+    {batteryTask, 40, 3},
+    {selfTestRecoverTask, 40, 3},
+    {selfTestTask, 40, 3},
+    {cameraTask, 8, 3},
+    {uiTask, 8, 7},
+    {telemetrySlowDue, 400, 3},
 };
 // LITE-TASKS-END
-Scheduler g_scheduler(g_tasks, static_cast<uint8_t>(sizeof g_tasks / sizeof g_tasks[0]));
+constexpr uint8_t kTaskCount = static_cast<uint8_t>(sizeof g_tasks / sizeof g_tasks[0]);
+uint32_t g_due[kTaskCount];  // the only RAM per task (review 2026-12-25 uno A5)
+Scheduler g_scheduler(g_tasks, g_due, kTaskCount);
 }  // namespace
 
 void setup() {

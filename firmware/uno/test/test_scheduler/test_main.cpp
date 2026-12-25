@@ -14,8 +14,9 @@ void setUp() { g_a = 0; g_b = 0; }
 void tearDown() {}
 
 void test_runs_each_task_at_its_period() {
-  cq::Task tasks[] = {{taskA, 4, 0, 0}, {taskB, 8, 0, 0}};
-  cq::Scheduler s(tasks, 2);
+  static const cq::TaskSpec tasks[] = {{taskA, 4, 0}, {taskB, 8, 0}};
+  uint32_t due[2];
+  cq::Scheduler s(tasks, due, 2);
   s.start(0);
   for (uint32_t t = 0; t <= 100000; t += 1000) {
     s.runDue(t);
@@ -25,8 +26,9 @@ void test_runs_each_task_at_its_period() {
 }
 
 void test_overrun_reschedules_from_now_without_bursts() {
-  cq::Task tasks[] = {{taskA, 4, 0, 0}};
-  cq::Scheduler s(tasks, 1);
+  static const cq::TaskSpec tasks[] = {{taskA, 4, 0}};
+  uint32_t due[1];
+  cq::Scheduler s(tasks, due, 1);
   s.start(0);
   s.runDue(0);
   s.runDue(55000);  // very late: runs once, next due = 65000
@@ -38,8 +40,9 @@ void test_overrun_reschedules_from_now_without_bursts() {
 }
 
 void test_wraparound_is_safe() {
-  cq::Task tasks[] = {{taskA, 4, 0, 0}};
-  cq::Scheduler s(tasks, 1);
+  static const cq::TaskSpec tasks[] = {{taskA, 4, 0}};
+  uint32_t due[1];
+  cq::Scheduler s(tasks, due, 1);
   const uint32_t near_wrap = 0xFFFFFFFFu - 4000u;
   s.start(near_wrap);
   s.runDue(near_wrap);
@@ -48,8 +51,9 @@ void test_wraparound_is_safe() {
 }
 
 void test_phase_offsets_first_run_and_keeps_period() {
-  cq::Task tasks[] = {{taskA, 4, 0, 0}, {taskB, 4, 1, 0}};
-  cq::Scheduler s(tasks, 2);
+  static const cq::TaskSpec tasks[] = {{taskA, 4, 0}, {taskB, 4, 1}};
+  uint32_t due[2];
+  cq::Scheduler s(tasks, due, 2);
   s.start(1000);
   s.runDue(1000);  // A due now; B not until 3500
   TEST_ASSERT_EQUAL(1, g_a);

@@ -10,6 +10,7 @@ void loop() { cq::lite::loop(); }
 #include "app/comms.h"
 #include "app/tasks.h"
 #include "domain/util/scheduler.h"
+#include <avr/pgmspace.h>
 #include "drivers/board_config.h"
 #include "ports/clock.h"
 #include "ports/link.h"
@@ -32,27 +33,29 @@ void linkWatchTask() {
 }
 
 // TASKS-BEGIN (later tasks add rows before TASKS-END)
-// {fn, period, phase, 0}. Phases keep the heavy tasks in separate passes (LLD §11.5): IMU on the
+// {fn, period, phase}. Phases keep the heavy tasks in separate passes (LLD §11.5): IMU on the
 // 5 ms grid, control 2.5 ms after it, slow telemetry/camera at 7.5 ms, UI at 17.5 ms. With every
 // phase at 0 all 14 tasks met once a second in one ~6 ms pass.
-cq::Task g_tasks[] = {
-    {cq::app::imuTask, 2, 0, 0},
-    {cq::app::controlTask, 4, 1, 0},
-    {linkWatchTask, 4, 1, 0},
-    {cq::app::telemetryFastDue, 8, 0, 0},  // 50 Hz (spec 02 §E4)
-    {cq::app::telemetrySlowDue, 400, 3, 0},
-    {cq::app::settingsTask, 8, 3, 0},
-    {cq::app::irTask, 2, 0, 0},
-    {cq::app::ultrasonicTask, 20, 1, 0},
-    {cq::app::batteryTask, 40, 0, 0},
-    {cq::app::selfTestTask, 400, 0, 0},
-    {cq::app::selfTestRecoverTask, 40, 0, 0},
-    {cq::app::cameraTask, 8, 3, 0},
-    {cq::app::uiTask, 8, 7, 0},
-    {cq::app::inputTask, 8, 7, 0},
+const cq::TaskSpec g_tasks[] PROGMEM = {
+    {cq::app::imuTask, 2, 0},
+    {cq::app::controlTask, 4, 1},
+    {linkWatchTask, 4, 1},
+    {cq::app::telemetryFastDue, 8, 0},  // 50 Hz (spec 02 §E4)
+    {cq::app::telemetrySlowDue, 400, 3},
+    {cq::app::settingsTask, 8, 3},
+    {cq::app::irTask, 2, 0},
+    {cq::app::ultrasonicTask, 20, 1},
+    {cq::app::batteryTask, 40, 0},
+    {cq::app::selfTestTask, 400, 0},
+    {cq::app::selfTestRecoverTask, 40, 0},
+    {cq::app::cameraTask, 8, 3},
+    {cq::app::uiTask, 8, 7},
+    {cq::app::inputTask, 8, 7},
     // TASKS-END
 };
-cq::Scheduler g_scheduler(g_tasks, static_cast<uint8_t>(sizeof g_tasks / sizeof g_tasks[0]));
+constexpr uint8_t kTaskCount = static_cast<uint8_t>(sizeof g_tasks / sizeof g_tasks[0]);
+uint32_t g_due[kTaskCount];  // the only RAM per task (review 2026-12-25 uno A5)
+cq::Scheduler g_scheduler(g_tasks, g_due, kTaskCount);
 
 }  // namespace
 

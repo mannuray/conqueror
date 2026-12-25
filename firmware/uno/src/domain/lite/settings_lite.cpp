@@ -111,8 +111,9 @@ proto::AckStatus SettingsLite::set(uint8_t id, int32_t v) {
     case Id::kPidRateKp: if (!inRange(v, 0, 60000)) return kRange; m_s.rate_kp_milli = static_cast<uint16_t>(v); return kOk;
     case Id::kAccelLimit: if (!inRange(v, 10, 1000)) return kRange; m_s.accel_limit = static_cast<uint16_t>(v); return kOk;
     case Id::kTurnRateFullSpeed: if (!inRange(v, 10, 100)) return kRange; m_s.turn_full = static_cast<uint8_t>(v); return kOk;
-    case Id::kObstacleStop: if (!inRange(v, 5, 100)) return kRange; m_s.obstacle_stop = static_cast<uint8_t>(v); return kOk;
-    case Id::kObstacleSlow: if (!inRange(v, 10, 200)) return kRange; m_s.obstacle_slow = static_cast<uint8_t>(v); return kOk;
+    // review 2026-12-25 (A2): stop stays below slow, as settings.yaml's order on the Full profile
+    case Id::kObstacleStop: if (!inRange(v, 5, 100) || v >= m_s.obstacle_slow) return kRange; m_s.obstacle_stop = static_cast<uint8_t>(v); return kOk;
+    case Id::kObstacleSlow: if (!inRange(v, 10, 200) || v <= m_s.obstacle_stop) return kRange; m_s.obstacle_slow = static_cast<uint8_t>(v); return kOk;
     case Id::kReverseSteer: if (!inRange(v, 0, 1)) return kRange; m_s.reverse_steer = static_cast<uint8_t>(v); return kOk;
     case Id::kEncodersEnabled: if (!inRange(v, 0, 1)) return kRange; m_s.encoders_enabled = static_cast<uint8_t>(v); return kOk;
     case Id::kTrackBalance: if (!inRange(v, -100, 100)) return kRange; m_s.track_balance = static_cast<int16_t>(v); return kOk;

@@ -2856,7 +2856,8 @@ classDiagram
   whose text has a placeholder other than `{thing}` once " on line {line}" is dropped (the `/ai` page has no line).
 - `/ai` says `REASON_TEXT`, the same sentence `/logo` shows. Changed words on `/ai`: stale is now "The AI helper
   couldn't do that just then." (7064); blocked is "Something is in the way." (7024 without its line, was "I'm
-  blocked."); no_frame and no_place say 7052's / 7068's text (were "I stopped.").
+  blocked."). no_frame and no_place are refused before the word starts (`word_session.start`), so `/ai` shows
+  nothing for them (open: `/logo` shows the code); their texts are in `REASON_TEXT` for when it does.
 - `/logo` says 7046's text from `words.json` when the page is hidden or the link drops (was its own sentence).
 - `moves:` is required on every command (true or false); a forgotten one fails `logogen`. `words.h` did not change.
 - The wire's game question is `asks_game` (yaml `wire: {asks_game: true}`, `EngineWord::asks_game`), not `game`.

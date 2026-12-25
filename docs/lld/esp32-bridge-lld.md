@@ -4838,7 +4838,8 @@ classDiagram
 - While one client's messages are held, only that client waits; the STOP's ack and the engine's messages to the
   others go on (deep review 2026-12-25).
 - The STOP's own path is unchanged (front of the link queue, the StopBarrier).
-- Not changed: page bodies (30-38 KB gzipped, first loads and after an OTA) are still sent on the httpd task. Each
+- Superseded by R40 (page bodies now go to page workers). Was: page bodies (30-38 KB gzipped, first loads and after
+  an OTA) are still sent on the httpd task. Each
   partial send gets a fresh 1 s timeout, so a slowly draining phone loading a page can hold a STOP for several
   seconds. A 304 (the usual reload) has no body. Next step if needed: serve page
   bodies from their own worker with async requests, as `/logo/*` and the stream do.
@@ -4872,3 +4873,149 @@ sequenceDiagram
   gets an old id's answer.
 - Left: if a new socket on a reused fd sends a STOP that jumps ahead of the old socket's queued close, that close
   drops the new waiter (the STOP is still applied; only its answer is lost).
+
+## R40. Page bodies off the httpd task (2026-12-25, design-notes §318)
+
+Follows R39.3's open point. Branch `dev-pages`.
+
+### R40.1 The problem
+
+- The httpd task (port 80) receives every STOP over the WebSocket and also sent every page body (`/`, `/settings`,
+  `/logo`, `/ai`, `/help`: 14-38 KB gzipped).
+- `httpd_resp_send` loops over partial sends, and each partial send gets a fresh 1 s send timeout. A phone that
+  drains slowly could hold the task, and so every STOP read, for several seconds.
+
+### R40.2 The rule
+
+- The httpd task decides; it never sends a body that could wait (`core::routePage`):
+  - If-None-Match names the asset's tag: **304**, no body, sent in place (unchanged from E-B3);
+  - a body ≤ `kPageInlineMax` (2048 B, e.g. the manifest) on a socket that a zero-wait `select()` calls writable:
+    sent in place. lwIP calls a socket writable only with at least `TCP_SNDLOWAT` (2873 B) free, so the header block
+    plus body never waits;
+  - anything else goes to a **page worker**.
+- The handover (`handOver` in `net/web_routes.cpp`):
+  1. take a slot (`core::PageSlots`, `kPageJobsMax` = 2, waiting + being sent). None free: **503** at once (`Retry-After: 1`, `no-store`),
+     with a tiny page that loads itself again after 1 s (browsers do not retry a 503 on their own). Only the five
+     HTML pages reach a worker (the icon is 1.3 KB, the manifest 263 B), so this needs a third page load at the
+     same time;
+  2. `httpd_req_async_handler_begin`: the request copy. The server leaves the socket out of its `select()` until
+     the copy is completed;
+  3. the copy into a FreeRTOS queue as long as the slots, so a post with a slot never fails (handled anyway: the
+     copy is completed and the original answered 503).
+- Two page workers (one per slot, so one slow phone never holds another's page): created once at start-up, core 0,
+  priority 4. That is below the httpd task's 5, so the httpd task always runs first. Stack 6 KB, as the stream
+  workers (not measured: the tank check reads the high-water mark).
+- The worker's send (`core::PageSender`):
+  - writes the 200 header block itself, byte for byte as `httpd_resp_send` did (status, Content-Type,
+    Content-Length, Cache-Control `no-cache`, ETag, Content-Encoding `gzip` when zipped);
+  - then the body, with `httpd_send`, which returns partial counts. Each call waits at most the socket's 1 s send
+    timeout;
+  - gives up after `kPageStallMs` (3 s) with no byte taken (a phone that stopped reading), or after `kPageTotalMs`
+    (15 s) in all (a dribbling phone). Socket error: at once.
+  - Same content and caching: the same bytes, tag and headers. A 304 still has no body.
+- After the send: `httpd_req_async_handler_complete`. It also wakes the server's `select()` (IDF 5.5 sends a ctrl
+  message), so the socket's next keep-alive request is read at once.
+  - Given up: complete first, then `httpd_sess_trigger_close`, in the stream's order (review I1). A body cut short
+    never stays on a keep-alive socket.
+  - Known tiny window, as in the stream: the server could close that fd and give its number to a new client before
+    the queued close runs. It is a little wider here, because the worker runs below the httpd task. Accepted.
+  - The slot is given back on every path.
+- If the workers cannot be started, bodies are sent in place as before R40 (logged).
+- Unchanged on the httpd task: `/info` (≤ 2 KB JSON, dynamic, under the send buffer), the redirects, the Logo
+  handlers (already async), the WebSocket.
+
+### R40.3 ESP-IDF limits (IDF 5.5.5, the Arduino 3.3 libs)
+
+- **No fixed cap on async requests.** Each copy is heap: `httpd_req_t` + aux + the scratch header buffer + the
+  response-header array (about 1-2 KB). It holds its socket out of the server's `select()` (`for_async_req`).
+- **LRU purge skips async sessions** (`httpd_sess.c`, `HTTPD_TASK_FIND_LOWEST_LRU`: "only close sockets that are not
+  in use"). A page being sent is never closed under its worker, so its fd cannot be reused mid-body.
+- **The cost of that:** when all 6 sockets are async, a purge finds nothing to close. The listen socket stays
+  readable, and the httpd task loops on it until a job ends. So the async jobs on port 80 stay below
+  `max_open_sockets`: at most 2 pages + 1 Logo job = 3 of 6, and a purge always finds a socket.
+- This is the same rule as the IDF `async_requests` example: `max_open_sockets` > async requests, so a 503 can
+  still be answered.
+- **`max_open_sockets` stays 6** (4 WebSocket clients + 2 page loads). Each server also holds 3 sockets of its
+  own (`listen_fd`, `ctrl_fd`, `msg_fd`): port 80 6 + 3, port 81 2 + 3 = 14 of lwIP's 16. The engine's links are
+  port-80 WebSocket clients, not extra sockets. That is why 6 cannot grow.
+- **A change from before R40:** an in-flight page is now exempt from the purge. So with 4 WebSocket clients and
+  2 page jobs, a 7th connection evicts a **WebSocket client**. The purge happens at accept, before any 503.
+  - The victim is the least recently active session, so a phone that is driving is the least likely one. It
+    reconnects.
+  - Before R40, the page socket itself could be the one purged.
+- Port 81 (the stream, 2 viewers, no purge) is untouched. `/source.tar.gz` (1 MB) stays on port 81's httpd task,
+  which carries no STOP (R3.11).
+
+```mermaid
+sequenceDiagram
+  participant P as slow phone
+  participant H as httpd task
+  participant W as page worker
+  participant A as laptop (WS)
+  participant L as link task
+  P->>H: GET /logo (no matching tag)
+  H->>H: slot taken, async copy, queue
+  H-->>W: request copy
+  Note over H: returns at once
+  W->>P: header + body, partial sends (≤ 1 s each)
+  A->>H: {"t":"stop"}
+  H->>L: STOP to the queue front (read at once)
+  W->>P: ... no byte for 3 s (or 15 s in all)
+  W->>H: complete(copy), then trigger_close(fd)
+  W->>W: slot given back
+```
+
+```mermaid
+classDiagram
+  class PageSlots {
+    +take() bool
+    +give()
+    +used() uint8
+  }
+  class PageSender {
+    +send(PageTxPort, PageBody) Result
+    -sendAll(port, buf, len) Result
+  }
+  class PageTxPort {
+    send(ctx, buf, len) int
+    now(ctx) uint32
+  }
+  class web_routes {
+    serveAsset(req)
+    handOver(req)
+    servePage(copy)
+    pageWorker()
+  }
+  web_routes --> PageSlots
+  web_routes --> PageSender
+  PageSender --> PageTxPort
+  web_routes ..> routePage
+```
+
+### R40.4 Tests and the tank check
+
+- Host (`test_page_send`, 14 cases): the route, the slots' cap and give-back, the header block, partial sends (every
+  byte in order), timeouts with progress between, a stalled phone, a dribbling phone, a broken socket, a `millis()`
+  wrap.
+- `httpd_send` from a worker: IDF's task check (`httpd_validate_req_ptr`) is compiled only with
+  `CONFIG_HTTPD_VALIDATE_REQ`, which the Arduino libs leave off. The `/logo` and stream workers already send from
+  their own tasks.
+- Only compile-checked on the ESP32 (the async copy, `httpd_send`, the workers): needs a tank check.
+  - A plain `curl --limit-rate` proves little, because the laptop's receive buffer swallows a 38 KB page.
+  - Use a "stalled reader": a Python socket with `SO_RCVBUF` 1024 set **before** `connect`. It sends
+    `GET /logo HTTP/1.1` with no `If-None-Match` and never reads.
+- Tank check (tank on a stand; the stream open on one viewer throughout):
+  1. **STOP:** a stalled reader running. Drive from the laptop's WS client and send STOP. The ack comes as fast as
+     with no reader (≤ ~100 ms). The stalled socket is closed about 3-4 s after it stopped taking bytes; the log
+     shows `http: /logo to fd N stalled - closed`.
+  2. **Dribbling reader:** reads 100 B/s. It is closed at about 15-16 s (`too slow`).
+  3. **Busy:** two stalled readers and ≤ 3 WS clients, then a page on a phone. It answers 503 at once and loads by
+     itself once a reader is closed. With 3 WS clients the page is the 6th socket, so nothing is purged.
+  4. **Purge:** the same with 4 WS clients. One WS client (the least recently active) drops and reconnects; STOP
+     still works from the others.
+  5. **Keep-alive:** no WS client open; two page requests on one connection (`curl -s -o /dev/null -o /dev/null
+     http://tank/ http://tank/logo -w '%{time_total}\n'`). The second is not delayed (the wake after `complete()`).
+  6. **Same bytes:** each page's body hash and headers equal the old build's (`curl -sD- --compressed`); a request
+     with the page's `If-None-Match` gets a 304 with no body. The manifest and icon still load (in place).
+  7. **Stack:** the `cq-page` workers' high-water mark (`uxTaskGetStackHighWaterMark`) after steps 1-6, if a debug
+     build can print it.

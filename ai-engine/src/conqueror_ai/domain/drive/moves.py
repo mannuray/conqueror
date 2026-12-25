@@ -45,6 +45,7 @@ from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.person import PersonEst
 from conqueror_ai.domain.reach import CHECK_HITS, EDGE_IN_M, SAME_SPOT_M
 from conqueror_ai.domain.room_map import MapSnapshot
+from conqueror_ai.generated.logo_wire import EndWord
 
 Area = tuple[float, float, float]  # (x, y, r) in the map frame
 
@@ -81,7 +82,11 @@ def lead_m(cmd: Command) -> float:
     return max(0.0, cmd.v_cms) / 100 * PERSON_LEAD_S
 
 
-_ENDS = {Result.DONE: "done", Result.NO_WAY: "no_route", Result.BLOCKED: "blocked"}  # GOTO's from its route's
+_ENDS: dict[Result, EndWord] = {
+    Result.DONE: "done",
+    Result.NO_WAY: "no_route",
+    Result.BLOCKED: "blocked",
+}  # GOTO's from its route's
 
 
 class _Move:
@@ -161,7 +166,9 @@ class _Move:
         self._costs = CostMaps.of(self._costs, snap, self._settings, self.area)
         return self._costs
 
-    def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:
+    def _end(
+        self, word: EndWord, cam: tuple[float, float] | None = None, value: bool | None = None
+    ) -> SkillOut:
         self.ended, self.cmd = word, STOP
         return SkillOut(STOP, cam, Result.DONE, "", word, value)
 
@@ -266,7 +273,9 @@ class GotoMove(_Move):
             and not any(math.dist(c.spot, self.to) <= RULE_M for c in self.book.candidates.pending())
         )
 
-    def _end(self, word: str, cam: tuple[float, float] | None = None, value: bool | None = None) -> SkillOut:
+    def _end(
+        self, word: EndWord, cam: tuple[float, float] | None = None, value: bool | None = None
+    ) -> SkillOut:
         """An edge driven to is reached however the GOTO ends; a spot it cannot get to (no_route,
         outside_area) is given up - looked at - so UNSEEN moves on (Plan S2 ruling, design-notes §303.1)."""
         if word in ("done", "blocked") and self._target_edge is not None:

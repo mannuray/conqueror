@@ -9,6 +9,7 @@
 #include "core/body_link.h"
 #include "core/link_owner.h"
 #include "core/skill_hub.h"
+#include "generated/bridge_limits.h"
 
 namespace cq {
 namespace net {
@@ -19,7 +20,7 @@ struct LinkCommand {
   int fd;
   uint32_t post_seq;  // WS handler's running number (core::StopBarrier); 0 for other kinds
   uint16_t len;
-  char text[200];  // one WS JSON message (longer ones are refused by the WS handler)
+  char text[limits::kWsMessageBytes];  // one WS JSON message (longer ones are refused by the WS handler)
 };
 
 struct LinkStatus {

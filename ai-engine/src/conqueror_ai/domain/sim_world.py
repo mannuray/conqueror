@@ -20,11 +20,12 @@ from conqueror_ai.domain.drive.curves import Command, XYTh
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.sim import Box, SimRoom, SimTank
 from conqueror_ai.domain.objects import GATE_DPS, Glimpse, Located
+from conqueror_ai.generated.bridge_limits import RATE_DEADMAN_MS
 
 ROOMS = Path(__file__).resolve().parents[3] / "sim" / "rooms"
 DIM_SURE_M = 1.1  # a dim thing is recognised for sure only this near, standing still (design-notes §179)
 SETTLE_S = 0.35  # after a camera move, pictures are "still" only after this
-DEADMAN_S = 0.3  # the bridge's lease deadman: no drive this long, the tank stops
+DEADMAN_S = RATE_DEADMAN_MS / 1000  # the bridge's lease deadman: no drive this long, the tank stops
 TOUCH_M = 0.005  # the body nearer than this to a box or wall is a touch
 VIEW_HALF_DEG = 41.0
 VIEW_M = 4.0

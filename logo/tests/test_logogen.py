@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from logogen import emit, model
+from logogen import emit, emit_wire, model, skill_ends
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -99,15 +99,16 @@ def test_world_answers_and_skill_ends_are_carried_and_checked() -> None:
     with pytest.raises(ValueError, match="answer"):
         model._answers(["yes"])  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(ValueError, match="skill end"):
-        model._skill_ends(["gone"], [])  # pyright: ignore[reportPrivateUsage]
+        model._skill_ends(["gone"], [], {"done"})  # pyright: ignore[reportPrivateUsage]
 
 
 def test_world_list_answers_end_words_and_values() -> None:  # Plan N11 (Tank Logo LLD §29.3-§29.4)
     assert model._answers([[[120, 40], [-30, 200]], []]) == "[[120,40],[-30,200]] []"  # pyright: ignore[reportPrivateUsage]
-    ends = model._skill_ends([{"ended": "seen"}, {"value": False}, "no_place"], ["seen"])  # pyright: ignore[reportPrivateUsage]
+    raw = [{"ended": "seen"}, {"value": False}, "no_place"]
+    ends = model._skill_ends(raw, ["seen"], {"no_place"})  # pyright: ignore[reportPrivateUsage]
     assert ends == "ended:seen value:0 no_place"
     with pytest.raises(ValueError, match="skill end"):
-        model._skill_ends([{"ended": "gone"}], ["seen"])  # pyright: ignore[reportPrivateUsage]
+        model._skill_ends([{"ended": "gone"}], ["seen"], set())  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(TypeError, match="list answer"):
         model._answers([[1.5]])  # pyright: ignore[reportPrivateUsage]
 
@@ -306,7 +307,7 @@ def test_the_person_words_and_7062() -> None:
 
 
 def test_a_skill_may_end_caught() -> None:
-    assert "caught" in model.SKILL_ENDS
+    assert "caught" in {r.end for r in spec().skill_ends}
 
 
 def test_words_h_carries_the_list_pool_size() -> (
@@ -337,6 +338,20 @@ def test_engine_table_rows() -> None:
     )
     assert '"see?", false, false, true, false, true, 1, {WireKey::kThing}},  // SEE?' in h
     assert '"face", false, false, false, true, false, 1, {WireKey::kThing}},  // FACE' in h
+
+
+# Tank Logo LLD §34: the wire's game question is not WordSpec.game (a game word)
+def test_the_wire_game_question_has_its_own_name() -> None:
+    s = spec()
+    h = emit.render_words_h(s)
+    assert "bool run; bool look_for; bool asks_game; bool person;" in h
+    asks_game = [w.name for w in s.words if w.wire is not None and w.wire.asks_game]
+    assert asks_game == ["SEE?", "HOWFAR"]
+
+
+def test_words_json_carries_the_errors_the_page_says_itself() -> None:  # Tank Logo LLD §34 (7046)
+    s = spec()
+    assert json.loads(emit.render_words_json(s))["errors"] == {"7046": s.errors[7046]}
 
 
 def test_words_json_has_no_wire() -> None:  # the pages stay as they are
@@ -391,6 +406,7 @@ def _person_word(**extra: object) -> dict[str, object]:
         "kind": "command",
         "level": 2,
         "group": "move",
+        "moves": False,
         "inputs": person,
         **extra,
     }
@@ -407,7 +423,7 @@ def test_a_person_word_marked_not_game_is_refused() -> None:
 
 
 def test_the_game_words_are_exactly_caught_face_escape_follow() -> None:
-    """SEE? / HOWFAR's wire.game (they say "game" in a game run) is not the word's game flag."""
+    """SEE? / HOWFAR's wire.asks_game (they say "game" in a game run) is not the word's game flag."""
     s = spec()
     assert [w.name for w in s.words if w.game] == ["FACE", "ESCAPE", "FOLLOW", "CAUGHT?"]
     assert not s.word("SEE?").game and not s.word("HOWFAR").game
@@ -456,6 +472,67 @@ def test_an_encoder_word_that_does_not_say_it_moves_is_refused() -> None:
 
 
 def test_the_colour_group_no_longer_decides_moves() -> None:
-    word = {"name": "WIGGLE", "kind": "command", "level": 1, "group": "move"}
+    word = {"name": "WIGGLE", "kind": "command", "level": 1, "group": "move", "moves": False}
     (wiggle,) = model._load_words([word])  # pyright: ignore[reportPrivateUsage]
     assert not wiggle.moves
+
+
+def test_a_command_that_does_not_say_moves_is_refused() -> None:  # design-notes §316 minor, LLD §34
+    word = {"name": "BLINK", "kind": "command", "level": 1, "group": "show"}
+    with pytest.raises(ValueError, match="BLINK: a command must say moves: true or false"):
+        model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    (blink,) = model._load_words([{**word, "moves": False}])  # pyright: ignore[reportPrivateUsage]
+    assert not blink.moves
+
+
+def test_a_reporter_needs_no_moves() -> None:
+    word = {"name": "TILT", "kind": "reporter", "level": 1, "group": "sense"}
+    (tilt,) = model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    assert not tilt.moves
+
+
+# Tank Logo LLD §34: how an engine word ends (SkillEnd), its skill_failed reason and its code - one table
+ENDS = [
+    "kDone", "kNotFound", "kLost", "kOutsideArea", "kNoWay", "kBlocked", "kUnknownThing", "kStale", "kLearning",
+    "kRefused", "kCaught", "kNoFrame", "kNoPlace",
+]  # fmt: skip
+CODES = [0, 7050, 7051, 7054, 7055, 7024, 7053, 7052, 7056, 7064, 0, 7052, 7068]
+
+
+def test_words_h_carries_the_skill_ends_their_reasons_and_codes() -> None:
+    h = emit.render_words_h(spec())
+    assert "enum class SkillEnd : uint8_t { " + ", ".join(ENDS) + " };" in h
+    assert "inline constexpr uint16_t kSkillEndCodes[] = {" + ", ".join(map(str, CODES)) + "};" in h
+    assert (
+        '{"stale", SkillEnd::kRefused}' in h
+    )  # the engine's stale is 7064; the tank's own is kStale (7052)
+    assert '{"no_place", SkillEnd::kNoPlace}' in h
+    assert "SkillEnd::kStale}" not in h and "SkillEnd::kDone}" not in h
+
+
+def test_the_engines_wire_module() -> None:
+    py = emit_wire.render_logo_wire_py(spec())
+    assert py.startswith('"""GENERATED by logogen')
+    assert '    "stale": 7064,\n' in py
+    assert '    "stale": "The AI helper couldn\'t do that just then.",\n' in py
+    assert '    "blocked": "Something is in the way.",\n' in py  # 7024 without " on line {line}"
+    assert '    "no_route",\n' in py and '    "wanderspot",\n' in py
+
+
+@pytest.mark.parametrize(
+    ("rows", "why"),
+    [
+        ([{"end": "done", "code": 0}, {"end": "done", "code": 0}], "twice"),
+        ([{"end": "lost", "reason": "lost", "code": 7999}], "no error 7999"),
+        (
+            [{"end": "a", "reason": "x", "code": 7050}, {"end": "b", "reason": "x", "code": 7051}],
+            "twice",
+        ),
+        ([{"end": "bad", "reason": "bad", "code": 7002}], "placeholder"),
+        ([{"end": "odd", "colour": 1, "code": 0}], "unknown fields"),
+    ],
+)
+def test_a_bad_skill_ends_table_is_refused(rows: list[dict[str, object]], why: str) -> None:
+    errors = {7002: "{word} needs {what}.", 7050: "a", 7051: "b"}
+    with pytest.raises(ValueError, match=why):
+        skill_ends.load_skill_ends(rows, errors)

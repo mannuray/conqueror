@@ -14,7 +14,8 @@
 #   does             - what the tank does (motion maps onto the bridge's motion service; nothing new on the Uno)
 #   needs            - encoders | ai (the word is refused with the matching error when the need is not met)
 #   moves            - true: the word moves the tank, its camera or where it may go - never inside LAUNCH (7057,
-#                      Tank Logo LLD §26.3). Required of every skill word and every word that needs the encoders
+#                      Tank Logo LLD §26.3). Every command says true or false (a forgotten one fails logogen,
+#                      LLD §34); true is required of every skill word and every word that needs the encoders
 #   game             - a game word: using it anywhere makes the program a game run (child-play envelope + keep-out,
 #                      Tank Logo LLD §27.10). Every word with a person input is one (game: false is refused); a word
 #                      without one says game: true (CAUGHT?)
@@ -25,7 +26,7 @@
 #   library          - the word has a version in the built-in library (Tank Logo LLD §31): with the developer
 #                      switch on, a call compiles to the library's procedure; needs_library: only there (7070 off);
 #                      library_only: only the library may use it (FAIL, 7069 in a child's program)
-#                      run: true carries the run; look_for: true a move's LOOKFOR; game: true "game":true in a
+#                      run: true carries the run; look_for: true a move's LOOKFOR; asks_game: true "game":true in a
 #                      game run (SEE? / HOWFAR); cpp: the C++ enumerator when the name does not give it
 
 version: 2
@@ -116,6 +117,7 @@ words:
     level: 1
     kind: command
     group: flow
+    moves: false
     inputs: [{name: seconds, type: number, unit: s, range: [0, 60]}]
     does: pause (decimals allowed); see also WAIT UNTIL (level 2)
     help: wait that many seconds
@@ -132,6 +134,7 @@ words:
     level: 1
     kind: command
     group: show
+    moves: false
     inputs: [{name: colour, type: colour}]
     does: sets the tank's light (a colour word or a list [r g b], 0-255 each)
     help: change the light
@@ -140,6 +143,7 @@ words:
     level: 1
     kind: command
     group: show
+    moves: false
     does: a short beep
     help: beep once
     example: BEEP
@@ -147,6 +151,7 @@ words:
     level: 1
     kind: command
     group: show
+    moves: false
     inputs: [{name: sound, type: sound}]
     does: plays a sound from the tank's catalogue (presets.sound)
     help: play a sound
@@ -219,6 +224,7 @@ words:
     level: 2
     kind: command
     group: show
+    moves: false
     inputs: [{name: notes, type: notes}]
     does: plays the notes one after another (TONE frames)
     help: play a tune
@@ -227,6 +233,7 @@ words:
     level: 2
     kind: command
     group: show
+    moves: false
     inputs: [{name: words, type: text}]
     does: the page shows the text and speaks it; nothing happens on the tank
     help: say something
@@ -606,7 +613,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
-    wire: {ask: "see?", game: true, send: [thing]}
+    wire: {ask: "see?", asks_game: true, send: [thing]}
     gives: TRUE when the thing was seen in the last half second
     help: is the thing in sight
     example: IF SEE? "ball [ SOUND FANFARE ]
@@ -616,7 +623,7 @@ words:
     group: sense
     inputs: [{name: thing, type: thing}]
     needs: [ai]
-    wire: {ask: howfar, game: true, send: [thing]}
+    wire: {ask: howfar, asks_game: true, send: [thing]}
     gives: the thing's distance from the camera in cm; -1 when it is not seen
     help: how far away a thing is
     example: IF HOWFAR "ball < 50 [ BEEP ]
@@ -900,6 +907,7 @@ words:
     level: 2
     kind: command
     group: flow
+    moves: false
     inputs: [{name: code, type: number}, {name: thing, type: any}]
     library_only: true
     does: ends the tank's own FIND, WANDER or EXPLORE with an error (only the tank's own procedures)
@@ -915,9 +923,30 @@ reserved: [END, UNTIL, MAKE, RUN, FOR, WHEN]
 person_words: [baby, person, kid]
 # How a move of Spec 11 Part 2 ended (ENDED, Tank Logo LLD §29.3); ENDED is the empty word before the first move
 end_words: [done, seen, glimpse, nearer, blocked, person, outside_area, no_route, time, no_room, lost]
+# How an engine word ends on the tank (SkillEnd, Tank Logo LLD §24.2 / §34), in the enum's order: the skill_failed
+# reason the engine sends for it (none: a tank-side ending) and the Logo code it ends the program with (0: it goes on).
+# The bridge parses skill_failed with it, the runner maps the ending to the code, and the engine's /ai page says the
+# same code's text. The engine's "stale" means it couldn't do the word (7064); the tank's own stale is 7052.
+skill_ends:
+  - {end: done, code: 0}
+  - {end: not_found, reason: not_found, code: 7050}
+  - {end: lost, reason: lost, code: 7051}
+  - {end: outside_area, reason: outside_area, code: 7054}
+  - {end: no_way, reason: no_way, code: 7055}
+  - {end: blocked, reason: blocked, code: 7024}           # as a move's block
+  - {end: unknown_thing, reason: unknown_thing, code: 7053}
+  - {end: stale, code: 7052}                               # the helper stopped answering (the tank sees it)
+  - {end: learning, reason: learning, code: 7056}         # a teach started between the check and the word
+  - {end: refused, reason: stale, code: 7064}             # the engine couldn't do the word just then (§236)
+  - {end: caught, code: 0}                                 # the game caught the tank: the program goes on (§27.1)
+  - {end: no_frame, reason: no_frame, code: 7052}         # the engine has no frame for this run (§29.5)
+  - {end: no_place, reason: no_place, code: 7068}         # GOTO "name: no place of that name on the map
 # The built-in library (Tank Logo LLD §31): the codes FAIL may end with, and the image's own limits (the host test
 # that builds it checks them; a child's limits above are its own)
 fail_codes: [7024, 7050, 7054]
+# The endings the /logo page says itself, when the tank cannot tell it (the page hidden or the link gone): their
+# texts go into words.json (Tank Logo LLD §34) - never copied into the page
+page_errors: [7046]
 library_limits: {code: 944, consts: 128, items: 32, text: 864, procs: 59}  # Plan S2 Task 8: measured x 1.25
 
 errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. Every refusal has exactly one code (grammar.md §11);

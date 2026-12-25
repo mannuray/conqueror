@@ -8,13 +8,14 @@
 #include <stdint.h>
 
 #include "core/ws_codec.h"
+#include "generated/bridge_limits.h"
 
 namespace cq {
 namespace core {
 
 constexpr size_t kMaxWsClients = 4;
 constexpr uint32_t kWsSilentMs = 3000;
-constexpr uint8_t kStreamLimitPerS = 25;
+constexpr uint8_t kStreamLimitPerS = limits::kStreamPerS;  // 25 (limits.yaml: the engine paces to it)
 constexpr uint8_t kTotalLimitPerS = 60;
 
 class WsClients {

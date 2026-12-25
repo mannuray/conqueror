@@ -126,18 +126,8 @@ bool checkCameraSet(WsCommand& c, const Seen& s) {
 }
 bool checkLogoRun(WsCommand&, const Seen& s) { return s.prog; }
 
-// Plan Z2a: skill messages (bridge LLD R26.2). skill_failed reasons and the SkillEnd each stands for.
-struct ReasonRow {
-  const char* name;
-  logo::SkillEnd end;
-};
-const ReasonRow kSkillReasons[] = {
-    {"not_found", logo::SkillEnd::kNotFound},         {"lost", logo::SkillEnd::kLost},
-    {"outside_area", logo::SkillEnd::kOutsideArea},   {"no_way", logo::SkillEnd::kNoWay},
-    {"blocked", logo::SkillEnd::kBlocked},            {"unknown_thing", logo::SkillEnd::kUnknownThing},
-    {"stale", logo::SkillEnd::kRefused},                {"learning", logo::SkillEnd::kLearning},
-    {"no_frame", logo::SkillEnd::kNoFrame},           {"no_place", logo::SkillEnd::kNoPlace},
-};
+// Plan Z2a: skill messages (bridge LLD R26.2). skill_failed's reasons and the SkillEnd each stands for:
+// logo::gen::kSkillReasons, from words.yaml skill_ends (Tank Logo LLD §34) - the engine imports the same table.
 bool checkSkillThings(WsCommand& c, const Seen&) { return c.has_things && c.part >= 1 && c.part <= c.of; }
 bool checkSkillAnswer(WsCommand& c, const Seen&) { return c.has_id && c.has_value; }
 bool checkSkillDrive(WsCommand& c, const Seen& s) { return c.has_id && s.v && s.mf.rate; }
@@ -145,8 +135,8 @@ bool checkSkillDone(WsCommand& c, const Seen&) { return c.has_id; }
 bool checkPersonCmd(WsCommand&, const Seen& s) { return codec::checkPerson(s); }
 bool checkSkillFailed(WsCommand& c, const Seen& s) {
   if (!c.has_id) return false;
-  for (const ReasonRow& row : kSkillReasons) {
-    if (strcmp(s.reason, row.name) != 0) continue;
+  for (const logo::gen::SkillReason& row : logo::gen::kSkillReasons) {
+    if (strcmp(s.reason, row.reason) != 0) continue;
     c.skill_end = row.end;
     return true;
   }

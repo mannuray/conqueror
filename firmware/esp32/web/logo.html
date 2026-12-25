@@ -769,8 +769,8 @@ main { padding: 10px 12px; display: grid; gap: 10px; }
   // the tank (R31): one link; its messages fill the model (the strip) and then onMessage; hidden: the draft is kept and
   // the run ends (7046) while the link is still up
   link = cqLink.open({ client: "logo", model: cqTank, onMessage: onMessage, onOpen: linkOpened,
-    onClose: function () { onBar({ e: "closed" }); lockEditor(); },
-    onHide: function () { flushDraft(); onBar({ e: "hidden" }); } });
+    onClose: function () { onBar({ e: "closed", msg: W.errors["7046"] }); lockEditor(); },
+    onHide: function () { flushDraft(); onBar({ e: "hidden", msg: W.errors["7046"] }); } });
   loadList().then(function () { if (last !== NEW) { loading = 0; openProg(last); } else showProgs(); });
   tab("prog");
   applyLayout(); showPanel();

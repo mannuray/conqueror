@@ -166,6 +166,15 @@ class Meta(BaseModel):
     link_timeout_ms: int
 
 
+class Limit(BaseModel):
+    """One of the bridge's limits the engine works inside (limits.yaml, LLD "Bridge limits")."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: int
+    doc: str
+
+
 class ProtocolModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -177,6 +186,7 @@ class ProtocolModel(BaseModel):
     events: list[EventDef]
     settings: list[SettingDef]
     golden: list[GoldenVector]
+    limits: dict[str, Limit] | None = None  # None: an old ref without limits.yaml (protogen diff)
 
     def frame(self, name: str) -> Frame:
         for f in self.frames:

@@ -8,6 +8,8 @@ from typing import Any, cast
 
 import yaml
 
+from logogen.skill_ends import SkillEndRow, load_skill_ends
+
 KINDS = {"command", "reporter", "control", "operator", "constant"}
 # The VM carries a command's or reporter's inputs in an effect of this many slots (vm.h `Effect::args`).
 MAX_EFFECT_ARGS = 3
@@ -84,7 +86,8 @@ class Wire:
     send: list[str] = field(default_factory=list[str])
     run: bool = False
     look_for: bool = False
-    game: bool = False
+    # an ask that says "game":true in a game run (SEE? / HOWFAR) - not a game word (WordSpec.game)
+    asks_game: bool = False
     cpp: str = ""  # the C++ enumerator's name without k ("" = from the word's name)
 
 
@@ -180,7 +183,12 @@ class Spec:
         default_factory=list[str]
     )  # the game's person (Tank Logo LLD §27.1)
     end_words: list[str] = field(default_factory=list[str])  # ENDED's words (Tank Logo LLD §29.3)
+    # how an engine word ends: SkillEnd, its skill_failed reason and its code (Tank Logo LLD §34)
+    skill_ends: list[SkillEndRow] = field(default_factory=list[SkillEndRow])
     fail_codes: list[int] = field(default_factory=list[int])  # what FAIL may end with (LLD §31.2)
+    page_errors: list[int] = field(
+        default_factory=list[int]
+    )  # the page says these itself (LLD §34)
     library_limits: dict[str, int] = field(
         default_factory=dict[str, int]
     )  # the image's own (§31.3)
@@ -204,7 +212,7 @@ def _load_wire(name: str, raw: dict[str, Any] | None, inputs: list[Input]) -> Wi
     msgs = [m for m in ("skill", "ask") if m in raw]
     if len(msgs) != 1:
         raise ValueError(f"{name}: wire needs exactly one of skill: or ask:")
-    known = {"skill", "ask", "send", "run", "look_for", "game", "cpp"}
+    known = {"skill", "ask", "send", "run", "look_for", "asks_game", "cpp"}
     if set(raw) - known:
         raise ValueError(f"{name}: wire has unknown fields {sorted(set(raw) - known)}")
     send = [str(k) for k in raw.get("send", [])]
@@ -228,7 +236,7 @@ def _load_wire(name: str, raw: dict[str, Any] | None, inputs: list[Input]) -> Wi
         send=send,
         run=bool(raw.get("run", False)),
         look_for=bool(raw.get("look_for", False)),
-        game=bool(raw.get("game", False)),
+        asks_game=bool(raw.get("asks_game", False)),
         cpp=str(raw.get("cpp", "")),
     )
 
@@ -243,15 +251,19 @@ def _game(name: str, raw: dict[str, Any], inputs: list[Input]) -> bool:
 
 
 def _moves(name: str, raw: dict[str, Any], wire: Wire | None, needs: list[str]) -> bool:
-    """`moves: true` in words.yaml (Tank Logo LLD §26.3) - required of every skill word and every word that needs the
-    encoders, so a new moving word is never allowed inside LAUNCH by mistake. Not guessed from the colour group."""
-    moves = raw.get("moves", False)
+    """`moves:` in words.yaml (Tank Logo LLD §26.3, §34): true is required of every skill word and every word that
+    needs the encoders, so a new moving word is never allowed inside LAUNCH by mistake; every command says true or
+    false (a forgotten field fails here, design-notes §316). Not guessed from the colour group."""
+    said = raw.get("moves")
+    moves = False if said is None else said
     if not isinstance(moves, bool):
         raise TypeError(f"{name}: moves must be true or false")
     if wire is not None and wire.msg == "skill" and not moves:
         raise ValueError(f"{name}: a skill word must say moves: true")
     if "encoders" in needs and not moves:
         raise ValueError(f"{name}: a word that needs the encoders must say moves: true")
+    if said is None and raw.get("kind") == "command":
+        raise ValueError(f"{name}: a command must say moves: true or false")
     return moves
 
 
@@ -385,22 +397,8 @@ def _bits(motions: list[Any]) -> int:
     return bits
 
 
-SKILL_ENDS = {
-    "done",
-    "not_found",
-    "lost",
-    "outside_area",
-    "no_way",
-    "blocked",
-    "unknown_thing",
-    "stale",
-    "learning",  # a teach started between the check and the word (7056, Plan Z2b-1)
-    "refused",  # the engine couldn't do the word just then (7064, design-notes §236)
-    "stop",  # not the laptop's end: the STOP key (a tank-side ending)
-    "caught",  # the bridge's game mode caught the tank: the word ends, no error (Tank Logo LLD §27.1)
-    "no_frame",  # the engine has no frame for this run (Tank Logo LLD §29.5)
-    "no_place",  # GOTO "name: no place of that name on the map (7068)
-}
+# A run case's skill ends: every SkillEnd (words.yaml skill_ends) and "stop", the STOP key (a tank-side ending)
+STOP_END = "stop"
 
 
 def _wire_list(a: list[Any]) -> str:
@@ -434,7 +432,7 @@ def _answers(raw: list[Any]) -> str:
     return " ".join(out)
 
 
-def _skill_ends(raw: list[Any], end_words: list[str]) -> str:
+def _skill_ends(raw: list[Any], end_words: list[str], names: set[str]) -> str:
     """world.skill_ends: a SkillEnd name, {ended: <end word>} (skill_done with "ended") or {value: true / false}
     (skill_done with "value", LOOKSTILL / CHECK) - Tank Logo LLD §29.3."""
     out: list[str] = []
@@ -449,14 +447,14 @@ def _skill_ends(raw: list[Any], end_words: list[str]) -> str:
                 raise ValueError(
                     f"world: skill end {e!r} is not {{ended: <end word>}} or {{value: true / false}}"
                 )
-        elif str(e) in SKILL_ENDS:
+        elif str(e) in names:
             out.append(str(e))
         else:
-            raise ValueError(f"world: skill end {e!r} is not one of {sorted(SKILL_ENDS)}")
+            raise ValueError(f"world: skill end {e!r} is not one of {sorted(names)}")
     return " ".join(out)
 
 
-def _load_run_cases(path: Path, end_words: list[str]) -> list[RunCase]:
+def _load_run_cases(path: Path, end_words: list[str], names: set[str]) -> list[RunCase]:
     out: list[RunCase] = []
     for c in yaml.safe_load(path.read_text(encoding="utf-8")):
         if str(c.get("version", "v1")) not in RUNNER_VERSIONS:
@@ -472,7 +470,7 @@ def _load_run_cases(path: Path, end_words: list[str]) -> list[RunCase]:
             cut_short=_bits(world.get("cut_short", [])),
             stuck=_bits(world.get("stuck", [])),
             answers=_answers(world.get("answers", [])),
-            skill_ends=_skill_ends(world.get("skill_ends", []), end_words),
+            skill_ends=_skill_ends(world.get("skill_ends", []), end_words, names),
             caught=bool(world.get("caught", False)),
             library=bool(c.get("library", False)),
         )
@@ -519,12 +517,19 @@ def load(root: Path) -> Spec:
         person_words=[str(w).lower() for w in raw.get("person_words", [])],
         end_words=[str(w) for w in raw.get("end_words", [])],
         fail_codes=[int(c) for c in raw.get("fail_codes", [])],
+        page_errors=[int(c) for c in raw.get("page_errors", [])],
         library_limits={str(k): int(v) for k, v in raw.get("library_limits", {}).items()},
         library_src=(root / "logo" / "library" / "library.logo").read_text(encoding="utf-8"),
     )
-    spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml", spec.end_words)
+    errors = spec.errors
+    spec.skill_ends = load_skill_ends(raw["skill_ends"], errors)
+    names = {r.end for r in spec.skill_ends} | {STOP_END}
+    spec.run_cases = _load_run_cases(spec_dir / "tests" / "running.yaml", spec.end_words, names)
     _check_preset_data(spec)
     check_library(spec.library_src, spec)
+    for code in spec.page_errors:
+        if code not in spec.errors:
+            raise ValueError(f"page_errors: unknown error code {code}")
     for r in spec.run_cases:
         if r.end_code and r.end_code not in spec.errors:
             raise ValueError(f"run case {r.name}: unknown error code {r.end_code}")

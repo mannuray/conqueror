@@ -315,10 +315,12 @@ test("our own events are not another device's program", () => {
   assert.equal(s.other, false);
 });
 
-test("a hidden page ends our run with 7046 and says so", () => {
-  const s = run([{ e: "checked", ok: true, prog: 4 }, { e: "run" }, { e: "ack" }, { e: "hidden" }]);
+test("a hidden page ends our run with 7046 and says so - the tank's own words (Tank Logo LLD §34)", () => {
+  const msg = WORDS.errors["7046"];
+  const s = run([{ e: "checked", ok: true, prog: 4 }, { e: "run" }, { e: "ack" }, { e: "hidden", msg: msg }]);
   assert.equal(s.st, "ended");
   assert.equal(s.end.reason, 7046);
+  assert.equal(s.end.msg, "The page was closed or hidden.");
   assert.match(L.endText(s.end), /7046.*hidden/);
 });
 

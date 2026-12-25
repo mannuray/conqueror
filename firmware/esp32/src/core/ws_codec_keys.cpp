@@ -273,15 +273,15 @@ bool readEnded(Reader& r, WsCommand& c, Seen&) {  // skill_done: one of the end 
   return r.str(w, sizeof(w)) && !r.cut() && logo::endWordFrom(w, c.ended) && c.ended != logo::gen::EndWord::kNone;
 }
 bool readThing(Reader& r, WsCommand& c, Seen&) { return r.str(c.thing, sizeof(c.thing)) && !r.cut(); }
-bool readPart(Reader& r, WsCommand& c, Seen&) {  // skill_things: 1..48
+bool readPart(Reader& r, WsCommand& c, Seen&) {  // skill_things: 1..48 (limits.yaml)
   double n = 0;
-  if (!wholeIn(r, 1, 48, n)) return false;
+  if (!wholeIn(r, 1, limits::kSkillThingsParts, n)) return false;
   c.part = static_cast<uint8_t>(n);
   return true;
 }
 bool readOf(Reader& r, WsCommand& c, Seen&) {
   double n = 0;
-  if (!wholeIn(r, 1, 48, n)) return false;
+  if (!wholeIn(r, 1, limits::kSkillThingsParts, n)) return false;
   c.of = static_cast<uint8_t>(n);
   return true;
 }

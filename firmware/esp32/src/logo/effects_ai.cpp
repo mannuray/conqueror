@@ -101,7 +101,7 @@ bool Mapper::engineInputs(const gen::EngineWord& w) {
     const gen::InType type = spec.inputs[in].type;
     int32_t a = 0, b = 0;
     bool ok = true;
-    if (k == gen::WireKey::kThing) ok = type == gen::InType::kPerson ? person(in) : thing(in, w.game);
+    if (k == gen::WireKey::kThing) ok = type == gen::InType::kPerson ? person(in) : thing(in, w.asks_game);
     else if (type == gen::InType::kSpot) ok = spot(in);
     else if (type == gen::InType::kPlace) ok = place(in);
     else if (k == gen::WireKey::kTo) {  // SETXY: x then y

@@ -4,12 +4,18 @@ the two sides cannot drift."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from conqueror_ai.adapters.lease_driver import wire_reason
+from conqueror_ai.app import word_questions as wq
 from conqueror_ai.app.words import WORDS
+from conqueror_ai.domain.drive.skill import Result
+from conqueror_ai.domain.thinking import FAILED_SAY
+from conqueror_ai.generated import logo_wire as gen
 
 SPEC = Path(__file__).resolve().parents[2] / "logo" / "spec" / "words.yaml"
 
@@ -52,3 +58,44 @@ def test_spots_and_places() -> None:
 def test_moves_carry_look_for() -> None:
     for name, wire in _skills().items():
         assert WORDS[name].move == bool(wire.get("look_for", False)), name
+
+
+# Tank Logo LLD §34 (review 2026-12-25 P3, system F2-F3): the asks, the end words and skill_failed's reasons
+# come from one generated module (logogen, from words.yaml) - the engine imports it, these tests pin the rest.
+SRC = Path(__file__).resolve().parents[1] / "src" / "conqueror_ai"
+
+
+def test_the_generated_skills_are_the_engines() -> None:
+    assert set(gen.SKILLS) == set(WORDS)
+
+
+def test_the_run_asks_are_the_engines_questions() -> None:
+    assert set(gen.RUN_ASKS) == set(wq.QUESTIONS)
+    # the others are answered from what the camera sees now (asker.py, game_serve.py)
+    assert set(gen.ASKS) - set(gen.RUN_ASKS) == {"see?", "howfar"}
+    assert set(gen.ASKS_GAME) == {"see?", "howfar"}
+
+
+def test_every_end_word_the_moves_send_is_the_tanks() -> None:
+    src = (SRC / "domain" / "drive" / "moves.py").read_text(encoding="utf-8")
+    said = set(re.findall(r'_end\(\s*"(\w+)"', src))
+    assert said and said <= set(gen.END_WORDS), said - set(gen.END_WORDS)
+
+
+def test_every_reason_the_engine_sends_is_the_tanks() -> None:
+    sent = {wire_reason(r) for r in Result} - {None}
+    for path in ("app/word_session.py", "app/words.py", "app/asker.py"):  # the literal reasons
+        text = (SRC / path).read_text(encoding="utf-8")
+        sent |= set(re.findall(r'failed\([^,]+,\s*"(\w+)"', text))
+        sent |= set(re.findall(r'return "(no_\w+)"', text))
+    assert {"stale", "learning", "no_place", "no_frame"} <= sent
+    assert sent <= set(gen.REASONS), sent - set(gen.REASONS)
+
+
+def test_ai_says_the_same_as_logo_for_every_reason() -> None:
+    """One failure, one sentence on /logo and /ai (review F3: "stale" showed 7064 on /logo, 7052's on /ai)."""
+    assert FAILED_SAY == gen.REASON_TEXT
+    assert gen.REASONS["stale"] == 7064
+    assert FAILED_SAY["stale"] == "The AI helper couldn't do that just then."
+    assert FAILED_SAY["no_place"] == "I don't know a place called {thing}."
+    assert FAILED_SAY["blocked"] == "Something is in the way."  # 7024 without its line

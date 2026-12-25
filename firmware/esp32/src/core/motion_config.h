@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "generated/bridge_limits.h"
+
 namespace cq {
 namespace core {
 namespace motion {
@@ -32,7 +34,7 @@ constexpr int16_t kCoastMinRateDdps = 300;   // ... and with a cut rate of at le
 constexpr float kRateFfPctPerDps = 0.45f;  // floor data 2026-10-15: w 60 % spin ~ 110-137 °/s
 constexpr float kRateKpPctPerDps = 0.3f;
 constexpr float kRateKiPctPerDeg = 0.6f;   // per (°/s · s)
-constexpr uint32_t kRateDeadmanMs = 300;   // no drive_rate update for 300 ms -> stop (as drive)
+constexpr uint32_t kRateDeadmanMs = limits::kRateDeadmanMs;  // no drive_rate for 300 ms -> stop (limits.yaml)
 constexpr int8_t kRateSaturatedPct = 95;   // C1 guard: |w| >= 95 % ...
 constexpr int16_t kRateWrongWayDdps = 50;  // ... while turning > 5 °/s the other way ...
 constexpr uint32_t kRateWrongWayMs = 500;  // ... for 0.5 s -> end (diverged)

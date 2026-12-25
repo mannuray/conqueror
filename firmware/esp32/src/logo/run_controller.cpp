@@ -42,23 +42,9 @@ static_assert(sizeof kByMotionEvent / sizeof kByMotionEvent[0] ==
                   static_cast<size_t>(core::MotionEvent::kBodyEncoderFault) + 1,
               "one per MotionEvent");
 
-// How a skill's end on the laptop ends the program (kBlocked: as a move's block).
-constexpr uint16_t kBySkillEnd[] = {
-    0,     // kDone
-    7050,  // kNotFound
-    7051,  // kLost
-    7054,  // kOutsideArea
-    7055,  // kNoWay
-    7024,  // kBlocked
-    7053,  // kUnknownThing
-    7052,  // kStale (the helper stopped answering)
-    7056,  // kLearning (a teach started between the check and the word, Plan Z2b-1)
-    7064,  // kRefused (the engine's skill_failed "stale": it couldn't do the word just then, design-notes §236)
-    0,     // kCaught: the game caught the tank - the word ends, the program goes on (Tank Logo LLD §27.1)
-    7052,  // kNoFrame: the engine has no frame for this run (it restarted mid-run, Tank Logo LLD §29.5)
-    7068,  // kNoPlace: GOTO "name - no place of that name on the map
-};
-static_assert(sizeof kBySkillEnd / sizeof kBySkillEnd[0] == static_cast<size_t>(SkillEnd::kNoPlace) + 1, "one per SkillEnd");
+// How a skill's end on the laptop ends the program (kBlocked: as a move's block): gen::kSkillEndCodes, one per
+// SkillEnd, from words.yaml skill_ends (Tank Logo LLD §34).
+static_assert(sizeof gen::kSkillEndCodes / sizeof gen::kSkillEndCodes[0] == gen::kSkillEndCount, "one per SkillEnd");
 
 constexpr uint16_t kByRunEvent[] = {7040, 0, 7042, 7043};  // kLogoStop, kStep, kBatteryLow, kTilt
 
@@ -152,13 +138,13 @@ RunOut RunController::onSkillEnd(SkillEnd e, uint32_t, const MoveEnd& mv) {
   m.state = RunState::kRunning;
   if (m_value_move) m.vm->resume(Value{VTag::kBool, e == SkillEnd::kDone && mv.has_value && mv.value ? 1 : 0});
   if ((m_new_move && moveEnded(e, mv)) || skillGoesOn(e)) return RunOut();
-  return end(kBySkillEnd[static_cast<uint8_t>(e)]);
+  return end(gen::kSkillEndCodes[static_cast<uint8_t>(e)]);
 }
 
 RunOut RunController::onAskFailed(SkillEnd e, uint32_t now_ms) {
   RunOut out;
   if (asking(now_ms) != nullptr) {
-    const uint16_t code = kBySkillEnd[static_cast<uint8_t>(e)];
+    const uint16_t code = gen::kSkillEndCodes[static_cast<uint8_t>(e)];
     out = end(code != 0 ? code : 7052);  // a question never "succeeds" by failing
   }
   m_cur = 0;

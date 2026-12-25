@@ -1822,5 +1822,8 @@
    "GOODBYE",
    "HORN"
   ]
+ },
+ "errors": {
+  "7046": "The page was closed or hidden."
  }
 }

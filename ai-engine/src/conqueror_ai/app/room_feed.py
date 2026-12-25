@@ -6,6 +6,7 @@ the tank: FIND and GO THERE are the page's own Logo lines through the tank."""
 
 from __future__ import annotations
 
+import asyncio
 import math
 import time
 from collections.abc import Callable, Sequence
@@ -18,14 +19,13 @@ from numpy.typing import NDArray
 from conqueror_ai.domain.feed import encode_map
 from conqueror_ai.domain.map_view import note_points
 from conqueror_ai.domain.memory import NEVER, Remembered
-from conqueror_ai.domain.places import Place, Places, Refusal, where_words
+from conqueror_ai.domain.places import Place, Places, Refusal, go_spots, nearest_spot, where_words
 from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.room_picture import Trail, crop, kinds, png
 from conqueror_ai.domain.types import Pose
 
 MAP_EVERY_S = 1.0
 ROOM_EVERY_S = 0.5
-GO_MOVE_M = 0.2  # the GO THERE spots are worked out again when the tank moved this far
 MAX_THINGS = 20
 NO_ROOM = "I can't see the room yet."
 
@@ -76,11 +76,11 @@ class RoomFeed:
         self._map_s = -math.inf
         self._room: dict[str, Any] | None = None  # the last room sent
         self._room_s = -math.inf
-        self._go: dict[int, tuple[float, float] | None] = {}
-        self._go_at: tuple[float, float] | None = None
-        self._go_stale = True
+        # every GO THERE spot per name (id, x, y), for the map the pages have; the tank's nearest is picked
+        # each room message (review 2026-12-25 P2.1: worked out in a thread, once per map)
+        self._spots: dict[tuple[int, float, float], NDArray[np.float64] | None] = {}
 
-    def tick(
+    async def tick(
         self,
         now_s: float,
         pose: Pose | None,
@@ -88,7 +88,8 @@ class RoomFeed:
         notes: dict[str, object],
     ) -> None:
         """~10 Hz from FeedPublisher.run: the trail always; the map and room only for pages showing ROOM,
-        looked at twice a second (one snapshot for both: the map goes out at most once a second anyway)."""
+        looked at twice a second (one snapshot for both: the map goes out at most once a second anyway). The
+        GO THERE spots of a new map or name are worked out in a thread (up to ~10 ms each on walls)."""
         if pose is not None:
             self.trail.add(pose.x_m, pose.y_m)
         rooms = self.server.rooms()
@@ -104,7 +105,7 @@ class RoomFeed:
             k = kinds(w.snap, w.seen_before)
             changed = self._kinds is None or not np.array_equal(k, self._kinds)
             if new or (changed and now_s - self._map_s >= MAP_EVERY_S):
-                self._go_stale = True  # the spots follow the map the pages have (final review I1)
+                self._spots = {}  # the spots follow the map the pages have (final review I1)
                 c = crop(k, w.snap.cell_m, k.shape[0] * w.snap.cell_m)
                 if c.w > 0:
                     self.seq += 1
@@ -116,6 +117,7 @@ class RoomFeed:
                     }
                     self.server.room_frame(encode_map({**head, "w": c.w, "h": c.h}, png(c)))
                 self._kinds, self._map_s = k, now_s
+        await self._work_out_spots(w.snap)
         room = self._room_msg(w, pose, area, notes)
         if new or room != self._room:
             self.server.send_rooms(room)
@@ -144,8 +146,6 @@ class RoomFeed:
                 r = self.places.name_at(snap, float(x), float(y), name)  # pyright: ignore[reportArgumentType]
                 text = r.msg if isinstance(r, Refusal) else f"Named it {r.name}."
         ok = r is True or isinstance(r, Place)
-        if ok:
-            self._go_stale = True
         return {"t": "rep", "id": rid, "ok": ok, "msg": text}
 
     # ---- the room message
@@ -179,7 +179,7 @@ class RoomFeed:
             "area": None if area is None else {"x": round(area[0], 2), "y": round(area[1], 2), "r": area[2]},
             "things": out_things,
             "names": [
-                {"id": p.id, "name": p.name, "x": p.x_m, "y": p.y_m, "go": self._go_of(w.snap, p, pose)}
+                {"id": p.id, "name": p.name, "x": p.x_m, "y": p.y_m, "go": self._go_of(p, pose)}
                 for p in places
             ],
             "why": {
@@ -191,16 +191,26 @@ class RoomFeed:
             "seen_m2": 0.0 if w.snap is None else round(float(w.snap.seen.sum()) * w.snap.cell_m**2, 1),
         }
 
-    def _go_of(self, snap: MapSnapshot | None, p: Place, pose: Pose | None) -> list[float] | None:
-        """The name's GO THERE spot, worked out again when a name or the map changed or the tank moved."""
-        at = None if pose is None else (pose.x_m, pose.y_m)
-        moved = at is not None and (self._go_at is None or math.dist(at, self._go_at) >= GO_MOVE_M)
-        if self._go_stale or moved or self.places.changed:
-            self._go, self._go_at, self._go_stale, self.places.changed = {}, at, False, False
-        if p.id not in self._go:
-            self._go[p.id] = None if snap is None else self.places.go_spot(snap, p, pose)
-        g = self._go[p.id]
+    async def _work_out_spots(self, snap: MapSnapshot | None) -> None:
+        """The spots of the names not worked out on this map, in a thread on the snapshot (its own copies)."""
+        if snap is None:
+            return
+        todo = [p for p in self.places.all() if _key(p) not in self._spots]
+        if not todo:
+            return
+        spots = self._spots  # a new map while this runs gets a new dict: these go into the old one
+        found = await asyncio.to_thread(lambda: [go_spots(snap, p) for p in todo])
+        for p, g in zip(todo, found, strict=True):
+            spots[_key(p)] = g
+
+    def _go_of(self, p: Place, pose: Pose | None) -> list[float] | None:
+        """The name's GO THERE spot: the nearest the tank of the spots on the map the pages have."""
+        g = nearest_spot(self._spots.get(_key(p)), p, pose)
         return None if g is None else _xy(g)
+
+
+def _key(p: Place) -> tuple[int, float, float]:
+    return p.id, p.x_m, p.y_m
 
 
 def ago_step(s: float) -> int:

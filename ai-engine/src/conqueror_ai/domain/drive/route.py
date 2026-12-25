@@ -54,6 +54,7 @@ class RouteGrid:
         self.w = g + 2
         self.padded: list[float] = np.pad(self.factor, 1, constant_values=np.inf).ravel().tolist()
         self.steps: list[tuple[int, float]] = [(di * self.w + dj, ln * self.cell_m) for di, dj, ln in STEPS]
+        self._labels: NDArray[np.int32] | None = None
 
     def pad(self, i: int, j: int) -> int:
         return (i + 1) * self.w + j + 1
@@ -69,6 +70,30 @@ class RouteGrid:
         dy = np.abs(idx - t[1])[None, :]
         h = self.cell_m * (np.maximum(dx, dy) + k2 * np.minimum(dx, dy))
         return h.ravel().tolist()
+
+    def labels(self) -> NDArray[np.int32]:
+        """The 8-connected parts of the open cells, numbered (0: closed) - a step goes to any open neighbour,
+        diagonals too, so the parts are what a search reaches. Made at the first ask, kept (review 2026-12-25
+        P2.2: a route with no way searched the whole grid)."""
+        if self._labels is None:
+            open_ = np.isfinite(self.factor).astype(np.uint8)
+            self._labels = cast("NDArray[np.int32]", cv2.connectedComponents(open_, connectivity=8)[1])
+        return self._labels
+
+    def no_way(self, s: tuple[int, int], t: tuple[int, int], goal_ok: bool, reach: float) -> bool:
+        """True only when the search from s cannot end: no cell it may end at (t, or with a reach any open
+        cell within `reach` cells of t, or the start itself) is in a part the start reaches. The start cell is
+        open (the tank is there), so a closed start reaches its open neighbours' parts; a closed goal allowed
+        (`goal_ok`) is reached from a neighbour's. False when in doubt (the search decides)."""
+        if max(abs(s[0] - t[0]), abs(s[1] - t[1])) <= 1:
+            return False  # the goal is the start or beside it
+        lab = self.labels()
+        mine = _parts(lab, s)
+        if (lab[t] or goal_ok) and mine & _parts(lab, t):  # the goal's part (allowed closed: a neighbour's)
+            return False
+        if reach > 0 and math.hypot(s[0] - t[0], s[1] - t[1]) <= reach + 1e-6:
+            return False  # the start itself within reach (a hair more: the search's own floats decide)
+        return not (reach > 0 and mine and bool(np.isin(_within(lab, t, reach), list(mine)).any()))
 
     def search_from(self, s: tuple[int, int]) -> list[float]:
         """The padded step factors for a search from cell s: the start cell open (the tank is there)."""
@@ -119,10 +144,12 @@ class RoutePlanner:
         si, ti = grid.pad(*s), grid.pad(*t)
         if not goal_ok and math.isinf(factor[ti]):
             return None
+        reach = near_m / step  # in cells
+        if grid.no_way(s, t, goal_ok, reach):  # the whole grid searched for nothing, else
+            return None
         factor[ti] = factor[ti] if math.isfinite(factor[ti]) else 1.0
         n = len(factor)
         tx, ty = t
-        reach = near_m / step  # in cells
         k2 = SQRT2 - 1.0
         hypot, inf, push, pop = math.hypot, math.inf, heapq.heappush, heapq.heappop
         best = [inf] * n
@@ -204,10 +231,10 @@ class RoutePlanner:
         s = grid.of(*start)
         if s is None:
             return np.zeros((g, g), np.bool_)
-        open_ = np.isfinite(grid.factor).astype(np.uint8)
-        open_[s] = 1  # the start cell is always open (the tank is there)
-        labels = cast("NDArray[np.int32]", cv2.connectedComponents(open_, connectivity=8)[1])
-        return labels == labels[s]
+        lab = grid.labels()
+        out = np.isin(lab, list(_parts(lab, s)))  # the start cell open: a closed one joins its neighbours'
+        out[s] = True
+        return out
 
     def costs(self, cost: CostMap, start: XY) -> FloatArray:
         """The route cost from start to every 10 cm grid cell (Dijkstra), inf where unreachable."""
@@ -248,6 +275,22 @@ class RoutePlanner:
                         best[nxt] = c
                         push(heap, (c, nxt))
         return best, None
+
+
+def _parts(lab: NDArray[np.int32], c: tuple[int, int]) -> set[int]:
+    """The open parts cell c is in: its own, or for a closed cell (taken as open) its open neighbours'."""
+    if lab[c]:
+        return {int(lab[c])}
+    near = lab[max(0, c[0] - 1) : c[0] + 2, max(0, c[1] - 1) : c[1] + 2]
+    return {int(v) for v in np.unique(near) if v}
+
+
+def _within(lab: NDArray[np.int32], t: tuple[int, int], reach: float) -> NDArray[np.int32]:
+    """The part numbers of the cells within `reach` cells of t (a hair more than the search's own test)."""
+    g, r = lab.shape[0], math.ceil(reach) + 1
+    i0, i1, j0, j1 = max(0, t[0] - r), min(g, t[0] + r + 1), max(0, t[1] - r), min(g, t[1] + r + 1)
+    ii, jj = np.ogrid[i0:i1, j0:j1]
+    return lab[i0:i1, j0:j1][np.hypot(ii - t[0], jj - t[1]) <= reach + 1e-6]
 
 
 def aim_point(route: list[XY], at: XY, ahead_m: float = 0.5) -> XY:

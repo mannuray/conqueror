@@ -18,8 +18,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from conqueror_ai.domain.drive.curves import STOP, Command
+from conqueror_ai.generated import bridge_limits as lim
 
-STREAM_PER_S = 25  # the bridge admits this many drive frames a second, a v 0 frame too (ws_clients.cpp admit)
+STREAM_PER_S = lim.STREAM_PER_S  # drive frames a second the bridge admits, v 0 too (ws_clients.cpp admit)
 MIN_GAP_S = 0.05  # at most 20 frames a second: 5 under the bridge's limit (was 80 ms + a 20-50 ms poll)
 FRESH_FOR_S = 0.5  # a command is repeated only this long: a stuck engine is left to the deadman / STOP frames
 MAX_WAIT_S = 1.0  # the loop looks again at least this often with nothing due

@@ -41,8 +41,8 @@ def test_the_engine_reads_the_generated_limits() -> None:
 
 
 def test_the_copies_still_by_comment_match() -> None:
-    """game_skills.py, lease_driver.py and drive_link.py are changed elsewhere (2026-12-25): their copies
-    are pinned here until they import the generated module too."""
+    """The values game_skills.py and the pacer now read from the generated module, and the margins that stay
+    hand-picked inside the bridge's limits (2026-12-25)."""
     assert game_skills.BLIND_TURN_M == lim.GAME_BLIND_TURN_CM / 100
     assert game_skills.TURN_FROM_M == lim.GAME_TURN_CM / 100
     assert game_skills.RUN_GAP_S == lim.RATE_DEADMAN_MS / 1000  # the bridge's kRunGapMs is the deadman

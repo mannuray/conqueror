@@ -25,6 +25,7 @@ from conqueror_ai.domain.drive.route_follower import Phase, RouteFollower
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut
 from conqueror_ai.domain.objects import GATE_DPS
 from conqueror_ai.domain.person import CONFIRM_PICS, PersonEst
+from conqueror_ai.generated import bridge_limits as lim
 
 FACE_PAN_DEG = 35.0  # the camera's comfortable pan; beyond it FACE turns the tank (LLD §28.3)
 FACE_DONE_DEG = 10.0  # turned this near the person's direction: facing them
@@ -35,10 +36,11 @@ SWEEP_STILL_S = (
     0.4  # nobody in view: the camera looks three ways, each this long once it is there (§248, §293)
 )
 CAM_PAN_DPS = 120.0  # the camera servo turns about this fast (floor 2026-12-16): a look can't start sooner
-BLIND_TURN_M = 0.30  # ... not found: the tank turns to look only when last seen this far (bridge R34.14) - or
-# seen in fewer than CONFIRM_PICS pictures (a lone close sighting, design-notes §273, bridge R34.19)
+# ... not found: the tank turns to look only when last seen this far (bridge R34.14) - or seen in fewer than
+# CONFIRM_PICS pictures (a lone close sighting, design-notes §273, bridge R34.19)
+BLIND_TURN_M = lim.GAME_BLIND_TURN_CM / 100
 FACE_STEP_LOOK_S = 1.0  # ... in TURN_STEP_DEG steps, looking this long after each, a full circle at most
-TURN_FROM_M = 0.15  # a turn on the spot only with the person this far or farther (bridge LLD R34.14)
+TURN_FROM_M = lim.GAME_TURN_CM / 100  # a turn on the spot only with the person this far or farther (R34.14)
 LOST_S = 1.0  # not seen this long (while not spinning): lost
 START_WAIT_S = LOST_S  # ESCAPE waits this long for a fresh sighting before no_way (§267: one missed picture)
 VIEW_DEG = 41.0  # half the camera's view: ESCAPE knows where the person is only inside it
@@ -68,7 +70,7 @@ ESCAPE_FROM_M = (
     0.80  # ESCAPE watches the person until they are this near the front (owner, design-notes §257)
 )
 RUN_SHORTER_M = (0.50, 0.30)  # no run of `cm`: these, when shorter (owner §257)
-RUN_GAP_S = 0.30  # a tick at most this long after the last counts as forward time (= the bridge's kRunGapMs)
+RUN_GAP_S = lim.RATE_DEADMAN_MS / 1000  # a tick this soon after the last counts as forward time (kRunGapMs)
 RUN_COUNTS_M = 0.10  # a run try counts once the tank is this far from where it began (LLD §28.25)
 RUN_START_S = 1.0  # ... before that, no forward move this long after its start or its last turn: dropped
 RUN_TURN_MAX_S = 3.5  # ... or never a forward move this long after it began (a 180 deg spin ~2.8 s)

@@ -21,6 +21,7 @@ from conqueror_ai.adapters.frame_pacer import PacedFrames, PaceRule
 from conqueror_ai.adapters.skill_link import SkillLink
 from conqueror_ai.domain.drive.curves import STOP, Command
 from conqueror_ai.domain.drive.skill import Result
+from conqueror_ai.generated.logo_wire import Reason
 
 KEEP_S = 0.1  # a frame at least this often (the bridge's deadman is 0.3 s), a held stop too
 SEND_GAP_NOTE_S = 0.25  # a gap between frames over this is printed (the bridge's deadman is 0.3 s, LLD §25.6)
@@ -104,7 +105,7 @@ def wire_reason(r: Result, ended: bool = False) -> str | None:
     return _WIRE.get(r, "stale")
 
 
-_WIRE = {
+_WIRE: dict[Result, Reason] = {
     Result.NOT_FOUND: "not_found",
     Result.LOST: "lost",
     Result.BLOCKED: "blocked",

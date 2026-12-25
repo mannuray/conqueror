@@ -851,6 +851,28 @@ async def test_find_and_explore_need_the_depth_model(
         await s.close()
 
 
+async def test_find_goes_when_the_depth_model_runs_in_the_model_process(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 2026-12-25 P1.1: `serve` builds the World with depth=None and depth_elsewhere (the models in
+    their own process, LLD §32) - FIND and EXPLORE are not refused then."""
+    from conqueror_ai.domain.drive.limits import Limits
+    from tests.test_world import CAL, CFG
+
+    w = World(CAL, CFG, None, frozenset(), {}, Limits(), None, depth_elsewhere=True)
+    monkeypatch.setattr(w.map_run.p, "pose", lambda: FACING_X)
+    maker = Maker()
+    s = await serving(bridge, maker, w)
+    try:
+        await bridge.to_skill_server({"t": "skill_start", "id": 1, "skill": "find", "thing": "toy"})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 1)
+        await bridge.to_skill_server({"t": "skill_start", "id": 2, "skill": "explore"})
+        await until(lambda: len(msgs(bridge, "skill_done")) == 2)
+        assert msgs(bridge, "skill_failed") == [] and [c.skill for c in maker.calls] == ["find", "explore"]
+    finally:
+        await s.close()
+
+
 async def test_websocket_errors_while_reconnecting_are_retried(
     bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
 ) -> None:

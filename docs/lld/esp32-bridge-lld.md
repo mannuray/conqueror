@@ -4915,11 +4915,16 @@ Follows R39.3's open point. Branch `dev-pages`.
   - Same content and caching: the same bytes, tag and headers. A 304 still has no body.
 - After the send: `httpd_req_async_handler_complete`. It also wakes the server's `select()` (IDF 5.5 sends a ctrl
   message), so the socket's next keep-alive request is read at once.
-  - Given up: complete first, then `httpd_sess_trigger_close`, in the stream's order (review I1). A body cut short
+  - Given up (deep review 2026-12-26 I1, `core::finishPage`): `shutdown(fd, SHUT_RDWR)` while the worker still owns
+    the session, then the slot back, then `complete`. httpd's next `select()` sees the dead socket and deletes the
+    session itself. No close is queued by fd number: after `complete` the httpd task (priority 5, same core) can run
+    before the worker, delete a reset session and accept a new client on the same number - a queued close then hit
+    that client (it could be a WebSocket carrying STOP; IDF 5.5.5's `lru_counter` guard no longer protects new
+    sessions), and with the ctrl queue full (`httpd_queue_work` does not wait) the close was lost. A body cut short
     never stays on a keep-alive socket.
-  - Known tiny window, as in the stream: the server could close that fd and give its number to a new client before
-    the queued close runs. It is a little wider here, because the worker runs below the httpd task. Accepted.
-  - The slot is given back on every path.
+  - The slot is given back on every path, before `complete` (a request httpd reads at once is not refused 503).
+  - The stream (port 81) still uses complete + trigger_close (tank-proven there, no STOP on port 81); moving it to
+    the same order is a later change with its own tank check.
 - If the workers cannot be started, bodies are sent in place as before R40 (logged).
 - Unchanged on the httpd task: `/info` (≤ 2 KB JSON, dynamic, under the send buffer), the redirects, the Logo
   handlers (already async), the WebSocket.
@@ -4929,7 +4934,12 @@ Follows R39.3's open point. Branch `dev-pages`.
 - **No fixed cap on async requests.** Each copy is heap: `httpd_req_t` + aux + the scratch header buffer + the
   response-header array (about 1-2 KB). It holds its socket out of the server's `select()` (`for_async_req`).
 - **LRU purge skips async sessions** (`httpd_sess.c`, `HTTPD_TASK_FIND_LOWEST_LRU`: "only close sockets that are not
-  in use"). A page being sent is never closed under its worker, so its fd cannot be reused mid-body.
+  in use"). A page being sent is not *picked* for the purge. Not strictly never: a purge close already queued for an
+  idle keep-alive session before its `GET` went async still runs (the close does not check `for_async_req`). Rare,
+  needs a full socket table; the Logo jobs share it. Left as is (deep review M1).
+- **503 churn** (deep review M2): with 4 WebSocket clients and both page slots busy, each 1 s refresh of the busy
+  page is a new connection, which purges the least recently active WebSocket; it reconnects. This can repeat while a
+  stalled job holds its slot (up to ~16 s). Accepted: it needs two stalled page loads and 4 clients at once.
 - **The cost of that:** when all 6 sockets are async, a purge finds nothing to close. The listen socket stays
   readable, and the httpd task loops on it until a job ends. So the async jobs on port 80 stay below
   `max_open_sockets`: at most 2 pages + 1 Logo job = 3 of 6, and a purge always finds a socket.
@@ -4961,7 +4971,7 @@ sequenceDiagram
   A->>H: {"t":"stop"}
   H->>L: STOP to the queue front (read at once)
   W->>P: ... no byte for 3 s (or 15 s in all)
-  W->>H: complete(copy), then trigger_close(fd)
+  W->>H: cut short: shutdown(fd); slot back; complete(copy)
   W->>W: slot given back
 ```
 

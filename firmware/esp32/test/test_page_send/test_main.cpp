@@ -181,6 +181,29 @@ void test_result_names() {
   TEST_ASSERT_EQUAL_STRING("failed", cq::core::pageResultName(PageSender::Result::kFailed));
 }
 
+std::string g_order;
+void shutRec(void*) { g_order += "shut,"; }
+void giveRec(void*) { g_order += "give,"; }
+void completeRec(void*) { g_order += "complete,"; }
+
+void test_a_sent_page_frees_its_slot_then_hands_back() {
+  g_order.clear();
+  cq::core::finishPage(cq::core::PageFinishPort{shutRec, giveRec, completeRec, nullptr},
+                       cq::core::PageSender::Result::kSent);
+  TEST_ASSERT_EQUAL_STRING("give,complete,", g_order.c_str());
+}
+
+void test_a_page_cut_short_is_shut_down_before_the_hand_back() {
+  const cq::core::PageSender::Result cut[] = {cq::core::PageSender::Result::kStalled,
+                                              cq::core::PageSender::Result::kTooSlow,
+                                              cq::core::PageSender::Result::kFailed};
+  for (cq::core::PageSender::Result r : cut) {
+    g_order.clear();
+    cq::core::finishPage(cq::core::PageFinishPort{shutRec, giveRec, completeRec, nullptr}, r);
+    TEST_ASSERT_EQUAL_STRING("shut,give,complete,", g_order.c_str());
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_unchanged_is_304_whatever_the_size);
@@ -197,5 +220,7 @@ int main() {
   RUN_TEST(test_a_broken_socket_stops_at_once);
   RUN_TEST(test_clock_wrap_is_not_a_timeout);
   RUN_TEST(test_result_names);
+  RUN_TEST(test_a_sent_page_frees_its_slot_then_hands_back);
+  RUN_TEST(test_a_page_cut_short_is_shut_down_before_the_hand_back);
   return UNITY_END();
 }

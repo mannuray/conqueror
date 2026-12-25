@@ -113,8 +113,12 @@ int reqSend(void* ctx, const char* buf, size_t len) {  // each call waits at mos
 
 uint32_t nowMs(void*) { return millis(); }
 
-// A body cut short never stays on a keep-alive socket: the session is closed. Order as in the stream (review I1):
-// hand the request back first (it frees req - so the handle and fd are taken before), then queue the close.
+void shutReq(void* ctx) { shutdown(httpd_req_to_sockfd(static_cast<httpd_req_t*>(ctx)), SHUT_RDWR); }
+void giveSlot(void*) { g_slots.give(); }
+void completeReq(void* ctx) { httpd_req_async_handler_complete(static_cast<httpd_req_t*>(ctx)); }
+
+// A body cut short never stays on a keep-alive socket: core::finishPage shuts it down while this worker still owns
+// the session (deep review 2026-12-26 I1: no close queued by fd number after the hand-back).
 void servePage(httpd_req_t* req) {
   const web::Asset* a = static_cast<const web::Asset*>(req->user_ctx);  // copied with the request
   core::PageBody body;
@@ -126,16 +130,10 @@ void servePage(httpd_req_t* req) {
   const core::PageTxPort port{reqSend, nowMs, req};
   core::PageSender sender;
   const core::PageSender::Result r = sender.send(port, body);
-  httpd_handle_t server = req->handle;
-  const int fd = httpd_req_to_sockfd(req);
-  httpd_req_async_handler_complete(req);  // also wakes the httpd task's select() for the socket's next request
-  // Known tiny window, as in the stream: the server could close this fd and give its number to a new client before
-  // the queued close runs (wider here: the worker runs below the httpd task). Accepted, as there.
   if (r != core::PageSender::Result::kSent) {
-    httpd_sess_trigger_close(server, fd);
-    logf("http: %s to fd %d %s - closed", a->uri, fd, core::pageResultName(r));
+    logf("http: %s to fd %d %s - closed", a->uri, httpd_req_to_sockfd(req), core::pageResultName(r));
   }
-  g_slots.give();
+  core::finishPage(core::PageFinishPort{shutReq, giveSlot, completeReq, req}, r);  // complete() frees req
 }
 
 void pageWorker(void*) {
@@ -151,6 +149,7 @@ bool startWorkers() {
   for (uint8_t i = 0; i < core::kPageJobsMax; ++i) {  // one worker per slot: a slow phone never holds another's page
     if (xTaskCreatePinnedToCore(pageWorker, "cq-page", kPageWorkerStack, nullptr, kPageWorkerPrio, nullptr,
                                 kPageWorkerCore) != pdPASS) {
+      if (i > 0) logf("http: only %u page worker(s) started", static_cast<unsigned>(i));
       return i > 0;  // a worker already waits on the queue: it serves the jobs alone
     }
   }

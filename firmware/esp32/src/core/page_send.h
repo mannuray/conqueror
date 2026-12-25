@@ -75,5 +75,18 @@ class PageSender {
 
 const char* pageResultName(PageSender::Result r);
 
+// How a worker ends a page (deep review 2026-12-26 I1). A body cut short: the socket is shut down while the worker
+// still owns the session (not in httpd's select, not purgeable, its number not reusable), so httpd finds it dead and
+// deletes it itself - no close queued by fd after the hand-back, which could land on a new client given the same
+// number (a WebSocket carrying STOP) or be lost when the ctrl queue is full. The slot is freed before the hand-back,
+// so a request httpd reads at once is not refused 503.
+struct PageFinishPort {
+  void (*shut)(void* ctx);      // shutdown(fd, SHUT_RDWR)
+  void (*give)(void* ctx);      // the slot back
+  void (*complete)(void* ctx);  // httpd_req_async_handler_complete (frees the request)
+  void* ctx;
+};
+void finishPage(const PageFinishPort& port, PageSender::Result r);
+
 }  // namespace core
 }  // namespace cq

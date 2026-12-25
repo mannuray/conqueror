@@ -63,6 +63,12 @@ PageSender::Result PageSender::sendAll(const PageTxPort& port, const char* buf, 
   return Result::kSent;
 }
 
+void finishPage(const PageFinishPort& port, PageSender::Result r) {
+  if (r != PageSender::Result::kSent) port.shut(port.ctx);
+  port.give(port.ctx);
+  port.complete(port.ctx);
+}
+
 const char* pageResultName(PageSender::Result r) {
   switch (r) {
     case PageSender::Result::kSent:

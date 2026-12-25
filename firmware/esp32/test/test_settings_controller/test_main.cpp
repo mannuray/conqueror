@@ -173,6 +173,16 @@ void test_double_press_toggles_wifi_with_feedback() {
   TEST_ASSERT_EQUAL(2, g_ops.size());
 }
 
+// Deep review 2: a double press the WiFi queue refuses plays no "switched" jingle (nothing switched).
+void test_double_press_refused_by_the_wifi_queue_gives_no_feedback() {
+  strcpy(fakes::world().wifi.mode, "home");
+  fakes::world().wifi_post_ok = false;
+  sc->onButtonPress(1000);
+  sc->onButtonPress(1500);
+  TEST_ASSERT_EQUAL(0, fakes::world().wifi_posted.size());
+  TEST_ASSERT_EQUAL(0, g_ops.size());
+}
+
 void test_another_devices_change_is_refused_busy() {
   sc->onCommand(3, 1, P("{\"t\":\"wifi_forget\",\"id\":1}"), 1000);
   sc->onCommand(4, 2, P("{\"t\":\"wifi_mode\",\"mode\":\"home\",\"id\":2}"), 1100);
@@ -373,6 +383,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_change_waits_for_the_button_then_posts_wifi_with_feedback);
   RUN_TEST(test_double_press_toggles_wifi_with_feedback);
+  RUN_TEST(test_double_press_refused_by_the_wifi_queue_gives_no_feedback);
   RUN_TEST(test_another_devices_change_is_refused_busy);
   RUN_TEST(test_setting_change_waits_the_full_window);
   RUN_TEST(test_setting_write_only_track_balance_in_range);

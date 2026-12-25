@@ -3,6 +3,9 @@
 namespace cq {
 
 namespace {
+// TELEM dist_mm at or above this is no reading (0xFFFE sensor fault, 0xFFFF no echo: protocol body_frames.yaml
+// sentinels) - the brake acts only on a real distance (deep review 2: named, was a bare 0xFFFE).
+constexpr uint16_t kDistNoReadingMm = 0xFFFE;
 int16_t absI(int16_t v) { return v < 0 ? static_cast<int16_t>(-v) : v; }
 int16_t clampI(int16_t v, int16_t lo, int16_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -78,7 +81,7 @@ Tracks capLite(Tracks t, uint8_t cap_pct, uint16_t dist_mm, uint8_t stop_cm, uin
   }
   const uint16_t stop_mm = static_cast<uint16_t>(stop_cm) * 10u;
   const uint16_t slow_mm = static_cast<uint16_t>(slow_cm) * 10u;
-  if (brake_on && t.l + t.r > 0 && dist_mm < 0xFFFE && dist_mm < slow_mm && slow_mm > stop_mm) {
+  if (brake_on && t.l + t.r > 0 && dist_mm < kDistNoReadingMm && dist_mm < slow_mm && slow_mm > stop_mm) {
     const int32_t f = dist_mm <= stop_mm ? 0 : static_cast<int32_t>(dist_mm - stop_mm) * 1000 / (slow_mm - stop_mm);
     t.l = static_cast<int16_t>(t.l * f / 1000);
     t.r = static_cast<int16_t>(t.r * f / 1000);

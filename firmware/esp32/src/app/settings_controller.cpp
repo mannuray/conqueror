@@ -298,8 +298,9 @@ void SettingsController::applySetting(const core::PendingChange& ch) {
   get.a = ch.setting_id;
   get.fd = ch.fd;
   get.id = ch.id;
-  // Review 2: the queue is shared with the phones' requests, so a push can still be refused; then say BUSY, never
-  // "confirmed" (a SET already queued changes the Uno's RAM only - not saved, the page reads the value back).
+  // Review 2: a guard - today every push runs on the link task right after the free_slots check above, so none can
+  // be refused. Should one ever be, the page hears BUSY, never "confirmed"; a SET already queued then holds in the
+  // Uno's RAM until it restarts (not saved), and a refused GET leaves a saved value unread - re-read the settings.
   if (!m_h.queue_op(set) || !m_h.queue_op(save) || !m_h.queue_op(get)) {
     m_out.nack(ch.fd, ch.id, core::BridgeReason::kBusy);
     return;
@@ -331,7 +332,10 @@ void SettingsController::onButtonPress(uint32_t now) {
       core::WifiRequest r;
       r.kind = core::WifiRequest::Kind::kMode;
       r.ap = to_ap;
-      ports::wifiPost(r);
+      if (!ports::wifiPost(r)) {  // deep review 2: nothing switches, so no "switched" jingle
+        ports::logLine("wifi: double press refused - the WiFi queue is full");
+        break;
+      }
       pushFeedback(to_ap);
       ports::logLine("wifi: double press - %s", to_ap ? "own AP" : "home WiFi");
       break;

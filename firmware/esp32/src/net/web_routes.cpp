@@ -19,8 +19,9 @@ namespace net {
 namespace {
 
 // R40: the page workers - created once, on core 0 below the httpd task's priority (5), so the httpd task (every STOP)
-// always runs first. Their stack: the 256 B header block, httpd_send and a log line.
-constexpr uint32_t kPageWorkerStack = 4096;
+// always runs first. Their stack: the 256 B header block, httpd_send (lwIP) and a log line - 6 KB as the stream
+// workers on the same send path (not measured; the tank check reads the high-water mark).
+constexpr uint32_t kPageWorkerStack = 6144;
 constexpr UBaseType_t kPageWorkerPrio = 4;
 constexpr BaseType_t kPageWorkerCore = 0;
 
@@ -128,6 +129,8 @@ void servePage(httpd_req_t* req) {
   httpd_handle_t server = req->handle;
   const int fd = httpd_req_to_sockfd(req);
   httpd_req_async_handler_complete(req);  // also wakes the httpd task's select() for the socket's next request
+  // Known tiny window, as in the stream: the server could close this fd and give its number to a new client before
+  // the queued close runs (wider here: the worker runs below the httpd task). Accepted, as there.
   if (r != core::PageSender::Result::kSent) {
     httpd_sess_trigger_close(server, fd);
     logf("http: %s to fd %d %s - closed", a->uri, fd, core::pageResultName(r));

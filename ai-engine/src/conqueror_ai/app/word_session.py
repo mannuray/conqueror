@@ -122,7 +122,7 @@ class WordSession:
         spec = WORDS[call.skill]
         if spec.game and not self.gates.game_on():
             return "stale"  # a game word only inside the bridge's game mode (G3 final review M6)
-        if spec.needs_depth and self.world.map_run.depth is None:  # as cq-drive's refusal (§188)
+        if spec.needs_depth and not self.world.map_run.has_depth:  # as cq-drive's refusal (§188)
             print(
                 f"word {ev.id} {call.skill} refused: it needs the depth model (the map has only the sensor)"
             )

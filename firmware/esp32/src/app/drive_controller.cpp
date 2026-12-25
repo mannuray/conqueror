@@ -84,9 +84,11 @@ void DriveController::onStop(int fd, int32_t id, uint32_t post_seq, uint32_t now
   }
   applyOwner(m_owner.onStop(fd), now);  // urgent slot; queued DRIVE / CAM_JOY frames are purged
   m_motion.end(core::MotionEvent::kStop, now);  // Plan H: a STOP from anyone ends a primitive
+  // Review 2026-12-25: answered when the Uno acks the STOP - also for a socket whose open is still queued behind
+  // its STOP (the help page sends hello + stop at once); the answer goes out once it is a client.
+  m_uno.waitStop(fd, id);
   if (!ws.contains(fd)) return;
   ws.admit(fd, core::WsCmdKind::kStop, now);  // never limited; counts as alive
-  m_uno.waitStop(fd, id);  // answered when the Uno acks the STOP
 }
 
 void DriveController::onDrive(int fd, const core::WsCommand& c, uint32_t now) {

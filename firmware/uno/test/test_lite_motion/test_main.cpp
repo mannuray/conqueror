@@ -420,6 +420,22 @@ void test_ramp_accel_and_faster_decel() {
   TEST_ASSERT_EQUAL_INT16(160, r.value());
 }
 
+// Review 2026-12-25 (S1): slowing down never follows a slow acceleration setting or envelope cap - a STOP, the
+// deadman and link loss slow at least as fast as the default (400 %/s, 100 % to 0 in 0.25 s).
+void test_ramp_slows_at_least_at_the_default_rate() {
+  RampLite r;
+  for (int i = 0; i < 100; ++i) r.step(100, 1000);  // full ahead
+  TEST_ASSERT_EQUAL_INT16(1000, r.value());
+  r.step(0, 10);                                      // accel_limit at its minimum (10 %/s)
+  TEST_ASSERT_EQUAL_INT16(960, r.value());            // -4 % per 10 ms tick, not -0.2 %
+  r.step(0, 1);                                       // an envelope accel_cap of 1
+  TEST_ASSERT_EQUAL_INT16(920, r.value());
+  for (int i = 0; i < 23; ++i) r.step(0, 1);
+  TEST_ASSERT_EQUAL_INT16(0, r.value());              // stopped within 0.25 s
+  r.step(100, 10);                                    // speeding up still follows the cap
+  TEST_ASSERT_EQUAL_INT16(1, r.value());
+}
+
 void test_to_pwm_deadband() {
   TEST_ASSERT_EQUAL_INT16(0, toPwmLite(4, false, 110, 90));
   TEST_ASSERT_EQUAL_INT16(110, toPwmLite(5, false, 110, 90));   // start PWM at the first 0.5 %
@@ -470,6 +486,7 @@ int main() {
   RUN_TEST(test_cap_keeps_ratio);
   RUN_TEST(test_cap_obstacle_slows_forward_only);
   RUN_TEST(test_ramp_accel_and_faster_decel);
+  RUN_TEST(test_ramp_slows_at_least_at_the_default_rate);
   RUN_TEST(test_to_pwm_deadband);
   RUN_TEST(test_drive_input_clamped);
   // LITE-MOTION-TESTS-END

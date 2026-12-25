@@ -87,7 +87,9 @@ void VmOps::binary(Vm& vm, Op o) {
 // = and <> take any two values (words without regard to case, lists by their items).
 void VmOps::equality(Vm& vm, Op o) {
   const Value b = vm.pop(), a = vm.pop();
-  const bool same = sameAny(*vm.m_p, vm.m_pool, a, b);
+  ListCompare cmp{*vm.m_p, vm.m_pool};
+  const bool same = cmp.same(a, b);
+  charge(vm, cmp.steps);  // review 2026-12-25: comparing two lists walks both
   vm.push(boolean(o == Op::kEq ? same : !same));
 }
 

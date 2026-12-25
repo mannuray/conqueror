@@ -103,5 +103,14 @@ constexpr uint8_t kMaxCompareDepth = 32;  // = on lists nested deeper than this:
 // = for any two values: numbers, words case-insensitive, lists item by item (constant or pool), without recursion.
 bool sameAny(const Program& p, const ListPool* pool, Value a, Value b);
 
+// One comparison that counts its work: `steps` gains one per pair of items compared, which the VM charges to its
+// slice (review 2026-12-25: comparing two big lists walks both).
+struct ListCompare {
+  const Program& p;
+  const ListPool* pool;
+  uint32_t steps = 0;
+  bool same(Value a, Value b);
+};
+
 }  // namespace logo
 }  // namespace cq

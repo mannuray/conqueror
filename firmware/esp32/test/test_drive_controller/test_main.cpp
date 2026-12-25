@@ -122,6 +122,17 @@ void test_stop_from_anyone_is_sent_and_answered() {
   TEST_ASSERT_TRUE(has(4, "\"t\":\"ack\",\"id\":7"));
 }
 
+// Review 2026-12-25 (bridge-net F1): the help page's own socket sends hello + stop at once, and the STOP jumps the
+// queue ahead of the socket's open. The STOP is applied and answered once the socket is a client.
+void test_stop_before_its_socket_is_open_is_still_answered() {
+  sync();
+  driveFrom(3, 50, 100);
+  stopFrom(5, 1, 110);          // fd 5 is not a client yet
+  drive->onClientOpen(5, 111);  // its open arrives just after
+  ackStop(120);
+  TEST_ASSERT_TRUE(has(5, "\"t\":\"ack\",\"id\":1"));
+}
+
 void test_stop_is_never_rate_limited() {
   sync();
   for (int i = 0; i < 60; ++i) stopFrom(3, i, 100 + static_cast<uint32_t>(i));
@@ -289,6 +300,7 @@ int main() {
   RUN_TEST(test_first_drive_takes_control_and_reaches_the_uno);
   RUN_TEST(test_second_phone_gets_not_owner_once_per_stream);
   RUN_TEST(test_stop_from_anyone_is_sent_and_answered);
+  RUN_TEST(test_stop_before_its_socket_is_open_is_still_answered);
   RUN_TEST(test_stop_is_never_rate_limited);
   RUN_TEST(test_motion_posted_before_a_stop_is_dropped);
   RUN_TEST(test_stop_from_non_driver_holds_until_stick_released);

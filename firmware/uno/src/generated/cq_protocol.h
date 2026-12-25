@@ -16,6 +16,8 @@ constexpr uint8_t kProtocolVersion = 3;
 constexpr uint8_t kSync = 0xAA;
 constexpr uint8_t kMaxPayload = 48;
 constexpr uint32_t kBaud = 250000UL;
+constexpr uint16_t kHeartbeatMs = 100;  // the ESP32's HEARTBEAT
+constexpr uint16_t kLinkTimeoutMs = 300;  // silent this long: lost
 constexpr uint8_t kEncodeError = 0xFF;
 
 inline void put_u8(uint8_t*& p, uint8_t v) { *p++ = v; }

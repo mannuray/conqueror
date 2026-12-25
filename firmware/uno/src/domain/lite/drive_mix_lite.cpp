@@ -6,6 +6,9 @@ namespace {
 // TELEM dist_mm at or above this is no reading (0xFFFE sensor fault, 0xFFFF no echo: protocol body_frames.yaml
 // sentinels) - the brake acts only on a real distance (deep review 2: named, was a bare 0xFFFE).
 constexpr uint16_t kDistNoReadingMm = 0xFFFE;
+// The slowest a track may slow down (%/s): twice the default accel_limit 200, 100 % to 0 in 0.25 s (spec 02: stops
+// within ~0.3 s).
+constexpr uint16_t kSlowMinPctS = 400;
 int16_t absI(int16_t v) { return v < 0 ? static_cast<int16_t>(-v) : v; }
 int16_t clampI(int16_t v, int16_t lo, int16_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -93,7 +96,10 @@ int16_t RampLite::step(int16_t target_pct, uint16_t accel_pct_s) {
   const int16_t target = static_cast<int16_t>(target_pct * 10);
   const bool same_sign = m_pm == 0 || (target >= 0) == (m_pm > 0);
   const bool accelerating = same_sign && absI(target) > absI(m_pm);
-  int16_t max_step = static_cast<int16_t>((accelerating ? accel_pct_s : accel_pct_s * 2u) / 10u);
+  // Review 2026-12-25 (S1): slowing (a STOP, the deadman, link loss, a reversal) never follows a slow accel setting
+  // or envelope cap - at least kSlowMinPctS; the caps only limit speeding up.
+  const uint16_t slow = accel_pct_s * 2u > kSlowMinPctS ? static_cast<uint16_t>(accel_pct_s * 2u) : kSlowMinPctS;
+  int16_t max_step = static_cast<int16_t>((accelerating ? accel_pct_s : slow) / 10u);
   if (max_step < 1) max_step = 1;
   const int16_t diff = static_cast<int16_t>(target - m_pm);
   m_pm = static_cast<int16_t>(m_pm + clampI(diff, static_cast<int16_t>(-max_step), max_step));

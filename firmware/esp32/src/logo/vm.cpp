@@ -14,6 +14,8 @@ void Vm::load(const Program& p, uint32_t seed, uint16_t entry) {
   m_sensor_read = false;
   m_rng = seed != 0 ? seed : 1;
   m_executed = 0;
+  m_walked = 0;
+  m_slice_walk = 0;
   m_signal = m_done = VmStatus::kYield;
   m_sp = 0;
   m_nl = 0;
@@ -45,10 +47,14 @@ VmStatus Vm::run(uint16_t budget, const Sensors& s) {
   if (m_done != VmStatus::kYield || m_p == nullptr) return m_done;
   m_sensors = &s;
   m_effect_live = false;  // the host has taken the last effect's inputs (they were mapped when it was asked)
-  for (uint16_t i = 0; i < budget; ++i) {
+  m_slice_walk = 0;
+  for (uint32_t i = 0; i < budget; ++i) {
     const Instr& in = m_p->code[m_pc++];
     ++m_executed;
     VmOps::run(*this, in);
+    // review 2026-12-25: a list word's walk costs budget too (kWalkPerStep cells = one instruction)
+    i += m_slice_walk / kWalkPerStep;
+    m_slice_walk %= kWalkPerStep;
     if (m_signal == VmStatus::kYield) continue;
     const VmStatus out = m_signal;
     m_signal = VmStatus::kYield;

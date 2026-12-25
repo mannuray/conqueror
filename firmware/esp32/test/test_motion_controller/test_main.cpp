@@ -30,14 +30,14 @@ bool has(int fd, const char* needle) { return fakes::countTo(fd, needle) > 0; }
 
 void unoSends(const uint8_t* f, size_t n, uint32_t now) { link->onUartBytes(f, n, now); }
 
-void syncedWithEncoders(uint32_t flags = 0) {
+void syncedWithEncoders(uint32_t flags = 0, uint8_t caps = 0x1) {
   link->startMaster(0);
   owner.begin();
   owner.onWsOpen(3);
   owner.onWsOpen(4);
   owner.onSynced(true);
   uint8_t f[64];
-  size_t n = cqtest::frame(proto::HelloMsg{0x0100, proto::kProtocolVersion, 1, 1, 0x1UL}, 1, f);  // caps: encoders only
+  size_t n = cqtest::frame(proto::HelloMsg{0x0100, proto::kProtocolVersion, caps, 1, 0x1UL}, 1, f);  // caps: encoders
   unoSends(f, n, 10);
   proto::TelemFastMsg t{};
   t.flags = flags;
@@ -141,6 +141,24 @@ void test_arc_outside_its_speed_band_is_invalid_with_a_reason() {
   mc->onTurn(3, 1, P(cmd), 100);
   TEST_ASSERT_TRUE(has(3, "INVALID_COMMAND"));
   TEST_ASSERT_FALSE(mc->active());
+}
+
+// Review 2026-12-25 (system F1): the game keep-out sits on DRIVE frames (BodyLink::sendDrive). A body that runs
+// TURN / MOVE / DRIVE_RATE itself would bypass it, so the bridge never forwards them: refused, nothing sent. If
+// forwarding is ever wired, it must pass the game gate first (motion_router.h).
+void test_a_body_that_could_run_motion_itself_is_never_forwarded_motion() {
+  const uint8_t all = (1u << static_cast<unsigned>(proto::CapBit::kEncoders)) | (1u << static_cast<unsigned>(proto::CapBit::kTurn)) |
+                      (1u << static_cast<unsigned>(proto::CapBit::kMove)) | (1u << static_cast<unsigned>(proto::CapBit::kDriveRate));
+  syncedWithEncoders(0, all);
+  mc->onTurn(3, 1, P("{\"t\":\"turn\",\"by\":90,\"speed\":40,\"id\":1}"), 100);
+  mc->onMove(3, 2, P("{\"t\":\"move\",\"dist_cm\":100,\"speed\":40,\"id\":2}"), 110);
+  mc->onDriveRate(3, P("{\"t\":\"drive_rate\",\"v\":40,\"rate\":0}"), 120);
+  wire.drain(*tx);
+  TEST_ASSERT_EQUAL(0, wire.count(proto::FrameType::kTurn));
+  TEST_ASSERT_EQUAL(0, wire.count(proto::FrameType::kMove));
+  TEST_ASSERT_EQUAL(0, wire.count(proto::FrameType::kDriveRate));
+  TEST_ASSERT_FALSE(mc->active());
+  TEST_ASSERT_EQUAL(3, fakes::countTo(3, "UNAVAILABLE"));  // turn, move and the drive_rate stream
 }
 
 void test_move_refused_with_an_encoder_fault() {
@@ -556,6 +574,7 @@ int main() {
   RUN_TEST(test_turn_refused_busy_during_ota);
   RUN_TEST(test_arc_outside_its_speed_band_is_invalid_with_a_reason);
   RUN_TEST(test_move_refused_with_an_encoder_fault);
+  RUN_TEST(test_a_body_that_could_run_motion_itself_is_never_forwarded_motion);
   RUN_TEST(test_move_ended_by_stop_is_broadcast_and_logged_without_a_second_stop);
   RUN_TEST(test_cancelled_move_sends_stop);
   RUN_TEST(test_cancel_by_another_client_is_not_owner);

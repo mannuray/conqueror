@@ -247,6 +247,8 @@ def emit_cpp(model: ProtocolModel) -> str:
         f"constexpr uint8_t kSync = 0x{m.sync:02X};",
         f"constexpr uint8_t kMaxPayload = {m.max_payload};",
         f"constexpr uint32_t kBaud = {m.baud}UL;",
+        f"constexpr uint16_t kHeartbeatMs = {m.heartbeat_ms};  // the ESP32's HEARTBEAT",
+        f"constexpr uint16_t kLinkTimeoutMs = {m.link_timeout_ms};  // silent this long: lost",
         "constexpr uint8_t kEncodeError = 0xFF;",
         "",
         RUNTIME,

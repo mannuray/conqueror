@@ -381,3 +381,81 @@ def test_write_then_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         write_or_check(tmp_path, {**out, "c.h": ""}, write=False, wrote="", stale="s {path}") == 1
     )
     assert capsys.readouterr().out == "w 1\ns a/b.h\ns c.h\n"
+
+
+# Review 2026-12-25 F1 (Tank Logo LLD §27.10): the game flag is data, never a hand list in C++
+def _person_word(**extra: object) -> dict[str, object]:
+    person = [{"name": "person", "type": "person"}]
+    return {
+        "name": "HIDE",
+        "kind": "command",
+        "level": 2,
+        "group": "move",
+        "inputs": person,
+        **extra,
+    }
+
+
+def test_a_person_input_makes_a_game_word() -> None:
+    (hide,) = model._load_words([_person_word()])  # pyright: ignore[reportPrivateUsage]
+    assert hide.game
+
+
+def test_a_person_word_marked_not_game_is_refused() -> None:
+    with pytest.raises(ValueError, match="HIDE: a person input makes it a game word"):
+        model._load_words([_person_word(game=False)])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_game_words_are_exactly_caught_face_escape_follow() -> None:
+    """SEE? / HOWFAR's wire.game (they say "game" in a game run) is not the word's game flag."""
+    s = spec()
+    assert [w.name for w in s.words if w.game] == ["FACE", "ESCAPE", "FOLLOW", "CAUGHT?"]
+    assert not s.word("SEE?").game and not s.word("HOWFAR").game
+
+
+def test_words_h_carries_the_game_flag() -> None:
+    h = emit.render_words_h(spec())
+    assert "const char* missing; bool game; bool moves;" in h
+    row = next(line for line in h.splitlines() if line.startswith('    {"CAUGHT?"'))
+    assert '"", true, false, false, false, false},' in row
+
+
+# Review 2026-12-25 A2 (Tank Logo LLD §26.3): whether a word moves is a field in words.yaml, never its colour group
+MOVING = [
+    "FORWARD", "BACK", "RIGHT", "LEFT", "SPEED", "LOOK", "HOME", "GO", "HOLD", "ARC", "PIVOT",
+    "FIND", "FIND?", "WANDER", "EXPLORE", "SETXY", "AREA", "FACE", "ESCAPE", "FOLLOW", "LOOKFOR",
+    "GOTO", "GOTO.NEAR", "GOTO.FOR", "APPROACH", "SPIN", "LOOKSTILL", "CHECK", "RULEOUT", "MISSED",
+]  # fmt: skip
+
+
+def test_the_moving_words_are_exactly_these() -> None:
+    assert [w.name for w in spec().words if w.moves] == MOVING
+
+
+def test_a_skill_word_that_does_not_say_it_moves_is_refused() -> None:
+    word = {
+        "name": "ROAM",
+        "kind": "command",
+        "level": 2,
+        "group": "sense",
+        "inputs": [{"name": "s", "type": "number"}],
+        "wire": {"skill": "roam", "send": ["s"]},
+    }
+    with pytest.raises(ValueError, match="ROAM: a skill word must say moves: true"):
+        model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    (roam,) = model._load_words([{**word, "moves": True}])  # pyright: ignore[reportPrivateUsage]
+    assert roam.moves
+
+
+def test_an_encoder_word_that_does_not_say_it_moves_is_refused() -> None:
+    word = {"name": "CREEP", "kind": "command", "level": 1, "group": "show", "needs": ["encoders"]}
+    with pytest.raises(
+        ValueError, match="CREEP: a word that needs the encoders must say moves: true"
+    ):
+        model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_colour_group_no_longer_decides_moves() -> None:
+    word = {"name": "WIGGLE", "kind": "command", "level": 1, "group": "move"}
+    (wiggle,) = model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    assert not wiggle.moves

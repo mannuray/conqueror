@@ -5943,3 +5943,22 @@ authentication error → Failed "no model set up"; a timeout → Failed "no answ
   `ClaudeWriter` maps any other SDK error (e.g. a reply that does not validate) to "a bad answer". Correction: the
   taught things at the end of the one cached system block do *not* keep the rest cached when a word is taught (a
   block is cached whole) - one cache write per taught word; splitting the block is a deferred minor.
+
+## 35. Review fixes (2026-12-25, design-notes §316; review `docs/reviews/2026-12-25-solid-arch-speed-review.md`)
+
+- **FIND / EXPLORE on the tank:** `WordSession._call` refuses a depth word only when `not map_run.has_depth` (since
+  §32 the depth runs in the model process and `MapRun.depth` is always None on `serve`).
+- **The game skills on a stale map:** `_Base._clock` takes `SkillClock.seeing(now, inp.map_ok)` like every other
+  skill (§30.1): halt at once, `Result.STALE` after 2 s; stale ticks are not unseen time; the active inner skills
+  (ESCAPE's watch / run / face / orbit, FOLLOW's route) get the stale ticks with their output dropped, and a run
+  starts again from standing.
+- **GO THERE spots (§23.4 corrected):** `places.go_spot` uses two exact `cv2.distanceTransform` passes over the
+  window (distance to the named block, to the other blocks) and `cv2.connectedComponents` for the block; distances
+  that land exactly on the 30 / 45 cm bounds are recomputed with the old pairwise floats, so the spots are identical
+  (a test compares 309 cases with the old code). ~1.5 ms where the old code took 36-225 ms. `RoomFeed.tick` is async:
+  spots for a new map or name are computed in `asyncio.to_thread` and cached per name and map sent; the tank moving
+  only picks the nearest spot again (the 0.2 m recompute is gone).
+- **Routes with no way (§27):** `RouteGrid.labels()` keeps the 8-connected parts of the open cells per grid (per cost
+  map, `cost.memo`); `route()` returns None at once when neither the goal nor an open cell within `near_m` is in a
+  part the start reaches (a closed start joins its open neighbours' parts; borderline cases go to the search).
+  `reachable()` reuses the labels. ESCAPE's `pass_plan` on walled-in spots: ~9-16 ms (was up to 1.8 s).

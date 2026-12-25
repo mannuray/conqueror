@@ -1,4 +1,5 @@
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <unity.h>
 
@@ -40,6 +41,39 @@ void test_settings_set_get_and_range() {
   TEST_ASSERT_EQUAL_UINT8(120, s.values().db_start[3]);
 }
 
+// Review 2026-12-25 (A2): every setting the Lite keeps matches protocol/defs/settings.yaml (min, max, default) -
+// the Lite's own copy of the ranges cannot drift unseen. Obstacle stop / slow are set apart first (their order).
+void test_lite_ranges_match_the_protocol_descriptors() {
+  const size_t n = sizeof proto::kSettingDescriptors / sizeof proto::kSettingDescriptors[0];
+  for (size_t i = 0; i < n; ++i) {
+    const proto::SettingDescriptor& d = proto::kSettingDescriptors[i];
+    SettingsLite s;
+    s.defaults();
+    int32_t v = 0;
+    if (!s.get(d.id, v)) continue;  // not kept on the Lite
+    char msg[24];
+    snprintf(msg, sizeof msg, "setting %u", static_cast<unsigned>(d.id));
+    TEST_ASSERT_EQUAL_INT32_MESSAGE(d.def, v, msg);
+    s.set(id(proto::SettingId::kObstacleStop), 5);
+    s.set(id(proto::SettingId::kObstacleSlow), 200);
+    TEST_ASSERT_EQUAL_MESSAGE(proto::AckStatus::kOk, s.set(d.id, d.min), msg);
+    TEST_ASSERT_EQUAL_MESSAGE(proto::AckStatus::kOk, s.set(d.id, d.max), msg);
+    TEST_ASSERT_EQUAL_MESSAGE(proto::AckStatus::kSettingOutOfRange, s.set(d.id, d.min - 1), msg);
+    TEST_ASSERT_EQUAL_MESSAGE(proto::AckStatus::kSettingOutOfRange, s.set(d.id, d.max + 1), msg);
+  }
+}
+
+// Review 2026-12-25 (A2): the obstacle stop distance stays below the slow-down distance, as on the Full profile -
+// slow <= stop would silently switch the slow zone off.
+void test_lite_obstacle_stop_stays_below_slow() {
+  SettingsLite s;
+  s.defaults();  // stop 15, slow 50
+  TEST_ASSERT_EQUAL(proto::AckStatus::kSettingOutOfRange, s.set(id(proto::SettingId::kObstacleStop), 50));
+  TEST_ASSERT_EQUAL(proto::AckStatus::kSettingOutOfRange, s.set(id(proto::SettingId::kObstacleSlow), 15));
+  TEST_ASSERT_EQUAL(proto::AckStatus::kOk, s.set(id(proto::SettingId::kObstacleStop), 49));
+  TEST_ASSERT_EQUAL(proto::AckStatus::kOk, s.set(id(proto::SettingId::kObstacleSlow), 50));
+}
+
 void test_settings_unknown_id_is_unavailable() {
   SettingsLite s;
   s.defaults();
@@ -58,6 +92,23 @@ void test_settings_round_trip_through_eeprom_block() {
   SettingsLite b;
   TEST_ASSERT_TRUE(b.load(rd));
   TEST_ASSERT_EQUAL_UINT16(4000, b.values().heading_kp_milli);
+}
+
+// Deep review 2026-12-25: a saved stop / slow pair beyond the defaults (stop 60, slow 100) loads - the order is
+// checked on the loaded pair, not the stored stop against the default slow (that wiped every setting at boot).
+void test_a_saved_stop_above_the_default_slow_loads() {
+  SettingsLite a;
+  a.defaults();
+  TEST_ASSERT_EQUAL(proto::AckStatus::kOk, a.set(id(proto::SettingId::kObstacleSlow), 100));
+  TEST_ASSERT_EQUAL(proto::AckStatus::kOk, a.set(id(proto::SettingId::kObstacleStop), 60));
+  a.set(id(proto::SettingId::kPanTrim), -50);
+  memset(g_mem, 0xFF, sizeof g_mem);
+  a.encode(g_mem + SettingsLite::kAddr);
+  SettingsLite b;
+  TEST_ASSERT_TRUE(b.load(rd));
+  TEST_ASSERT_EQUAL_UINT8(60, b.values().obstacle_stop);
+  TEST_ASSERT_EQUAL_UINT8(100, b.values().obstacle_slow);
+  TEST_ASSERT_EQUAL_INT16(-50, b.values().pan_trim);
 }
 
 void test_settings_garbage_eeprom_gives_defaults() {
@@ -164,8 +215,11 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_settings_defaults);
   RUN_TEST(test_settings_set_get_and_range);
+  RUN_TEST(test_lite_ranges_match_the_protocol_descriptors);
+  RUN_TEST(test_lite_obstacle_stop_stays_below_slow);
   RUN_TEST(test_settings_unknown_id_is_unavailable);
   RUN_TEST(test_settings_round_trip_through_eeprom_block);
+  RUN_TEST(test_a_saved_stop_above_the_default_slow_loads);
   RUN_TEST(test_settings_garbage_eeprom_gives_defaults);
   RUN_TEST(test_settings_out_of_range_block_gives_defaults);
   RUN_TEST(test_settings_track_balance_range);

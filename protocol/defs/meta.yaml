@@ -6,3 +6,8 @@ max_payload: 48
 crc_poly: 0x07
 crc_init: 0x00
 baud: 250000
+# The link's timing (review 2026-12-25 A1): the ESP32 sends a HEARTBEAT every heartbeat_ms; the Uno stops the tank
+# when no valid frame came for link_timeout_ms (link-loss stop, Lite deadman; setting deadman's default). protogen
+# checks 2 x heartbeat_ms < link_timeout_ms, so one late heartbeat never drops the link. Not on the wire.
+heartbeat_ms: 100
+link_timeout_ms: 300

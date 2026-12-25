@@ -284,7 +284,7 @@ def test_questions_without_a_pose_give_empty(q: str) -> None:
     assert answer(q, None, no_pose, book_at()) == []
 
 
-def test_copy_book_waits_for_the_tick() -> None:
+async def test_copy_book_waits_for_the_tick() -> None:
     """Final review I1: the running skill writes the run's memory in the runner's thread (wander's visits);
     a question's copy is taken under the same lock as the tick, so it never sees a dict change size."""
     import threading
@@ -307,7 +307,7 @@ def test_copy_book_waits_for_the_tick() -> None:
     t.start()
     try:
         for _ in range(300):
-            wq.copy_book(book, lock)
+            await wq.copy_book(book, lock)
     finally:
         done.set()
         t.join()

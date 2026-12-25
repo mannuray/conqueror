@@ -43,8 +43,9 @@ static_assert(givesList(AskQ::kMaybes) && !givesList(AskQ::kFree) && !givesList(
 constexpr bool hasKey(const gen::EngineWord& w, gen::WireKey key) {
   return (w.n_keys > 0 && w.keys[0] == key) || (w.n_keys > 1 && w.keys[1] == key);
 }
-// How a skill ended on the laptop (Tank Logo LLD §24.2); tank-side endings come through onMotionEvent.
-enum class SkillEnd : uint8_t { kDone, kNotFound, kLost, kOutsideArea, kNoWay, kBlocked, kUnknownThing, kStale, kLearning, kRefused, kCaught, kNoFrame, kNoPlace };
+// How a skill ended on the laptop (Tank Logo LLD §24.2); tank-side endings come through onMotionEvent. Generated
+// from words.yaml skill_ends with its codes (gen::kSkillEndCodes) and skill_failed's reasons (Tank Logo LLD §34).
+using SkillEnd = gen::SkillEnd;
 // skill_done's extras (Tank Logo LLD §29.3): a new move's end word, LOOKSTILL / CHECK's value.
 struct MoveEnd {
   gen::EndWord ended = gen::EndWord::kNone;  // kNone: none sent (a done move is "done")

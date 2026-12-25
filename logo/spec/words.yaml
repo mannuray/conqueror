@@ -923,9 +923,30 @@ reserved: [END, UNTIL, MAKE, RUN, FOR, WHEN]
 person_words: [baby, person, kid]
 # How a move of Spec 11 Part 2 ended (ENDED, Tank Logo LLD §29.3); ENDED is the empty word before the first move
 end_words: [done, seen, glimpse, nearer, blocked, person, outside_area, no_route, time, no_room, lost]
+# How an engine word ends on the tank (SkillEnd, Tank Logo LLD §24.2 / §34), in the enum's order: the skill_failed
+# reason the engine sends for it (none: a tank-side ending) and the Logo code it ends the program with (0: it goes on).
+# The bridge parses skill_failed with it, the runner maps the ending to the code, and the engine's /ai page says the
+# same code's text. The engine's "stale" means it couldn't do the word (7064); the tank's own stale is 7052.
+skill_ends:
+  - {end: done, code: 0}
+  - {end: not_found, reason: not_found, code: 7050}
+  - {end: lost, reason: lost, code: 7051}
+  - {end: outside_area, reason: outside_area, code: 7054}
+  - {end: no_way, reason: no_way, code: 7055}
+  - {end: blocked, reason: blocked, code: 7024}           # as a move's block
+  - {end: unknown_thing, reason: unknown_thing, code: 7053}
+  - {end: stale, code: 7052}                               # the helper stopped answering (the tank sees it)
+  - {end: learning, reason: learning, code: 7056}         # a teach started between the check and the word
+  - {end: refused, reason: stale, code: 7064}             # the engine couldn't do the word just then (§236)
+  - {end: caught, code: 0}                                 # the game caught the tank: the program goes on (§27.1)
+  - {end: no_frame, reason: no_frame, code: 7052}         # the engine has no frame for this run (§29.5)
+  - {end: no_place, reason: no_place, code: 7068}         # GOTO "name: no place of that name on the map
 # The built-in library (Tank Logo LLD §31): the codes FAIL may end with, and the image's own limits (the host test
 # that builds it checks them; a child's limits above are its own)
 fail_codes: [7024, 7050, 7054]
+# The endings the /logo page says itself, when the tank cannot tell it (the page hidden or the link gone): their
+# texts go into words.json (Tank Logo LLD §34) - never copied into the page
+page_errors: [7046]
 library_limits: {code: 944, consts: 128, items: 32, text: 864, procs: 59}  # Plan S2 Task 8: measured x 1.25
 
 errors:   # PROGRAM 7000-7999 (Spec 5 §8); {..} are filled in by the checker. Every refusal has exactly one code (grammar.md §11);

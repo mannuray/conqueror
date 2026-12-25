@@ -42,10 +42,30 @@ void test_the_game_flag_is_every_person_word_and_caught() {
   TEST_ASSERT_EQUAL(4, n);  // FACE, ESCAPE, FOLLOW, CAUGHT?
 }
 
+// Tank Logo LLD §34: the skill ends' codes and skill_failed's reasons are generated - pinned to the values the
+// hand tables had (run_controller's kBySkillEnd, ws_codec's kSkillReasons) before they were removed.
+void test_the_skill_ends_codes_and_reasons() {
+  const uint16_t codes[] = {0, 7050, 7051, 7054, 7055, 7024, 7053, 7052, 7056, 7064, 0, 7052, 7068};
+  TEST_ASSERT_EQUAL(sizeof codes / sizeof codes[0], kSkillEndCount);
+  for (uint8_t i = 0; i < kSkillEndCount; ++i) TEST_ASSERT_EQUAL_MESSAGE(codes[i], kSkillEndCodes[i], kSkillEndNames[i]);
+  TEST_ASSERT_EQUAL(7064, kSkillEndCodes[static_cast<uint8_t>(SkillEnd::kRefused)]);
+  const char* const reasons[] = {"not_found", "lost",  "outside_area", "no_way", "blocked", "unknown_thing",
+                                 "learning",  "stale", "no_frame",     "no_place"};
+  const SkillEnd ends[] = {SkillEnd::kNotFound, SkillEnd::kLost,     SkillEnd::kOutsideArea, SkillEnd::kNoWay,
+                           SkillEnd::kBlocked,  SkillEnd::kUnknownThing, SkillEnd::kLearning, SkillEnd::kRefused,
+                           SkillEnd::kNoFrame,  SkillEnd::kNoPlace};
+  TEST_ASSERT_EQUAL(sizeof reasons / sizeof reasons[0], kSkillReasonCount);
+  for (uint8_t i = 0; i < kSkillReasonCount; ++i) {
+    TEST_ASSERT_EQUAL_STRING(reasons[i], kSkillReasons[i].reason);
+    TEST_ASSERT_TRUE_MESSAGE(ends[i] == kSkillReasons[i].end, reasons[i]);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_forward_entry);
   RUN_TEST(test_presets_and_errors);
   RUN_TEST(test_the_game_flag_is_every_person_word_and_caught);
+  RUN_TEST(test_the_skill_ends_codes_and_reasons);
   return UNITY_END();
 }

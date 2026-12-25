@@ -29,7 +29,7 @@ ROWS = [
         Thought("failed", "sad", "I saw the toy, but it's outside the play area."),
     ),
     ("setxy", "failed", "no_way", None, Thought("failed", "sad", "I can't find a way there.")),
-    ("wander", "failed", "blocked", None, Thought("failed", "sad", "I'm blocked.")),
+    ("wander", "failed", "blocked", None, Thought("failed", "sad", "Something is in the way.")),
 ]
 
 

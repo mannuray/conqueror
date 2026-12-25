@@ -250,6 +250,16 @@ enum class EndWord : uint8_t { kNone, kDone, kSeen, kGlimpse, kNearer, kBlocked,
 inline constexpr const char* kEndWords[] = {"", "done", "seen", "glimpse", "nearer", "blocked", "person", "outside_area", "no_route", "time", "no_room", "lost"};
 inline constexpr uint8_t kEndWordCount = 12;
 
+// How an engine word ends (SkillEnd, Tank Logo LLD §24.2 / §34): the code each ending ends the program
+// with (0: it goes on) and skill_failed's reasons - from words.yaml skill_ends
+enum class SkillEnd : uint8_t { kDone, kNotFound, kLost, kOutsideArea, kNoWay, kBlocked, kUnknownThing, kStale, kLearning, kRefused, kCaught, kNoFrame, kNoPlace };
+inline constexpr const char* kSkillEndNames[] = {"done", "not_found", "lost", "outside_area", "no_way", "blocked", "unknown_thing", "stale", "learning", "refused", "caught", "no_frame", "no_place"};
+inline constexpr uint16_t kSkillEndCodes[] = {0, 7050, 7051, 7054, 7055, 7024, 7053, 7052, 7056, 7064, 0, 7052, 7068};
+inline constexpr uint8_t kSkillEndCount = 13;
+struct SkillReason { const char* reason; SkillEnd end; };
+inline constexpr SkillReason kSkillReasons[] = {{"not_found", SkillEnd::kNotFound}, {"lost", SkillEnd::kLost}, {"outside_area", SkillEnd::kOutsideArea}, {"no_way", SkillEnd::kNoWay}, {"blocked", SkillEnd::kBlocked}, {"unknown_thing", SkillEnd::kUnknownThing}, {"learning", SkillEnd::kLearning}, {"stale", SkillEnd::kRefused}, {"no_frame", SkillEnd::kNoFrame}, {"no_place", SkillEnd::kNoPlace}};
+inline constexpr uint8_t kSkillReasonCount = 10;
+
 struct Rgb { uint8_t r; uint8_t g; uint8_t b; };  // indexed like kColours
 inline constexpr Rgb kColourRgb[] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 200, 0}, {160, 0, 255}, {255, 255, 255}, {255, 100, 0}, {0, 0, 0}};
 struct LookDeg { int16_t pan; int16_t tilt; bool home; };  // indexed like kLooks; right / up = +

@@ -177,7 +177,7 @@ class FeedPublisher:
             self._pose, self._battery_low, self._health, self._pan = telemetry()
             if self.room is not None:  # the trail always; the map and room only for pages on ROOM
                 notes = self._debug if self._word is not None and self._result is None else {}
-                self.room.tick(time.monotonic(), self._pose, self.area, notes)
+                await self.room.tick(time.monotonic(), self._pose, self.area, notes)
             if self.server.pages > 0:
                 self.server.send(self._status())
                 why = self._why()

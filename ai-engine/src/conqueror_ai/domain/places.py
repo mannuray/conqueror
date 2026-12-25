@@ -10,6 +10,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 from numpy.typing import NDArray
 
@@ -58,6 +59,7 @@ def name_check(name: str) -> str | Refusal:
 
 
 Cells = NDArray[np.intp]  # (k, 2): ix, iy
+Dist = NDArray[np.float64]
 
 
 def _centres(cells: Cells, cell_m: float, n: int) -> NDArray[np.float64]:
@@ -79,7 +81,12 @@ def _block_at(snap: MapSnapshot, x: float, y: float) -> Cells | None:
     k = int(np.argmin(d))
     if d[k] > TAP_M + cell / 2:
         return None
-    seen = {(int(near[k, 0]), int(near[k, 1]))}
+    seed = (int(near[k, 0]), int(near[k, 1]))
+    _, labels = cv2.connectedComponents(snap.blocked.astype(np.uint8), connectivity=8)
+    whole = np.argwhere(labels == labels[seed])  # row-major: as sorted(seen) below
+    if len(whole) <= MAX_BLOCK:  # the flood fill would find all of it
+        return whole.astype(np.intp)
+    seen = {seed}  # bigger: the flood fill's own MAX_BLOCK cells, as before
     todo = list(seen)
     while todo and len(seen) < MAX_BLOCK:
         i, j = todo.pop()
@@ -92,13 +99,48 @@ def _block_at(snap: MapSnapshot, x: float, y: float) -> Cells | None:
     return np.array(sorted(seen), np.intp)
 
 
-def _min_dist(points: NDArray[np.float64], to: NDArray[np.float64]) -> NDArray[np.float64]:
-    """For each point, the distance to the nearest of `to` (in slices: a big block stays small in memory)."""
-    out = np.full(len(points), np.inf)
-    for s in range(0, len(to), 512):
-        t = to[s : s + 512]
-        d = np.hypot(points[:, None, 0] - t[None, :, 0], points[:, None, 1] - t[None, :, 1]).min(axis=1)
-        out = np.minimum(out, d)
+@dataclass(frozen=True)
+class _Grid:
+    """Where a grid of cells lies in the map: its first cell, the map's size and cell."""
+
+    at: tuple[int, int]
+    n: int
+    cell_m: float
+
+
+def _dist_m(targets: NDArray[np.bool_], grid: _Grid, bounds: Sequence[float]) -> Dist:
+    """Each cell's distance (centre to centre, m) to the nearest target cell, exactly as the pairwise
+    distances gave it: one exact Euclidean distance transform, O(cells) (review 2026-12-25 P2.1: the pairwise
+    distances took up to 171 ms next to walls). `grid`: where `targets` lies in the map. A distance that is a
+    bound exactly (6 cells = 30 cm) keeps the pairwise floats' own rounding, so the spots are today's."""
+    dt = cv2.distanceTransform(np.where(targets, 0, 1).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    d2 = np.rint(dt.astype(np.float64) ** 2).astype(np.int64)  # whole cells squared
+    d = np.sqrt(d2) * grid.cell_m
+    for bound in bounds:
+        t2 = (bound / grid.cell_m) ** 2
+        if abs(t2 - round(t2)) < 1e-6:
+            tie = np.argwhere(d2 == round(t2))
+            d[tie[:, 0], tie[:, 1]] = _pairwise(tie, targets, round(t2), grid)
+    return d
+
+
+def _pairwise(cells: Cells, targets: NDArray[np.bool_], t2: int, grid: _Grid) -> Dist:
+    """The pairwise distance (its floats) from each cell to its nearest targets, all t2 cells squared away."""
+    at, n, cell_m = np.array(grid.at), grid.n, grid.cell_m
+    r = math.isqrt(t2)
+    offs = [(a, b) for a in range(-r, r + 1) for b in range(-r, r + 1) if a * a + b * b == t2]
+    out = np.full(len(cells), np.inf)
+    here = _centres(cells + at, cell_m, n)
+    for a, b in offs:
+        to = cells + np.array([a, b])
+        inside = (
+            (to[:, 0] >= 0) & (to[:, 0] < targets.shape[0]) & (to[:, 1] >= 0) & (to[:, 1] < targets.shape[1])
+        )
+        hit = np.zeros(len(cells), np.bool_)
+        hit[inside] = targets[to[inside, 0], to[inside, 1]]
+        there = _centres(to[hit] + at, cell_m, n)
+        d = np.hypot(here[hit, 0] - there[:, 0], here[hit, 1] - there[:, 1])
+        out[hit] = np.minimum(out[hit], d)
     return out
 
 
@@ -152,35 +194,49 @@ class Places:
     def go_spot(self, snap: MapSnapshot, place: Place, pose: Pose | None) -> tuple[float, float] | None:
         """A spot on floor seen this run, GO_NEAR_M..GO_FAR_M from the name's block and GO_CLEAR_M from any
         other, nearest the tank (no pose: nearest the name); None if the block faded or there is none."""
-        block = _block_at(snap, place.x_m, place.y_m)
-        if block is None:
-            return None
-        n, cell = snap.blocked.shape[0], snap.cell_m
-        pad = math.ceil(GO_FAR_M / cell) + 1
-        i0, j0 = max(0, int(block[:, 0].min()) - pad), max(0, int(block[:, 1].min()) - pad)
-        i1, j1 = min(n, int(block[:, 0].max()) + pad + 1), min(n, int(block[:, 1].max()) + pad + 1)
-        win = np.s_[i0:i1, j0:j1]
-        offset = np.array([i0, j0])
-        floor = np.argwhere(snap.seen[win] & ~snap.blocked[win]) + offset
-        if floor.size == 0:
-            return None
-        pts = _centres(floor, cell, n)
-        d = _min_dist(pts, _centres(block, cell, n))
-        ok = (d >= GO_NEAR_M) & (d <= GO_FAR_M)
-        mine = np.zeros((n, n), np.bool_)
-        mine[block[:, 0], block[:, 1]] = True
-        clear = math.ceil(GO_CLEAR_M / cell) + 1
-        k0, l0 = max(0, i0 - clear), max(0, j0 - clear)
-        k1, l1 = min(n, i1 + clear), min(n, j1 + clear)
-        others = np.argwhere(snap.blocked[k0:k1, l0:l1] & ~mine[k0:k1, l0:l1]) + np.array([k0, l0])
-        if others.size and ok.any():
-            ok &= _min_dist(pts, _centres(others, cell, n)) >= GO_CLEAR_M
-        if not ok.any():
-            return None
-        to = (pose.x_m, pose.y_m) if pose is not None else (place.x_m, place.y_m)
-        cand = pts[ok]
-        best = cand[int(np.argmin(np.hypot(cand[:, 0] - to[0], cand[:, 1] - to[1])))]
-        return round(float(best[0]), 2), round(float(best[1]), 2)
+        return nearest_spot(go_spots(snap, place), place, pose)
+
+
+def go_spots(snap: MapSnapshot, place: Place) -> NDArray[np.float64] | None:
+    """Every GO THERE spot of the name (k, 2), the pose aside (cached per map by the ROOM feed, worked out
+    off the event loop); None if the block faded or there is none. Pure: reads only the snapshot."""
+    block = _block_at(snap, place.x_m, place.y_m)
+    if block is None:
+        return None
+    n, cell = snap.blocked.shape[0], snap.cell_m
+    pad = math.ceil(GO_FAR_M / cell) + 1
+    clear = math.ceil(GO_CLEAR_M / cell) + 1
+    i0, j0 = max(0, int(block[:, 0].min()) - pad), max(0, int(block[:, 1].min()) - pad)
+    i1, j1 = min(n, int(block[:, 0].max()) + pad + 1), min(n, int(block[:, 1].max()) + pad + 1)
+    k0, l0 = max(0, i0 - clear), max(0, j0 - clear)  # the others count this much beyond the window
+    k1, l1 = min(n, i1 + clear), min(n, j1 + clear)
+    wide = _Grid((k0, l0), n, cell)
+    mine = np.zeros((k1 - k0, l1 - l0), np.bool_)
+    mine[block[:, 0] - k0, block[:, 1] - l0] = True
+    win = np.s_[i0 - k0 : i1 - k0, j0 - l0 : j1 - l0]  # the window inside the wider one
+    blocked = snap.blocked[k0:k1, l0:l1]
+    floor = snap.seen[k0:k1, l0:l1][win] & ~blocked[win]
+    if not floor.any():
+        return None
+    d = _dist_m(mine, wide, (GO_NEAR_M, GO_FAR_M))[win]
+    ok = floor & (d >= GO_NEAR_M) & (d <= GO_FAR_M)
+    others = blocked & ~mine
+    if others.any() and ok.any():
+        ok &= _dist_m(others, wide, (GO_CLEAR_M,))[win] >= GO_CLEAR_M
+    if not ok.any():
+        return None
+    return _centres(np.argwhere(ok) + np.array([i0, j0]), cell, n)
+
+
+def nearest_spot(
+    spots: NDArray[np.float64] | None, place: Place, pose: Pose | None
+) -> tuple[float, float] | None:
+    """The spot nearest the tank (no pose: nearest the name), rounded to the cm."""
+    if spots is None:
+        return None
+    to = (pose.x_m, pose.y_m) if pose is not None else (place.x_m, place.y_m)
+    best = spots[int(np.argmin(np.hypot(spots[:, 0] - to[0], spots[:, 1] - to[1])))]
+    return round(float(best[0]), 2), round(float(best[1]), 2)
 
 
 def where_words(

@@ -6,11 +6,15 @@ import math
 from collections.abc import Iterable
 
 import numpy as np
+import pytest
+from numpy.typing import NDArray
 
 from conqueror_ai.domain.places import (
     GO_CLEAR_M,
     GO_FAR_M,
     GO_NEAR_M,
+    MAX_BLOCK,
+    TAP_M,
     Place,
     Places,
     Refusal,
@@ -166,3 +170,149 @@ def test_where_far_home() -> None:
 
 def test_where_far_start() -> None:
     assert where_words(0.0, -2.0, [], [], False) == "2.0 m from the start"
+
+
+# ---- the GO THERE spot by distance transforms (review 2026-12-25 P2.1): the same spots, quick
+
+F64 = NDArray[np.float64]
+
+
+# The pre-review code, verbatim from dcf2ecb (`_block_at`, `_min_dist`, `Places.go_spot` as a function): the
+# reference the quick one must match exactly, float rounding at the bounds included.
+
+
+def _old_centres(cells: NDArray[np.intp], cell_m: float, n: int) -> F64:
+    return (cells.astype(np.float64) - n / 2 + 0.5) * cell_m
+
+
+def _old_block_at(snap: MapSnapshot, x: float, y: float) -> NDArray[np.intp] | None:
+    n, cell = snap.blocked.shape[0], snap.cell_m
+    reach = math.ceil((TAP_M + cell) / cell)
+    cx, cy = math.floor(x / cell + n / 2), math.floor(y / cell + n / 2)
+    i0, i1, j0, j1 = max(0, cx - reach), min(n, cx + reach + 1), max(0, cy - reach), min(n, cy + reach + 1)
+    if i0 >= i1 or j0 >= j1:
+        return None
+    near = np.argwhere(snap.blocked[i0:i1, j0:j1]) + np.array([i0, j0])
+    if near.size == 0:
+        return None
+    d = np.hypot(*(_old_centres(near, cell, n) - np.array([x, y])).T)
+    k = int(np.argmin(d))
+    if d[k] > TAP_M + cell / 2:
+        return None
+    seen = {(int(near[k, 0]), int(near[k, 1]))}
+    todo = list(seen)
+    while todo and len(seen) < MAX_BLOCK:
+        i, j = todo.pop()
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                a, b = i + di, j + dj
+                if 0 <= a < n and 0 <= b < n and (a, b) not in seen and snap.blocked[a, b]:
+                    seen.add((a, b))
+                    todo.append((a, b))
+    return np.array(sorted(seen), np.intp)
+
+
+def _old_min_dist(points: F64, to: F64) -> F64:
+    out = np.full(len(points), np.inf)
+    for s in range(0, len(to), 512):
+        t = to[s : s + 512]
+        d = np.hypot(points[:, None, 0] - t[None, :, 0], points[:, None, 1] - t[None, :, 1]).min(axis=1)
+        out = np.minimum(out, d)
+    return out
+
+
+def _old_go_spot(snap: MapSnapshot, place: Place, pose: Pose | None) -> tuple[float, float] | None:
+    block = _old_block_at(snap, place.x_m, place.y_m)
+    if block is None:
+        return None
+    n, cell = snap.blocked.shape[0], snap.cell_m
+    pad = math.ceil(GO_FAR_M / cell) + 1
+    i0, j0 = max(0, int(block[:, 0].min()) - pad), max(0, int(block[:, 1].min()) - pad)
+    i1, j1 = min(n, int(block[:, 0].max()) + pad + 1), min(n, int(block[:, 1].max()) + pad + 1)
+    win = np.s_[i0:i1, j0:j1]
+    offset = np.array([i0, j0])
+    floor = np.argwhere(snap.seen[win] & ~snap.blocked[win]) + offset
+    if floor.size == 0:
+        return None
+    pts = _old_centres(floor, cell, n)
+    d = _old_min_dist(pts, _old_centres(block, cell, n))
+    ok = (d >= GO_NEAR_M) & (d <= GO_FAR_M)
+    mine = np.zeros((n, n), np.bool_)
+    mine[block[:, 0], block[:, 1]] = True
+    clear = math.ceil(GO_CLEAR_M / cell) + 1
+    k0, l0 = max(0, i0 - clear), max(0, j0 - clear)
+    k1, l1 = min(n, i1 + clear), min(n, j1 + clear)
+    others = np.argwhere(snap.blocked[k0:k1, l0:l1] & ~mine[k0:k1, l0:l1]) + np.array([k0, l0])
+    if others.size and ok.any():
+        ok &= _old_min_dist(pts, _old_centres(others, cell, n)) >= GO_CLEAR_M
+    if not ok.any():
+        return None
+    to = (pose.x_m, pose.y_m) if pose is not None else (place.x_m, place.y_m)
+    cand = pts[ok]
+    best = cand[int(np.argmin(np.hypot(cand[:, 0] - to[0], cand[:, 1] - to[1])))]
+    return round(float(best[0]), 2), round(float(best[1]), 2)
+
+
+def _walled(seed: int) -> MapSnapshot:
+    """A room: walls round, a few boxes (some joined to the walls), floor seen in most of it."""
+    rng = np.random.default_rng(seed)
+    b = np.zeros((N, N), np.bool_)
+    b[10, 10:150] = b[149, 10:150] = b[10:150, 10] = b[10:150, 149] = True
+    for _ in range(int(rng.integers(2, 7))):
+        i, j = (int(v) for v in rng.integers(11, 140, 2))
+        h, w = (int(v) for v in rng.integers(2, 25, 2))
+        b[i : i + h, j : j + w] = True
+    s = np.zeros((N, N), np.bool_)
+    s[11:149, 11:149] = rng.random((138, 138)) > 0.1
+    return MapSnapshot(0, None, CELL, b, np.zeros((N, N), np.bool_), s, False, True, True)
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_go_spot_same_as_the_pairwise_one(seed: int) -> None:
+    sn = _walled(seed)
+    blocked = np.argwhere(sn.blocked)
+    rng = np.random.default_rng(100 + seed)
+    for k in rng.choice(len(blocked), 5, replace=False).tolist():
+        x, y = centre(int(blocked[k, 0]), int(blocked[k, 1]))
+        place = Place(1, "box", round(x, 2), round(y, 2))
+        for pose in (Pose(0, 0.0, 0.0, 0.0, 0.0, 0.0), Pose(0, -2.5, 1.7, 0.0, 0.0, 0.0), None):
+            assert Places().go_spot(sn, place, pose) == _old_go_spot(sn, place, pose), (seed, k, pose)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_go_spot_same_on_the_tests_own_maps(seed: int) -> None:
+    other = box(0.3, 0.4, -0.2, 0.2)
+    for sn in (snap(BLOCK, ALL_FLOOR), snap(BLOCK + other, ALL_FLOOR), snap(BLOCK)):
+        place = Place(1, "box", 1.0, 0.0)
+        pose = Pose(0, -0.5 + 0.3 * seed, 0.1 * seed, 0.0, 0.0, 0.0)
+        assert Places().go_spot(sn, place, pose) == _old_go_spot(sn, place, pose)
+
+
+def test_go_spot_on_a_block_joined_to_the_walls_is_quick() -> None:
+    """Measured 171 ms pairwise (review 2026-12-25 engine-app F2); a distance transform is O(window)."""
+    import time
+
+    b = np.zeros((N, N), np.bool_)
+    b[0, :] = b[-1, :] = b[:, 0] = b[:, -1] = True  # the room's walls: the window is the whole map
+    b[1:40, 70:90] = True  # a bed joined to the wall
+    s = np.zeros((N, N), np.bool_)
+    s[1:-1, 1:-1] = True
+    s &= ~b
+    sn = MapSnapshot(0, None, CELL, b, np.zeros((N, N), np.bool_), s, False, True, True)
+    place = Place(1, "bed", *centre(20, 80))
+    ps = Places()
+    assert ps.go_spot(sn, place, POSE0) is not None  # warm (imports, first calls)
+    t0 = time.perf_counter()
+    best = min(_timed(ps, sn, place) for _ in range(3))
+    assert best < 0.020, f"{(time.perf_counter() - t0) * 1e3:.0f} ms for 3"
+
+
+POSE0 = Pose(0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+
+def _timed(ps: Places, sn: MapSnapshot, place: Place) -> float:
+    import time
+
+    t = time.perf_counter()
+    ps.go_spot(sn, place, POSE0)
+    return time.perf_counter() - t

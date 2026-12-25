@@ -20,6 +20,13 @@ bool BodyLink::emit(const Msg& m, uint8_t seq, Lane lane) {
   return ok;
 }
 
+template <class Msg>
+bool BodyLink::decodeCounted(const FrameView& f, Msg& m) {
+  if (proto::decode(f.payload, f.len, m)) return true;
+  ++m_stats.bad_decode;
+  return false;
+}
+
 void BodyLink::startMaster(uint32_t now_ms) {
   m_master = true;
   m_hs = HandshakeState::kWaitHello;
@@ -82,7 +89,7 @@ void BodyLink::onUartBytes(const uint8_t* data, size_t len, uint32_t now_ms, uin
 
 void BodyLink::onAckFrame(const FrameView& f) {
   proto::AckMsg a{};
-  if (!proto::decode(f.payload, f.len, a)) return;
+  if (!decodeCounted(f, a)) return;
   if (m_stop_sends != 0 && a.ack_seq == m_stop_seq) {
     m_stop_sends = 0;
     pushEvent({LinkEventKind::kStopResult, 0, a.ack_seq, a.status, 0, 0});
@@ -95,7 +102,7 @@ void BodyLink::onAckFrame(const FrameView& f) {
 void BodyLink::onTelemFrame(const FrameView& f) {
   if (f.type == static_cast<uint8_t>(proto::FrameType::kTelemFast)) {
     const uint32_t last_uno_ms = m_snap.fast.uno_ms;
-    if (!proto::decode(f.payload, f.len, m_snap.fast)) return;
+    if (!decodeCounted(f, m_snap.fast)) return;
     // R19: a real Uno restart (its clock went back) starts its heading again - anchor there. A HELLO alone does
     // not: the Uno also sends one after a link hiccup, with its heading running on (final review I1).
     if (m_snap.fast_valid && m_snap.fast.uno_ms < last_uno_ms) m_heading.reset();
@@ -106,14 +113,14 @@ void BodyLink::onTelemFrame(const FrameView& f) {
     ++m_snap.fast_count;
     return;
   }
-  if (!proto::decode(f.payload, f.len, m_snap.slow)) return;
+  if (!decodeCounted(f, m_snap.slow)) return;
   m_snap.slow_valid = true;
   ++m_snap.slow_count;
 }
 
 void BodyLink::onEventFrame(const FrameView& f, uint32_t now_ms) {
   proto::EventMsg e{};
-  if (!proto::decode(f.payload, f.len, e)) return;
+  if (!decodeCounted(f, e)) return;
   pushEvent({LinkEventKind::kUnoEvent, e.kind, f.seq, 0, e.a, e.b});
   if (e.kind != static_cast<uint8_t>(proto::EventKind::kSelftest)) return;
   m_self_test.seen = true;  // Plan O
@@ -124,7 +131,7 @@ void BodyLink::onEventFrame(const FrameView& f, uint32_t now_ms) {
 
 void BodyLink::onSettingValueFrame(const FrameView& f) {  // Plan M: the settings page asked (SETTING_GET)
   proto::SettingValueMsg m{};
-  if (!proto::decode(f.payload, f.len, m)) return;
+  if (!decodeCounted(f, m)) return;
   const uint32_t u = static_cast<uint32_t>(m.value);
   pushEvent({LinkEventKind::kSettingValue, m.id, f.seq, 0, static_cast<int16_t>(u & 0xFFFFu), static_cast<int16_t>(u >> 16)});
 }
@@ -142,7 +149,7 @@ void BodyLink::onFrame(const FrameView& f, uint32_t now_ms) {
   switch (static_cast<proto::FrameType>(f.type)) {
     case proto::FrameType::kHello: {
       proto::HelloMsg h{};
-      if (proto::decode(f.payload, f.len, h)) onHello(h);
+      if (decodeCounted(f, h)) onHello(h);
       break;
     }
     case proto::FrameType::kAck: onAckFrame(f); break;

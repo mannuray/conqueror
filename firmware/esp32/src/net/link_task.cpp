@@ -115,6 +115,7 @@ void publishStatus() {
   s.frames_tx = g_link.stats().frames_tx;
   s.frames_rx = g_link.stats().frames_rx;
   s.bad_crc = g_link.parserStats().bad_crc;
+  s.bad_decode = g_link.stats().bad_decode;
   s.tx_dropped = g_tx.dropped();
   s.logo_running = g_logo->running();
   portENTER_CRITICAL(&g_status_mux);
@@ -209,7 +210,7 @@ bool standingStill() {  // the self-test needs a tank that is not driving
 
 bool queueSelfTest(int fd, int32_t id) {
   core::AckedOp op;
-  op.kind = core::AckedOp::kSelfTest;
+  op.kind = core::AckedOp::Kind::kSelfTest;
   op.fd = fd;
   op.id = id;
   return g_uno.request(op);
@@ -277,7 +278,7 @@ void wireLogo() {
 
 bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {  // R34: through the Uno's acked queue
   core::AckedOp op;
-  op.kind = core::AckedOp::kEnvelope;
+  op.kind = core::AckedOp::Kind::kEnvelope;
   op.a = cap;
   op.r = accel;
   op.g = lock;
@@ -287,7 +288,7 @@ bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {  // R34: through t
 
 bool gameSound(uint8_t id) {
   core::AckedOp beep;
-  beep.kind = core::AckedOp::kSound;
+  beep.kind = core::AckedOp::Kind::kSound;
   beep.a = id;
   return g_uno.request(beep);
 }

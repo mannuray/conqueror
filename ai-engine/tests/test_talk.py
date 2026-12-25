@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, cast
 
 import pytest
 
@@ -234,3 +234,60 @@ async def test_a_writer_that_raises_answers_a_bad_answer() -> None:
     talk.on_message(1, ask(1))
     await settle(talk)
     assert pages.last(1) == {"t": "ask_failed", "id": 1, "why": "a bad answer"}
+
+
+async def test_the_record_is_written_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 2: talk.jsonl is written in a worker thread - a slow disk never holds the engine's loop."""
+    import threading
+
+    log = tmp_path / "talk.jsonl"
+    threads: list[threading.Thread] = []
+    real_open = Path.open
+
+    def spy(self: Path, *a: Any, **k: Any) -> IO[Any]:
+        if self == log:
+            threads.append(threading.current_thread())
+        return cast(IO[Any], real_open(self, *a, **k))
+
+    monkeypatch.setattr(Path, "open", spy)
+    talk, _, _ = make(log=log)
+    talk.on_message(1, ask(1, "drive"))
+    await settle(talk)
+    for _ in range(50):  # the worker thread may finish just after the answer
+        if log.exists():
+            break
+        await asyncio.sleep(0.01)
+    assert threads and threads[0] is not threading.main_thread()
+    assert json.loads(log.read_text().splitlines()[0])["text"] == "drive"
+
+
+async def test_a_fix_right_after_the_answer_is_not_still_thinking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deep review 2: the page's automatic fix can come back before talk.jsonl is written; the write is not
+    part of the ask, so the fix is taken."""
+    import threading
+
+    release = threading.Event()
+    real = Talk._record  # pyright: ignore[reportPrivateUsage]
+
+    def slow(self: Talk, *a: Any) -> None:
+        release.wait(2.0)
+        real(self, *a)
+
+    monkeypatch.setattr(Talk, "_record", slow)
+    talk, w, pages = make(log=tmp_path / "talk.jsonl")
+    talk.on_message(1, ask(1, "go"))
+    for _ in range(100):
+        if pages.sent:
+            break
+        await asyncio.sleep(0.01)
+    assert pages.last(1)["t"] == "answer"
+    diags = [{"line": 1, "col": 1, "code": 7001, "msg": "I don't know how to FROB."}]
+    talk.on_message(1, {"t": "fix", "id": 1, "diags": diags})
+    assert pages.last(1).get("why") != "still thinking"
+    release.set()
+    await settle(talk)
+    assert pages.last(1)["t"] == "answer" and w.reqs[-1].fix is not None

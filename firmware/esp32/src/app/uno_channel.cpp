@@ -43,7 +43,7 @@ void UnoChannel::onAck(uint8_t seq, uint8_t status) {
   core::AckedOp op;
   if (!m_ops.isCurrent(seq) || !m_ops.front(op)) return;
   if (internal(op, status)) return m_ops.done();
-  if (status == 0 && op.kind == core::AckedOp::kSettingGet) return;  // review I5: answered by its VALUE
+  if (status == 0 && op.kind == core::AckedOp::Kind::kSettingGet) return;  // review I5: answered by its VALUE
   if (op.fd >= 0 && status == 0) m_out.ack(op.fd, op.id);  // the self-test result follows as EVENT SELFTEST
   if (op.fd >= 0 && status != 0) m_out.nackStatus(op.fd, op.id, status);
   m_ops.done();
@@ -51,7 +51,7 @@ void UnoChannel::onAck(uint8_t seq, uint8_t status) {
 
 void UnoChannel::onSettingValue(uint8_t id, int32_t value) {
   core::AckedOp op;
-  if (!m_ops.busy() || !m_ops.front(op) || op.kind != core::AckedOp::kSettingGet || op.a != id) return;
+  if (!m_ops.busy() || !m_ops.front(op) || op.kind != core::AckedOp::Kind::kSettingGet || op.a != id) return;
   if (op.fd >= 0) m_out.to(op.fd, core::jsonSetting(m_out.buf(), m_out.cap(), id, value));
   m_ops.done();
 }
@@ -68,10 +68,10 @@ void UnoChannel::onBodyOffline() { answerAll(core::BridgeReason::kBodyOffline); 
 
 bool UnoChannel::send(const core::AckedOp& op, uint32_t now, uint8_t& seq) {
   switch (op.kind) {  // VARIANT POINT: settings requests; the page's / program's in sendUi
-    case core::AckedOp::kSettingGet: return m_link.sendSettingGet(op.a, now, seq);
-    case core::AckedOp::kSettingSet: return m_link.sendSettingSet(op.a, op.value, now, seq);
-    case core::AckedOp::kSettingsSave: return m_link.sendSettingsSave(now, seq);
-    case core::AckedOp::kSelfTest:
+    case core::AckedOp::Kind::kSettingGet: return m_link.sendSettingGet(op.a, now, seq);
+    case core::AckedOp::Kind::kSettingSet: return m_link.sendSettingSet(op.a, op.value, now, seq);
+    case core::AckedOp::Kind::kSettingsSave: return m_link.sendSettingsSave(now, seq);
+    case core::AckedOp::Kind::kSelfTest:
       return m_link.sendCalibrate(static_cast<uint8_t>(proto::CalOp::kStart),
                                   static_cast<uint8_t>(proto::CalScript::kSelfTest), now, seq);
     default: return sendUi(op, now, seq);
@@ -80,14 +80,14 @@ bool UnoChannel::send(const core::AckedOp& op, uint32_t now, uint8_t& seq) {
 
 bool UnoChannel::sendUi(const core::AckedOp& op, uint32_t now, uint8_t& seq) {
   switch (op.kind) {  // VARIANT POINT: light, sound, camera (the drive page's and a Logo program's)
-    case core::AckedOp::kSound: return m_link.sendSound(op.a, now, seq);
-    case core::AckedOp::kLed: return m_link.sendLed(op.a, op.r, op.g, op.b, op.period_ms, op.duration_ms, now, seq);
-    case core::AckedOp::kCamHome: return m_link.sendCamHome(now, seq);
-    case core::AckedOp::kCamLock: return m_link.sendCamLock(op.a != 0, now, seq);
-    case core::AckedOp::kAudioMode: return m_link.sendAudioMode(op.a, now, seq);
-    case core::AckedOp::kTone: return m_link.sendTone(op.hz, op.ms, op.n_notes, now, seq);
-    case core::AckedOp::kCamSet: return m_link.sendCamSet(op.pan_dd, op.tilt_dd, now, seq);
-    case core::AckedOp::kEnvelope: return m_link.sendEnvelope(op.a, op.r, op.g, now, seq);
+    case core::AckedOp::Kind::kSound: return m_link.sendSound(op.a, now, seq);
+    case core::AckedOp::Kind::kLed: return m_link.sendLed(op.a, op.r, op.g, op.b, op.period_ms, op.duration_ms, now, seq);
+    case core::AckedOp::Kind::kCamHome: return m_link.sendCamHome(now, seq);
+    case core::AckedOp::Kind::kCamLock: return m_link.sendCamLock(op.a != 0, now, seq);
+    case core::AckedOp::Kind::kAudioMode: return m_link.sendAudioMode(op.a, now, seq);
+    case core::AckedOp::Kind::kTone: return m_link.sendTone(op.hz, op.ms, op.n_notes, now, seq);
+    case core::AckedOp::Kind::kCamSet: return m_link.sendCamSet(op.pan_dd, op.tilt_dd, now, seq);
+    case core::AckedOp::Kind::kEnvelope: return m_link.sendEnvelope(op.a, op.r, op.g, now, seq);
     default: return false;
   }
 }

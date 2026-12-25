@@ -17,6 +17,7 @@ import random
 from collections.abc import Sequence
 from dataclasses import replace
 
+from conqueror_ai.domain.broken import Broken
 from conqueror_ai.domain.drive.chase import ChaseSkill
 from conqueror_ai.domain.drive.clock import Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostSettings
@@ -425,7 +426,8 @@ class SpinMove(_Move):
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at, snap = inp.at, inp.snap
-        assert at is not None and snap is not None
+        if at is None or snap is None:
+            raise Broken("at, snap unset")
         self._observe(inp)
         self.clock.tick(now_s)
         turned = abs(self.meter.update(at[2]))
@@ -493,7 +495,8 @@ class LookStillMove(_Move):
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at = inp.at
-        assert at is not None
+        if at is None:
+            raise Broken("at unset")
         if self._t0 is None:
             self._t0, self._pan = now_s, self.pan_deg
             self.book.glimpses.looks.append((at[:2], at[2] - math.radians(self.pan_deg), now_s))
@@ -641,7 +644,8 @@ class CheckMove(_Move):
         if (s := self._seeing(now_s, inp)) is not None:
             return s
         at = inp.at
-        assert at is not None
+        if at is None:
+            raise Broken("at unset")
         if self._t0 is None:
             self._t0 = now_s
             self._pan = max(-PAN_LIMIT_DEG, min(PAN_LIMIT_DEG, -bearing_deg(at, self.spot)))

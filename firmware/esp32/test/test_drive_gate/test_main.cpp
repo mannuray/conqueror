@@ -119,7 +119,7 @@ void test_envelope_is_an_acked_frame_answered_to_the_game() {
   app::UnoChannel uno(*bl, *tx, out);
   uno.setGameDone(gameDone);
   core::AckedOp op;
-  op.kind = core::AckedOp::kEnvelope;
+  op.kind = core::AckedOp::Kind::kEnvelope;
   op.a = 75;  // speed cap %
   op.r = 0;   // accel cap
   op.g = 2;   // CHILD_PLAY

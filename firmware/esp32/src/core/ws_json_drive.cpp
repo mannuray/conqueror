@@ -1,4 +1,5 @@
 #include "core/ws_json.h"
+#include "core/sonar_codes.h"
 #include "core/stream_header.h"
 #include "core/ws_json_util.h"
 #include "core/motion_router.h"
@@ -71,8 +72,8 @@ size_t jsonWelcome(char* out, size_t cap, const WelcomeInfo& w) {
 size_t jsonTf(char* out, size_t cap, uint32_t seq, const TankSnapshot& s, PrimitiveView prim) {
   if (!s.fast_valid) return 0;
   const proto::TelemFastMsg& f = s.fast;
-  char dist[12] = "null";  // 65535 clear, 65534 sensor fault (+ "dist_fault":true so the page never shows CLEAR)
-  if (f.dist_mm < 65534) snprintf(dist, sizeof(dist), "%u", (f.dist_mm + 5u) / 10u);
+  char dist[12] = "null";  // clear or sensor fault (+ "dist_fault":true so the page never shows CLEAR)
+  if (sonarReal(f.dist_mm)) snprintf(dist, sizeof(dist), "%u", (f.dist_mm + 5u) / 10u);
   const bool cam_moving = bit(f.flags, static_cast<unsigned>(proto::FastFlagBit::kCamMoving));
   char progress[64] = "";
   if (prim.active) {
@@ -86,7 +87,7 @@ size_t jsonTf(char* out, size_t cap, uint32_t seq, const TankSnapshot& s, Primit
              "\"pitch\":%.2f,\"roll\":%.2f,"
              "\"dist_cm\":%s%s,\"pan\":%.1f,\"tilt\":%.1f,\"spd_cmd\":[%d,%d],\"cam_moving\":%s%s}",
              static_cast<unsigned long>(seq), static_cast<unsigned long>(f.uno_ms), us, f.yaw / 100.0, f.yaw_rate / 10.0,
-             f.pitch / 100.0, f.roll / 100.0, dist, f.dist_mm == 65534 ? ",\"dist_fault\":true" : "", f.pan / 10.0,
+             f.pitch / 100.0, f.roll / 100.0, dist, f.dist_mm == kSonarFaultMm ? ",\"dist_fault\":true" : "", f.pan / 10.0,
              f.tilt / 10.0, f.spd_cmd_l,
              f.spd_cmd_r, cam_moving ? "true" : "false", progress);
 }

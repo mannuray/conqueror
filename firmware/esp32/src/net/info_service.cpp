@@ -124,11 +124,12 @@ void addUno(Out& o, const LinkStatus& s) {
 
 void addLink(Out& o, const LinkStatus& s) {
   o.add("\"link\":{\"owner\":\"%s\",\"driver\":\"%s\",\"clients\":{\"ws\":%u,"
-        "\"stream\":%u},\"frames_tx\":%lu,\"frames_rx\":%lu,\"bad_crc\":%lu,\"tx_dropped\":%lu,"
+        "\"stream\":%u},\"frames_tx\":%lu,\"frames_rx\":%lu,\"bad_crc\":%lu,\"bad_decode\":%lu,\"tx_dropped\":%lu,"
         "\"ota_allowed\":%s},",
         ownerName(s.state), s.driver, s.ws_clients, streamViewers(),
         static_cast<unsigned long>(s.frames_tx), static_cast<unsigned long>(s.frames_rx),
-        static_cast<unsigned long>(s.bad_crc), static_cast<unsigned long>(s.tx_dropped),
+        static_cast<unsigned long>(s.bad_crc), static_cast<unsigned long>(s.bad_decode),
+        static_cast<unsigned long>(s.tx_dropped),
         s.ota_allowed ? "true" : "false");
 }
 

@@ -22,15 +22,15 @@ core::AckedOp requestOf(int fd, int32_t id, const core::WsCommand& c) {
   core::AckedOp op;
   op.fd = fd;
   op.id = id;
-  op.kind = core::AckedOp::kCamLock;
+  op.kind = core::AckedOp::Kind::kCamLock;
   op.a = c.on ? 1 : 0;
-  if (c.kind == core::WsCmdKind::kCamHome) op.kind = core::AckedOp::kCamHome;
+  if (c.kind == core::WsCmdKind::kCamHome) op.kind = core::AckedOp::Kind::kCamHome;
   if (c.kind == core::WsCmdKind::kSound) {
-    op.kind = core::AckedOp::kSound;
+    op.kind = core::AckedOp::Kind::kSound;
     op.a = c.sound_id;
   }
   if (c.kind == core::WsCmdKind::kAudioMode) {
-    op.kind = core::AckedOp::kAudioMode;
+    op.kind = core::AckedOp::Kind::kAudioMode;
     op.a = c.audio_mode;
   }
   return op;
@@ -137,7 +137,7 @@ void DriveController::onCamSet(int fd, int32_t id, const core::WsCommand& c) {
   core::BridgeReason why = core::BridgeReason::kBusy;
   if (requestRefused(c, m_owner.onCamera(fd), why)) return m_out.nack(fd, id, why);
   core::AckedOp op;
-  op.kind = core::AckedOp::kCamSet;
+  op.kind = core::AckedOp::Kind::kCamSet;
   op.fd = fd;
   op.id = id;
   op.pan_dd = c.cam_pan_dd;

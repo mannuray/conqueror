@@ -16,6 +16,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from conqueror_ai.domain.broken import Broken
 from conqueror_ai.domain.camera import Calibration, CameraModel, from_servo
 from conqueror_ai.domain.person_guard import clear
 from conqueror_ai.domain.pose import PoseFilter, PoseHistory
@@ -152,7 +153,8 @@ class FrameGate:
             return None
         t = self.capture_us(cap_us)
         pose, a = self._history.at(t), self._angles.at(t)
-        assert pose is not None and a is not None  # "turning" is only given with both
+        if pose is None or a is None:
+            raise Broken("pose, a unset ('turning' is only given with both)")
         return CameraModel(self.cal, tilt_fix_deg=self.tilt_fix_deg).for_frame(pose, *from_servo(a[0], a[1]))
 
     def camera_moving(self, cap_us: int) -> tuple[CameraModel, CameraModel] | None:
@@ -258,7 +260,8 @@ class _Thing:
             # not seen for a while (Plan Y Task 5 memory test): from the last sighting it has probably
             # stopped and may have been moved a little - not the walking-person growth of 0.5 m a second,
             # which let a reflection 1.5 m away take the ball
-            assert self.p_seen is not None
+            if self.p_seen is None:
+                raise Broken("self.p_seen unset")
             self.x, self.p, self.t_us, self.state = (
                 self.x_seen.copy(),
                 self.p_seen.copy(),

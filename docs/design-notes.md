@@ -5221,3 +5221,24 @@ Proposal for the owner (not yet applied):
 - standards-v2 merged into main 2026-12-25 (owner: "yes"): coding standard v2 in force, the size check counts
   parameters (≤ 4) over firmware and Python with the dated baseline, the pre-commit hook runs ruff, ruff format and
   pyright strict on each staged Python package.
+
+## 314. The review's small items fixed, with a deep review (owner 2026-12-25: "yes and do a deep review")
+
+Branch `fix-review-2`, each with a test seen failing first:
+- Bridge: Uno frames that pass the CRC but do not decode are counted (`bad_decode`, in `/info` and the status log);
+  a setting the Uno request queue refuses says BUSY, never "confirmed" (a guard: today the free-slot check makes it
+  unreachable); a WiFi double press the WiFi queue refuses plays no jingle; `AckedOp` / `WifiRequest` / `WifiResult`
+  kinds are `enum class`.
+- Names for bare numbers: the sonar's reserved readings (`core/sonar_codes.h`: 65535 clear, 65534 fault, protocol
+  `body_frames.yaml` sentinels), the game end codes 7060 / 7061 / 7065 / 7066, `kChildPlay` from the generated
+  `EnvelopeFlagBit`, the obstacle brake's thresholds (Full `kBrakeMinForwardPwm`, Lite `kDistNoReadingMm`). No
+  value or comparison changed (checked one by one by the reviewer).
+- Engine: the 21 skill `assert`s are `if ...: raise Broken(...)` (`domain/broken.py`), kept under `python -O`; a
+  Broken leaves the runner, whose `finally` stops the drive, as an AssertionError did. `RoamSkill` without an rng uses
+  `Random(0)` (production always passes the logged seed). `talk.jsonl` is written in a worker thread in its own task
+  (the deep review: awaited inside the ask, the page's automatic fix could get "still thinking").
+- The stale size exception `lite_frames.cpp:frameUse` dropped.
+Deep review (fresh reviewer): nothing serious; its two misses (the size entry, the Lite brake's bare 0xFFFE) and two
+minors (the talk timing, a wrong comment) fixed. Left as nits: the decode test covers TELEM_FAST only.
+Checks: engine 1537 passed / 1 skipped (before the last talk change; Talk tests 20/20 after), bridge native 1254,
+Uno native 319, bridge and Uno builds (flash 48.6 % / 94.6 %).

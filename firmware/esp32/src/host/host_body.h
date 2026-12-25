@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "core/sonar_codes.h"
 
 #include <string>
 
@@ -47,7 +48,7 @@ class HostBody {
   uint32_t m_last_fast = 0;
   bool m_hello_sent = false;
   int32_t m_yaw_cdeg = 0;
-  uint16_t m_dist_mm = 65535;  // no echo
+  uint16_t m_dist_mm = core::kSonarClearMm;
   int32_t m_x_mm = 0, m_y_mm = 0;
   bool m_have_pos = false;
   float m_enc_l = 0.0f, m_enc_r = 0.0f;

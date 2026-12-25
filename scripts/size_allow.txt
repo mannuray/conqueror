@@ -21,7 +21,6 @@ firmware/uno/src/domain/input/boot_button.cpp:cq::BootButton::update  # baseline
 firmware/uno/src/domain/input/ir_controller.cpp:cq::IrController::onEvent  # baseline 2026-10-19
 firmware/uno/src/domain/lite/drive_mix_lite.cpp:cq::balanceTracks  # baseline 2026-10-19
 firmware/uno/src/domain/lite/heading_hold_lite.cpp:cq::HeadingHoldLite::teleop  # baseline 2026-10-19
-firmware/uno/src/domain/lite/lite_frames.cpp:cq::lite_frames::frameUse  # baseline 2026-10-19
 firmware/uno/src/domain/lite/settings_lite.cpp:cq::SettingsLite::get  # baseline 2026-10-19
 firmware/uno/src/domain/lite/settings_lite.cpp:cq::SettingsLite::set  # baseline 2026-10-19
 firmware/uno/src/domain/lite/stall_guard_lite.cpp:cq::StallGuardLite::update  # baseline 2026-10-19

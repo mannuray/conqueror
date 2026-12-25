@@ -68,11 +68,12 @@ bool hasClients(const cq::net::LinkStatus& s) {
 }
 
 void logStatus(uint32_t now_ms, const cq::net::LinkStatus& s) {
-  cq::net::logf("status: up %lus wifi %s link %s uno %s ws %u rx %lu tx %lu crc %lu heap %lu",
+  cq::net::logf("status: up %lus wifi %s link %s uno %s ws %u rx %lu tx %lu crc %lu decode %lu heap %lu",
                 static_cast<unsigned long>(now_ms / 1000), g_wifi.modeName(), stateName(s.state),
                 s.synced ? "synced" : (s.hello.seen ? "seen" : "-"), s.ws_clients,
                 static_cast<unsigned long>(s.frames_rx),
                 static_cast<unsigned long>(s.frames_tx), static_cast<unsigned long>(s.bad_crc),
+                static_cast<unsigned long>(s.bad_decode),
                 static_cast<unsigned long>(ESP.getFreeHeap()));
   const cq::net::RunStats m = cq::net::runStats();  // review E-B6: what the internal RAM and the stacks have left
   cq::net::logf("mem: internal free %lu largest %lu min %lu psram %lu; stack free link %ld logo %ld http %ld loop %ld",

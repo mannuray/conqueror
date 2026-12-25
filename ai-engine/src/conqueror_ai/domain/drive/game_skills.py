@@ -11,6 +11,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
+from conqueror_ai.domain.broken import Broken
 from conqueror_ai.domain.drive.clock import SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap
 from conqueror_ai.domain.drive.costmaps import CostMaps
@@ -266,7 +267,8 @@ class Sight:
 
     def heading(self, at: XYTh) -> float:
         """The heading (rad) from the tank's centre to the person."""
-        assert self.xy is not None
+        if self.xy is None:
+            raise Broken("self.xy unset")
         return math.atan2(self.xy[1] - at[1], self.xy[0] - at[0])
 
 
@@ -463,7 +465,8 @@ class OrbitSkill(_Base):
         super().__init__(lim)
         self.plan = plan
         v = pass_speed(lim, plan.r)
-        assert v is not None, "pass_plan only plans a pass it can drive"
+        if v is None:
+            raise Broken("v unset (pass_plan only plans a pass it can drive)")
         self.v = v
         self._pan = pan
         self.sight.xy, self.sight.t_us = plan.centre, after_us
@@ -522,7 +525,8 @@ class OrbitSkill(_Base):
         return self._foot.allowed(cost, at, poses) and _inside(cost, self._foot, poses)
 
     def _abort(self, now_s: float, at: XYTh, inp: SkillInput) -> str:
-        assert self._moving_s is not None and self.sight.xy is not None
+        if self._moving_s is None or self.sight.xy is None:
+            raise Broken("self._moving_s, self.sight.xy unset")
         if self.sight.lost:
             return "the person is not in view"
         if now_s - self._moving_s >= PASS_MAX_S - 1e-9:
@@ -540,7 +544,8 @@ class OrbitSkill(_Base):
     def _closing(self, at: XYTh, vel: XY | None) -> bool:
         """The reverse missile rule: over LOOK_S, the tank on this arc at the pass's speed and the person
         straight at `vel` (under VEL_FLOOR: still - the spot's jitter, I2)."""
-        assert self.sight.xy is not None
+        if self.sight.xy is None:
+            raise Broken("self.sight.xy unset")
         vx, vy = vel if vel is not None and math.hypot(*vel) >= VEL_FLOOR else (0.0, 0.0)
         x, y, th = at
         v = self.v / 100.0
@@ -711,7 +716,8 @@ class EscapeSkill(_Base):
     def _back(self, now_s: float, at: XYTh, inp: SkillInput) -> SkillOut:
         """Straight back (from v_min up the ramp to the game cap) until BACK_OFF_M along the start heading, or
         a wall."""
-        assert self._from is not None
+        if self._from is None:
+            raise Broken("self._from unset")
         x0, y0, th0 = self._from
         moved = -((at[0] - x0) * math.cos(th0) + (at[1] - y0) * math.sin(th0))
         if moved < BACK_OFF_M - 1e-6 and not self._progress.stuck(now_s):
@@ -772,7 +778,8 @@ class EscapeSkill(_Base):
         return self._passing(now_s, at, inp)
 
     def _passing(self, now_s: float, at: XYTh, inp: SkillInput) -> SkillOut:
-        assert self._plan is not None
+        if self._plan is None:
+            raise Broken("self._plan unset")
         cam = self._cam_to(at, ESCAPE_PAN_DEG)
         if self._progress.stuck(now_s):  # a turn or a forward move the bridge holds: no pass
             return self._pass_aborted(at)
@@ -783,7 +790,8 @@ class EscapeSkill(_Base):
             self._pass_th = None
             turned_us = None if inp.snap is None else inp.snap.t_us  # pictures after this see them (I4)
             self._orbit = OrbitSkill(self.lim, self._plan, self._pan, turned_us)
-        assert self._orbit is not None
+        if self._orbit is None:
+            raise Broken("self._orbit unset")
         out = self._orbit.tick(now_s, inp)
         if out.cam is not None:
             self._pan = out.cam[0]
@@ -805,7 +813,8 @@ class EscapeSkill(_Base):
         self, now_s: float, at: XYTh, inp: SkillInput, cam: tuple[float, float] | None = None
     ) -> SkillOut:
         """On the spot to the try's spot (within FACE_DONE_DEG); held (the wall rule): the next option."""
-        assert self._spot is not None
+        if self._spot is None:
+            raise Broken("self._spot unset")
         if self._progress.stuck(now_s):
             return self._start_run(now_s, at, inp)
         out = self._spin_to(at, math.atan2(self._spot[1] - at[1], self._spot[0] - at[0]))
@@ -852,14 +861,16 @@ class EscapeSkill(_Base):
 
     def _away_all_the_way(self, at: XYTh, way: list[XY]) -> bool:
         """Never towards them (S4): no point of the route nearer the person's spot than the tank is now."""
-        assert self.sight.xy is not None
+        if self.sight.xy is None:
+            raise Broken("self.sight.xy unset")
         now_m = math.dist(at[:2], self.sight.xy)
         return all(math.dist(w, self.sight.xy) >= now_m - RUN_TOWARDS_M for w in way)
 
     def _running(
         self, now_s: float, at: XYTh, inp: SkillInput, cam: tuple[float, float] | None = None
     ) -> SkillOut:
-        assert self._run is not None and self._try_from is not None
+        if self._run is None or self._try_from is None:
+            raise Broken("self._run, self._try_from unset")
         out = self._run.tick(now_s, inp)
         if out.cmd.v_cms > 0 and not self._behind(at):  # B (owner §261): never forward with them ahead
             return self._to_search(at) if self._ran else self._start_run(now_s, at, inp)
@@ -994,7 +1005,8 @@ class FollowSkill(_Base):
 
     def _goal_for(self, at: XYTh) -> XY:
         """The tank's centre stop_m + its front short of the person, on the line toward the tank."""
-        assert self.sight.xy is not None
+        if self.sight.xy is None:
+            raise Broken("self.sight.xy unset")
         px, py = self.sight.xy
         d = math.dist((px, py), at[:2])
         k = min(1.0, (self.stop_m + self.lim.body_front_m) / max(d, 1e-6))

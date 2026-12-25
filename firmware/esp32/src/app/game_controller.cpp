@@ -1,4 +1,5 @@
 #include "app/game_controller.h"
+#include "core/sonar_codes.h"
 
 #include "core/ws_json_skill.h"
 
@@ -12,9 +13,9 @@ int8_t absI8(int8_t v) { return v < 0 ? static_cast<int8_t>(-v) : v; }
 uint16_t GameController::onRunStart(bool game, uint32_t now) {
   const bool people = m_h.people != nullptr && m_h.people();
   switch (m_mode.startRun(game, people, m_cap, now)) {
-    case core::GameMode::Start::kHeld: return 7065;  // review I2: held until a STOP (design-notes §236)
-    case core::GameMode::Start::kNoPeople: return 7061;
-    case core::GameMode::Start::kNoCap: return 7060;
+    case core::GameMode::Start::kHeld: return kErrHeld;  // review I2: held until a STOP (design-notes §236)
+    case core::GameMode::Start::kNoPeople: return kErrNoPeople;
+    case core::GameMode::Start::kNoCap: return kErrNoCap;
     default: break;
   }
   m_back = Back::kNone;
@@ -43,7 +44,7 @@ void GameController::onBodyOnline(uint32_t now) {
 
 void GameController::onPerson(const core::PersonEst& e, uint32_t now) {
   m_now = now;
-  const uint16_t sonar = m_h.sonar_mm != nullptr ? m_h.sonar_mm() : 65535;
+  const uint16_t sonar = m_h.sonar_mm != nullptr ? m_h.sonar_mm() : core::kSonarClearMm;
   m_mode.onSonar(sonar);  // R34.14: the not-found release and blind turns need nothing ahead
   m_mode.onPerson(core::withSonar(e, sonar), now);  // R34.11: the sonar minus the hand allowance, ahead
 }
@@ -115,9 +116,9 @@ void GameController::transitions(uint32_t now) {
   m_last = s;
   sendEvent(-1);
   if (m_h.end_run == nullptr) return;
-  if (s == core::GameState::kHeld) m_h.end_run(7066, now);  // no person news: held (design-notes §236)
+  if (s == core::GameState::kHeld) m_h.end_run(kErrNoNews, now);  // no person news: held (design-notes §236)
   if (s == core::GameState::kOff && m_was_arming && m_mode.lastRefusal() == core::GameMode::Start::kNoCap) {
-    m_h.end_run(7060, now);
+    m_h.end_run(kErrNoCap, now);
   }
   if (s != core::GameState::kArming) m_was_arming = false;
 }

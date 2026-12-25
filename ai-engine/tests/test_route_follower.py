@@ -113,3 +113,20 @@ def test_roam_drives_through_its_waypoint_follower() -> None:
     f = r.follower
     assert r.cmd == f.cmd and r.state == f.phase == "drive" and r.route is f.route and r.dest == f.dest
     assert r.route is not None
+
+
+def test_a_broken_invariant_is_a_real_error_not_an_assert() -> None:
+    """Review 2: a skill's own invariant is checked by `if ... raise Broken`, which `python -O` keeps
+    (an assert vanishes there and the run would go on with None)."""
+    from conqueror_ai.domain.broken import Broken
+
+    f = RouteFollower(Planner(LIM), None)
+    with pytest.raises(Broken, match="point"):
+        f.at_point((0.0, 0.0, 0.0))
+
+
+def test_wander_without_a_given_rng_still_replays() -> None:
+    """Review 2: no rng given is a fixed seed, never the clock's - two such runs choose alike (LLD §19.6)."""
+    a = RoamSkill(Planner(LIM), "wander", stand_s=0.0)
+    b = RoamSkill(Planner(LIM), "wander", stand_s=0.0)
+    assert [a.wander.rng.random() for _ in range(3)] == [b.wander.rng.random() for _ in range(3)]

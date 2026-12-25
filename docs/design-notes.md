@@ -5281,3 +5281,5 @@ each fix with a test seen failing first unless noted:
   that is neither a skill nor an encoder word; a STOP's answer is dropped if the Uno's ack beats a lost socket
   open, and waiters are not cleared on close (before this branch); `EngineWord.game` vs `WordSpec.game` naming;
   `Places.changed` no longer read.
+- fix-review-3 merged into main 2026-12-25 (owner: "yes"). Pending: flash the Uno and the bridge and the stand
+  check; BLOCKED as a pulse (floor check first); the owner's call on the Mega Full profile.

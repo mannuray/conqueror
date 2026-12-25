@@ -185,3 +185,29 @@ def test_the_questions_copy_of_a_big_book_is_quick() -> None:
     assert c.looked.cells == book.looked.cells and c.looked.cells is not book.looked.cells
     assert c.visited.visits == book.visited.visits and c.visited.visits is not book.visited.visits
     assert took < 0.008, f"{took * 1e3:.1f} ms"
+
+
+async def test_a_ruleout_for_a_run_that_ended_while_it_waited_changes_nothing() -> None:
+    """Deep review 2026-12-25: RULEOUT waits at the gate; if a new run starts meanwhile (a STOP and a new word
+    inside one tick), the old run's spot must not land in the new run's memory."""
+    lock = threading.Lock()
+    link = _Link()
+    world = SimpleNamespace(book=a_book(), memory=ThingMemory([]))
+    notes = SimpleNamespace(note=lambda m: None)  # pyright: ignore[reportUnknownLambdaType]
+    asker = Asker(
+        cast(Any, link),
+        cast(Any, world),
+        cast(Any, None),
+        cast(Any, None),
+        lock,
+        cast(Any, notes),
+        lambda: None,
+    )
+    with ticking(lock) as release:
+        task = asyncio.ensure_future(asker._map_answer(Ask(1, "ruleout", "", run=1, at=(0.5, 0.0))))  # pyright: ignore[reportPrivateUsage]
+        await asyncio.sleep(0.02)  # waiting at the gate
+        world.book.start(2)  # a new run begins
+        world.book.on_pose(Pose(0, 0.0, 0.0, 0.0, 0.0, 0.0))
+        release.set()
+        await task
+    assert not world.book.given_up and not world.book.ruled

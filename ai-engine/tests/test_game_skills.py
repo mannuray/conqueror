@@ -1575,3 +1575,22 @@ def test_orbit_waits_lost_s_of_fresh_time_for_its_sighting() -> None:
         o.tick(t, _fresh_input(old, t, ok=False))
     t += LIM.dt_s
     assert o.tick(t, _fresh_input(old, t)).result is None
+
+
+def test_a_sweep_look_counts_only_fresh_time() -> None:
+    """Deep review 2026-12-25: the sweep's still time (SWEEP_STILL_S) was on real time, so the first fresh
+    tick after a stale gap could count a look as done after one picture."""
+    skill = FaceSkill(LIM)
+    t = T0_S
+    skill.clock.tick(t)
+    skill.clock.seeing(t, True)
+    skill._sweep_look(t, 0.0)  # pyright: ignore[reportPrivateUsage]
+    assert not skill._looked(t, True)  # pyright: ignore[reportPrivateUsage]  # still from now
+    for _ in range(GAP_TICKS):  # a stale gap longer than SWEEP_STILL_S
+        t += LIM.dt_s
+        skill.clock.tick(t)
+        skill.clock.seeing(t, False)
+    t += LIM.dt_s
+    skill.clock.tick(t)
+    skill.clock.seeing(t, True)
+    assert not skill._looked(t, True)  # pyright: ignore[reportPrivateUsage]  # one fresh tick, not the gap

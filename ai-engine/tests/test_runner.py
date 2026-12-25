@@ -236,3 +236,21 @@ async def test_the_skill_ticks_under_the_tick_lock() -> None:
     runner = SkillRunner(FakeWorld(), FakePerception(), FakeDriver(), tick_lock=lock)
     await runner.run(Checks(3))
     assert seen == [True, True, True] and not lock.locked()
+
+
+class SameCam(Scripted):
+    """The same camera angle every tick, then a new one (deep review 2026-12-25: the games did so)."""
+
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
+        self.ticks += 1
+        if self._n is not None and self.ticks >= self._n:
+            return SkillOut(STOP, None, self._result)
+        return SkillOut(GO, (10.0, -15.0) if self.ticks < 8 else (20.0, -15.0))
+
+
+async def test_an_unchanged_camera_angle_is_not_sent_again() -> None:
+    """The lease's socket shares the bridge's 60 messages / s with the drive frames and the person stream:
+    a cam_set goes only when the angle changes (or after CAM_REFRESH_S, in case one was lost)."""
+    d = FakeDriver()
+    await runner(d, FakePerception()).run(SameCam(n=12))
+    assert d.cams == [(10.0, -15.0), (20.0, -15.0)]

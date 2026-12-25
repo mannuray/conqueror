@@ -469,9 +469,9 @@ class FaceSkill(_Base):
         if now_s < self._there_s - 1e-9 or not cam_still:
             self._still_s = None
             return False
-        if self._still_s is None:
-            self._still_s = now_s
-        return now_s - self._still_s >= SWEEP_STILL_S - 1e-9
+        if self._still_s is None:  # still time in fresh time (deep review 2026-12-25); the travel stays real
+            self._still_s = self._fresh()
+        return self._fresh() - self._still_s >= SWEEP_STILL_S - 1e-9
 
     def _look(self, pan: float) -> SkillOut:
         self._pan = pan

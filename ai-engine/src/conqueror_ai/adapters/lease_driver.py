@@ -70,17 +70,18 @@ class LeaseDriver:
                 self._refused = self._refused or "lost"
 
     async def finish(self) -> None:
-        """One `v 0` frame, once, within the gap rule; the stop itself is the bridge's (`endSkill`). None
-        after the lease ended."""
+        """One `v 0` frame, once, sent at once; the stop itself is the bridge's (`endSkill`). None after the
+        lease ended."""
         if self._finished:
             return
         self._finished = True
         self._frames.pacer.drop()  # the frame below, after the gap
         self._frames.poke()
         if self._refused is None:
-            await asyncio.sleep(self._frames.pacer.gap_left(time.monotonic()))
+            # at once and shielded (deep review 2026-12-25): this runs in the runner's `finally`, where a
+            # wait is a cancel point that could lose the frame; one frame inside the gap is within 25 / s
             self._frames.pacer.sent(STOP, time.monotonic())
-            await self._frame(STOP, force=True)
+            await asyncio.shield(self._frame(STOP, force=True))
 
     async def _frame(self, cmd: Command, force: bool = False) -> None:
         if self._refused is not None or (self._finished and not force):

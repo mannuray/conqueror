@@ -192,11 +192,12 @@ class Asker:
         if ev.q in ("ruleout", "missed"):
             spot = frame.to_map(ev.at or (0.0, 0.0))
             async with tick_gate(self.tick_lock):  # between the skill's ticks (final review I1; LLD §36)
-                if ev.q == "ruleout":
+                same_run = self.book.ready(ev.run)  # a new run may have started meanwhile (deep review)
+                if same_run and ev.q == "ruleout":
                     wq.rule_out(self.book, self.world.memory, spot)
-                else:
+                elif same_run:
                     wq.missed(self.book, spot)
-            await self._answer(ev, True)
+            await (self._answer(ev, True) if same_run else self._failed(ev, "stale"))
             return
         now = self.clock.bridge_now_s()
         snap = wq.snapshot_of(self.world, now, time.monotonic() - self.clock.t0)

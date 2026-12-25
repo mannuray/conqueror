@@ -106,6 +106,8 @@ class Word:
     needs_library: bool = False  # only with the developer switch on (FIND?: 7070)
     # a game word: the program is a game run - the child-play envelope and the keep-out (Tank Logo LLD §27.10)
     game: bool = False
+    # moves the tank, its camera or where it may go: never inside LAUNCH (Tank Logo LLD §26.3, 7057)
+    moves: bool = False
 
     @property
     def cpp(self) -> str:
@@ -240,6 +242,19 @@ def _game(name: str, raw: dict[str, Any], inputs: list[Input]) -> bool:
     return person or bool(raw.get("game", False))
 
 
+def _moves(name: str, raw: dict[str, Any], wire: Wire | None, needs: list[str]) -> bool:
+    """`moves: true` in words.yaml (Tank Logo LLD §26.3) - required of every skill word and every word that needs the
+    encoders, so a new moving word is never allowed inside LAUNCH by mistake. Not guessed from the colour group."""
+    moves = raw.get("moves", False)
+    if not isinstance(moves, bool):
+        raise TypeError(f"{name}: moves must be true or false")
+    if wire is not None and wire.msg == "skill" and not moves:
+        raise ValueError(f"{name}: a skill word must say moves: true")
+    if "encoders" in needs and not moves:
+        raise ValueError(f"{name}: a word that needs the encoders must say moves: true")
+    return moves
+
+
 def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
     words: list[Word] = []
     for w in raw:
@@ -266,20 +281,23 @@ def _load_words(raw: list[dict[str, Any]]) -> list[Word]:
             raise ValueError(
                 f"{name}: more than {MAX_EFFECT_ARGS} inputs - the VM's effect holds {MAX_EFFECT_ARGS}"
             )
+        needs = [str(n) for n in w.get("needs", [])]
+        wire = _load_wire(name, w.get("wire"), inputs)
         words.append(
             Word(
                 game=_game(name, w, inputs),
+                moves=_moves(name, w, wire, needs),
                 name=name,
                 kind=str(w["kind"]),
                 level=int(w["level"]),
                 group=str(w["group"]),
                 aliases=[str(a) for a in w.get("aliases", [])],
                 inputs=inputs,
-                needs=[str(n) for n in w.get("needs", [])],
+                needs=needs,
                 example=str(w.get("example", "")),
                 help=str(w.get("help", "")),
                 missing=str(w.get("missing", "")),
-                wire=_load_wire(name, w.get("wire"), inputs),
+                wire=wire,
                 library=bool(w.get("library", False)),
                 library_only=bool(w.get("library_only", False)),
                 needs_library=bool(w.get("needs_library", False)),

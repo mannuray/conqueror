@@ -1618,6 +1618,7 @@ WANDER 120
 7. **STEP:** stepping is the main program's; while the main is paused the launched part is paused too.
 8. **The planned path** (`Simulator`) ignores the launched part: it cannot move the tank.
 9. **Inputs and REPCOUNT** (final review): a LAUNCH inside a word of your own sees a copy of that word's inputs as they were at LAUNCH; REPCOUNT inside the block counts the block's own loops. `OUTPUT` inside the block is 7059.
+10. **Which words move** (2026-12-25, review A2): a `moves: true` field in `words.yaml`, emitted as `WordSpec.moves` - no longer guessed from the editor's colour group (`move` / `turn` or LOOK). logogen refuses a skill word (`wire.skill`) or a word that needs the encoders without `moves: true`; the other moving words (RIGHT, LEFT, SPEED, LOOK, HOME, HOLD, AREA, LOOKFOR) say it by hand. Every word kept today's value: RULEOUT and MISSED (asks that change the run's search memory, so where a running FIND may go) stay moving. Tests: logogen `test_the_moving_words_are_exactly_these`, `test_a_skill_word_that_does_not_say_it_moves_is_refused`, `test_an_encoder_word_that_does_not_say_it_moves_is_refused`, `test_the_colour_group_no_longer_decides_moves`.
 
 ### 26.4 Runner (ESP32)
 - `Compiler`: the `LAUNCH` block is compiled as its own code entry; `LAUNCH` becomes `OP_LAUNCH <entry>`.

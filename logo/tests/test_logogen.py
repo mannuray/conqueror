@@ -418,3 +418,44 @@ def test_words_h_carries_the_game_flag() -> None:
     assert "const char* missing; bool game; bool moves;" in h
     row = next(line for line in h.splitlines() if line.startswith('    {"CAUGHT?"'))
     assert '"", true, false, false, false, false},' in row
+
+
+# Review 2026-12-25 A2 (Tank Logo LLD §26.3): whether a word moves is a field in words.yaml, never its colour group
+MOVING = [
+    "FORWARD", "BACK", "RIGHT", "LEFT", "SPEED", "LOOK", "HOME", "GO", "HOLD", "ARC", "PIVOT",
+    "FIND", "FIND?", "WANDER", "EXPLORE", "SETXY", "AREA", "FACE", "ESCAPE", "FOLLOW", "LOOKFOR",
+    "GOTO", "GOTO.NEAR", "GOTO.FOR", "APPROACH", "SPIN", "LOOKSTILL", "CHECK", "RULEOUT", "MISSED",
+]  # fmt: skip
+
+
+def test_the_moving_words_are_exactly_these() -> None:
+    assert [w.name for w in spec().words if w.moves] == MOVING
+
+
+def test_a_skill_word_that_does_not_say_it_moves_is_refused() -> None:
+    word = {
+        "name": "ROAM",
+        "kind": "command",
+        "level": 2,
+        "group": "sense",
+        "inputs": [{"name": "s", "type": "number"}],
+        "wire": {"skill": "roam", "send": ["s"]},
+    }
+    with pytest.raises(ValueError, match="ROAM: a skill word must say moves: true"):
+        model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    (roam,) = model._load_words([{**word, "moves": True}])  # pyright: ignore[reportPrivateUsage]
+    assert roam.moves
+
+
+def test_an_encoder_word_that_does_not_say_it_moves_is_refused() -> None:
+    word = {"name": "CREEP", "kind": "command", "level": 1, "group": "show", "needs": ["encoders"]}
+    with pytest.raises(
+        ValueError, match="CREEP: a word that needs the encoders must say moves: true"
+    ):
+        model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_colour_group_no_longer_decides_moves() -> None:
+    word = {"name": "WIGGLE", "kind": "command", "level": 1, "group": "move"}
+    (wiggle,) = model._load_words([word])  # pyright: ignore[reportPrivateUsage]
+    assert not wiggle.moves

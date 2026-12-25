@@ -65,11 +65,6 @@ def _needs(needs: list[str]) -> str:
     return " | ".join(bits) if bits else "0"
 
 
-def _moves(w: Word) -> bool:
-    """Moves the tank, its camera or where it may go: never inside LAUNCH (Tank Logo LLD §26.3, 7057)."""
-    return w.group in ("move", "turn") or w.name == "LOOK"
-
-
 def _b(v: bool) -> str:
     return "true" if v else "false"
 
@@ -153,7 +148,7 @@ def render_words_h(spec: Spec) -> str:
         lines.append(
             f"    {{{c_string(w.name)}, WordKind::{KIND_ENUM[w.kind]}, {w.level}, {_needs(w.needs)}, "
             f"{len(w.inputs)}, {ins}, {c_string(w.example)}, {c_string(w.missing)}, "
-            f"{_b(w.game)}, {_b(_moves(w))}, {_b(w.library)}, {_b(w.library_only)}, {_b(w.needs_library)}}},\n"
+            f"{_b(w.game)}, {_b(w.moves)}, {_b(w.library)}, {_b(w.library_only)}, {_b(w.needs_library)}}},\n"
         )
     lines.append("};\n")
     lines.append(f"inline constexpr uint8_t kWordCount = {len(spec.words)};\n\n")

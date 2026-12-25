@@ -13,6 +13,8 @@
 #   gives            - what a reporter gives back
 #   does             - what the tank does (motion maps onto the bridge's motion service; nothing new on the Uno)
 #   needs            - encoders | ai (the word is refused with the matching error when the need is not met)
+#   moves            - true: the word moves the tank, its camera or where it may go - never inside LAUNCH (7057,
+#                      Tank Logo LLD §26.3). Required of every skill word and every word that needs the encoders
 #   game             - a game word: using it anywhere makes the program a game run (child-play envelope + keep-out,
 #                      Tank Logo LLD §27.10). Every word with a person input is one (game: false is refused); a word
 #                      without one says game: true (CAUGHT?)
@@ -64,6 +66,7 @@ words:
     level: 1
     kind: command
     group: move
+    moves: true
     inputs: [{name: distance, type: number, unit: cm, range: [1, 500]}]
     does: MOVE by +distance at the current SPEED, holding the heading
     needs: [encoders]
@@ -74,6 +77,7 @@ words:
     level: 1
     kind: command
     group: move
+    moves: true
     inputs: [{name: distance, type: number, unit: cm, range: [1, 500]}]
     does: MOVE by -distance (no sensor at the back - the obstacle brake only looks forward)
     needs: [encoders]
@@ -84,6 +88,7 @@ words:
     level: 1
     kind: command
     group: turn
+    moves: true
     inputs: [{name: angle, type: number, unit: deg, range: [1, 720]}]
     does: TURN by -angle on the spot (Logo turns right = positive; the tank's left = positive, converted here)
     help: turn right on the spot
@@ -93,6 +98,7 @@ words:
     level: 1
     kind: command
     group: turn
+    moves: true
     inputs: [{name: angle, type: number, unit: deg, range: [1, 720]}]
     does: TURN by +angle on the spot
     help: turn left on the spot
@@ -101,6 +107,7 @@ words:
     level: 1
     kind: command
     group: move
+    moves: true
     inputs: [{name: percent, type: number, unit: "%", range: [10, 100]}]
     does: sets the speed of the following moves (default 40); capped by the child-play limits when they are on
     help: how fast the next moves go
@@ -148,6 +155,7 @@ words:
     level: 1
     kind: command
     group: show
+    moves: true
     inputs: [{name: where, type: look}]
     does: moves the camera head to a preset, or to a list [pan tilt] in degrees from the centre (kept inside the camera's limits)
     help: point the camera
@@ -156,6 +164,7 @@ words:
     level: 1
     kind: command
     group: move
+    moves: true
     does: TURN to the heading the program started with
     help: turn back the way you started
     example: HOME
@@ -163,6 +172,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     does: drive straight forward at the current SPEED and go on at once (Spec 5 Revision 3); ends at the next move or turn, HOLD, something in the way, or the program's end
     needs: [encoders]
     help: drive on until something happens
@@ -171,6 +181,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     does: stop the tank and go on with the program (STOP ends the whole program)
     help: stop the tank, keep the program going
     example: GO  WAIT 2  HOLD
@@ -187,6 +198,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: side, type: side}, {name: angle, type: number, unit: deg, range: [1, 360]},
              {name: radius, type: number, unit: cm, range: [31, 300]}]
     does: TURN by +-angle along a circle of that radius (Plan L); the speed is moved into the radius's working band with a note
@@ -197,6 +209,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: side, type: side}, {name: angle, type: number, unit: deg, range: [1, 360]}]
     does: TURN by +-angle around the track on that side, which stays still (Plan L)
     needs: [encoders]
@@ -523,6 +536,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: thing, type: thing}]
     needs: [ai, encoders]
     library: true
@@ -534,6 +548,7 @@ words:
     level: 2
     kind: reporter
     group: move
+    moves: true
     inputs: [{name: thing, type: thing}]
     needs: [ai, encoders]
     library: true
@@ -545,6 +560,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: seconds, type: number, unit: s, range: [1, 600]}]
     needs: [ai, encoders]
     library: true
@@ -556,6 +572,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     needs: [ai, encoders]
     library: true
     wire: {skill: explore}
@@ -566,6 +583,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: x, type: number, unit: cm, range: [-1000, 1000]}, {name: y, type: number, unit: cm, range: [-1000, 1000]}]
     needs: [ai, encoders]
     wire: {skill: setxy, run: true, send: [to]}
@@ -576,6 +594,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: metres, type: number, unit: m, range: [0, 10]}]
     needs: [ai]
     does: a setting like SPEED - the next FIND, WANDER, EXPLORE and SETXY stay within that many metres of here; 0 = anywhere
@@ -607,6 +626,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: person, type: person}]
     needs: [ai, encoders]
     wire: {skill: face, send: [thing]}
@@ -617,6 +637,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: person, type: person}, {name: cm, type: number, unit: cm, range: [20, 100]}]
     needs: [ai, encoders]
     wire: {skill: escape, send: [thing, cm]}
@@ -627,6 +648,7 @@ words:
     level: 2
     kind: command
     group: move
+    moves: true
     inputs: [{name: person, type: person}, {name: seconds, type: number, unit: s, range: [1, 60]}]
     needs: [ai, encoders]
     wire: {skill: follow, send: [thing, s]}
@@ -769,6 +791,7 @@ words:
     level: 3
     kind: command
     group: move
+    moves: true
     inputs: [{name: thing, type: thing}]
     needs: [ai]
     does: a setting like AREA - the next moves end early when they see the thing; LOOKFOR " clears it
@@ -778,6 +801,7 @@ words:
     level: 3
     kind: command
     group: move
+    moves: true
     inputs: [{name: spot, type: place}]
     needs: [ai, encoders]
     wire: {skill: goto, run: true, look_for: true, send: [to]}
@@ -788,6 +812,7 @@ words:
     level: 3
     kind: command
     group: move
+    moves: true
     inputs: [{name: spot, type: spot}, {name: cm, type: number, unit: cm, range: [20, 150]}]
     needs: [ai, encoders]
     wire: {skill: goto_near, run: true, look_for: true, send: [to, cm]}
@@ -798,6 +823,7 @@ words:
     level: 3
     kind: command
     group: move
+    moves: true
     inputs: [{name: spot, type: spot}, {name: seconds, type: number, unit: s, range: [1, 600]}]
     needs: [ai, encoders]
     wire: {skill: goto_for, run: true, look_for: true, send: [to, s]}
@@ -808,6 +834,7 @@ words:
     level: 3
     kind: command
     group: move
+    moves: true
     inputs: [{name: thing, type: thing}, {name: cm, type: number, unit: cm, range: [28, 100]}]
     needs: [ai, encoders]
     wire: {skill: approach, run: true, look_for: true, send: [thing, cm]}
@@ -818,6 +845,7 @@ words:
     level: 3
     kind: command
     group: turn
+    moves: true
     inputs: [{name: angle, type: number, unit: deg, range: [-360, 360]}]
     needs: [ai, encoders]
     wire: {skill: spin, run: true, look_for: true, send: [deg]}
@@ -828,6 +856,7 @@ words:
     level: 3
     kind: reporter
     group: move
+    moves: true
     inputs: [{name: pan, type: number, unit: deg, range: [-90, 90]}, {name: seconds, type: number, unit: s, range: [0.2, 5]}]
     needs: [ai]
     wire: {skill: lookstill, run: true, look_for: true, send: [pan, ms], cpp: LookStill}
@@ -838,6 +867,7 @@ words:
     level: 3
     kind: reporter
     group: move
+    moves: true
     inputs: [{name: thing, type: thing}, {name: spot, type: spot}]
     needs: [ai]
     wire: {skill: check, run: true, look_for: true, send: [thing, at]}
@@ -848,6 +878,7 @@ words:
     level: 3
     kind: command
     group: move
+    moves: true
     inputs: [{name: spot, type: spot}]
     needs: [ai]
     wire: {ask: ruleout, run: true, send: [at]}
@@ -858,6 +889,7 @@ words:
     level: 3
     kind: command
     group: move
+    moves: true
     inputs: [{name: spot, type: spot}]
     needs: [ai]
     wire: {ask: missed, run: true, send: [at]}

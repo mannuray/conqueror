@@ -8,7 +8,7 @@ import inspect
 from types import ModuleType
 
 from conqueror_ai.adapters import drive_link, lease_driver, skill_link
-from conqueror_ai.domain import person, sim_world
+from conqueror_ai.domain import names, person, sim_world
 from conqueror_ai.domain.drive import game_skills
 from conqueror_ai.generated import bridge_limits as lim
 
@@ -23,6 +23,7 @@ def test_the_values() -> None:  # none changed from the hand copies
     assert lim.GAME_TURN_CM == 15
     assert lim.GAME_RUN_AWAY_MS == 3000
     assert lim.GAME_CONFIRM_PICS == 2
+    assert (lim.THING_WORDS_ITEMS, lim.THING_NAMES_ITEMS, lim.THING_NAME_BYTES) == (48, 8, 24)
 
 
 def _reads_the_generated(module: ModuleType) -> bool:
@@ -38,6 +39,12 @@ def test_the_engine_reads_the_generated_limits() -> None:
     assert skill_link.PARTS_MAX == lim.SKILL_THINGS_PARTS
     # a 10-byte margin under the bridge's buffer (it takes len < 200): kept as it was
     assert skill_link.FRAME_MAX == lim.WS_MESSAGE_BYTES - 10 == 190
+    assert _reads_the_generated(names)  # the loose names' bounds (review nit 2026-12-25: a hand copy of 48)
+    assert (names.MAX_WORDS, names.MAX_NAMES, names.MAX_NAME_BYTES) == (
+        lim.THING_WORDS_ITEMS,
+        lim.THING_NAMES_ITEMS,
+        lim.THING_NAME_BYTES,
+    )
 
 
 def test_the_copies_still_by_comment_match() -> None:

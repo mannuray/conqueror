@@ -4903,7 +4903,8 @@ Follows R39.3's open point. Branch `dev-pages`.
   3. the copy into a FreeRTOS queue as long as the slots, so a post with a slot never fails (handled anyway: the
      copy is completed and the original answered 503).
 - Two page workers (one per slot, so one slow phone never holds another's page): created once at start-up, core 0,
-  priority 4. That is below the httpd task's 5, so the httpd task always runs first. Stack 4 KB.
+  priority 4. That is below the httpd task's 5, so the httpd task always runs first. Stack 6 KB, as the stream
+  workers (not measured: the tank check reads the high-water mark).
 - The worker's send (`core::PageSender`):
   - writes the 200 header block itself, byte for byte as `httpd_resp_send` did (status, Content-Type,
     Content-Length, Cache-Control `no-cache`, ETag, Content-Encoding `gzip` when zipped);
@@ -4916,6 +4917,8 @@ Follows R39.3's open point. Branch `dev-pages`.
   message), so the socket's next keep-alive request is read at once.
   - Given up: complete first, then `httpd_sess_trigger_close`, in the stream's order (review I1). A body cut short
     never stays on a keep-alive socket.
+  - Known tiny window, as in the stream: the server could close that fd and give its number to a new client before
+    the queued close runs. It is a little wider here, because the worker runs below the httpd task. Accepted.
   - The slot is given back on every path.
 - If the workers cannot be started, bodies are sent in place as before R40 (logged).
 - Unchanged on the httpd task: `/info` (≤ 2 KB JSON, dynamic, under the send buffer), the redirects, the Logo
@@ -4932,10 +4935,16 @@ Follows R39.3's open point. Branch `dev-pages`.
   `max_open_sockets`: at most 2 pages + 1 Logo job = 3 of 6, and a purge always finds a socket.
 - This is the same rule as the IDF `async_requests` example: `max_open_sockets` > async requests, so a 503 can
   still be answered.
-- **`max_open_sockets` stays 6** (4 WebSocket clients + 2 page loads). The lwIP budget is 16 sockets: port 80's 6 +
-  listen + ctrl, port 81's 2 + listen + ctrl, the engine's links.
-- A 7th connection still purges the least recently used non-async session, as before R40. That may be an idle
-  page socket or a WebSocket client, which reconnects. Port 81 (the stream, 2 viewers, no purge) is untouched.
+- **`max_open_sockets` stays 6** (4 WebSocket clients + 2 page loads). Each server also holds 3 sockets of its
+  own (`listen_fd`, `ctrl_fd`, `msg_fd`): port 80 6 + 3, port 81 2 + 3 = 14 of lwIP's 16. The engine's links are
+  port-80 WebSocket clients, not extra sockets. That is why 6 cannot grow.
+- **A change from before R40:** an in-flight page is now exempt from the purge. So with 4 WebSocket clients and
+  2 page jobs, a 7th connection evicts a **WebSocket client**. The purge happens at accept, before any 503.
+  - The victim is the least recently active session, so a phone that is driving is the least likely one. It
+    reconnects.
+  - Before R40, the page socket itself could be the one purged.
+- Port 81 (the stream, 2 viewers, no purge) is untouched. `/source.tar.gz` (1 MB) stays on port 81's httpd task,
+  which carries no STOP (R3.11).
 
 ```mermaid
 sequenceDiagram
@@ -4988,6 +4997,25 @@ classDiagram
 - Host (`test_page_send`, 14 cases): the route, the slots' cap and give-back, the header block, partial sends (every
   byte in order), timeouts with progress between, a stalled phone, a dribbling phone, a broken socket, a `millis()`
   wrap.
-- Only compile-checked on the ESP32 (the async copy, `httpd_send`, the workers): needs a tank check (the report of
-  design-notes §318 lists the steps). A plain `curl --limit-rate` proves little, because the laptop's receive
-  buffer swallows a 38 KB page. Use a socket with a small `SO_RCVBUF` set before connect that never reads.
+- `httpd_send` from a worker: IDF's task check (`httpd_validate_req_ptr`) is compiled only with
+  `CONFIG_HTTPD_VALIDATE_REQ`, which the Arduino libs leave off. The `/logo` and stream workers already send from
+  their own tasks.
+- Only compile-checked on the ESP32 (the async copy, `httpd_send`, the workers): needs a tank check.
+  - A plain `curl --limit-rate` proves little, because the laptop's receive buffer swallows a 38 KB page.
+  - Use a "stalled reader": a Python socket with `SO_RCVBUF` 1024 set **before** `connect`. It sends
+    `GET /logo HTTP/1.1` with no `If-None-Match` and never reads.
+- Tank check (tank on a stand; the stream open on one viewer throughout):
+  1. **STOP:** a stalled reader running. Drive from the laptop's WS client and send STOP. The ack comes as fast as
+     with no reader (≤ ~100 ms). The stalled socket is closed about 3-4 s after it stopped taking bytes; the log
+     shows `http: /logo to fd N stalled - closed`.
+  2. **Dribbling reader:** reads 100 B/s. It is closed at about 15-16 s (`too slow`).
+  3. **Busy:** two stalled readers and ≤ 3 WS clients, then a page on a phone. It answers 503 at once and loads by
+     itself once a reader is closed. With 3 WS clients the page is the 6th socket, so nothing is purged.
+  4. **Purge:** the same with 4 WS clients. One WS client (the least recently active) drops and reconnects; STOP
+     still works from the others.
+  5. **Keep-alive:** no WS client open; two page requests on one connection (`curl -s -o /dev/null -o /dev/null
+     http://tank/ http://tank/logo -w '%{time_total}\n'`). The second is not delayed (the wake after `complete()`).
+  6. **Same bytes:** each page's body hash and headers equal the old build's (`curl -sD- --compressed`); a request
+     with the page's `If-None-Match` gets a 304 with no body. The manifest and icon still load (in place).
+  7. **Stack:** the `cq-page` workers' high-water mark (`uxTaskGetStackHighWaterMark`) after steps 1-6, if a debug
+     build can print it.

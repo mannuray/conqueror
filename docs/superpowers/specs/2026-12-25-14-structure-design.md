@@ -1,6 +1,7 @@
 # Spec 14: the structure work from the 2026-12-25 review (draft for the owner)
 
-Status: **draft, waiting for the owner's approval.** No code until approved (CLAUDE.md: design before code).
+Status: **approved 2026-12-26** (owner: "skip mega, rest is good"): items 1-7 in this order, each with its own plan
+for approval before code; item 8 needs Spec 15 first. The Mega Full profile is skipped (§3).
 Source: `docs/reviews/2026-12-25-solid-arch-speed-review.md` P3 and the area reports beside it.
 
 ## 1. Why
@@ -28,7 +29,10 @@ green; behaviour changes get a test that fails first).
 | 7 | Bridge controllers: `LogoController` (5 jobs) and `GameController` call each other through hooks; the lease state over 5 objects; motion word traits in 6 places; `SettingsController` covers WiFi, settings and calibration (bridge-core F5-F13) | One `Lease` object; one motion-trait table; `SettingsController` split in three; Logo and Game talk through one small interface | M-L | Firmware: each split needs a stand check after |
 | 8 | The next robot type (system F5) | A robot profile (body facts in one YAML, emitted to C++ and Python) plus capability packs of words, so Tank Logo's words carry over (spec 0 §1.1) | L | Needs its own spec first (Spec 15) |
 
-## 3. The owner's decision that blocks one item
+## 3. The Mega Full profile - skipped (owner 2026-12-26)
+
+**Decided:** skipped. No work on the Mega Full profile; its code stays as it is and keeps building as today. It
+comes back when our own base board exists. The options as they were put:
 
 **The Mega Full profile** is a fork of the Lite firmware that has drifted (~30 duplicated modules; it lacks Plans
 I / J / S / W). Two ways:

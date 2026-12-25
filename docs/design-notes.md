@@ -5343,3 +5343,12 @@ Branch `dev-2`, each with a test seen failing first.
   every time and the branch does not touch the pacer - load, as before (§310).
 - dev-2 merged into main 2026-12-26 (owner: "yes"). Pending: flash the bridge and the R40.4 stand checks; one clean
   full engine run on a quiet laptop.
+
+## 319. Spec 14 approved; the Mega Full profile skipped (owner 2026-12-26: "skip mega, rest is good")
+
+- **Spec 14 approved:** the structure work in its order - 1 EngineKit, 2 Perception / World / TickGate with sim
+  ports, 3 ESCAPE phases and roam strategies, 4 the `/ai` word table and `SkillNotes`, 5 `Grid`, 6 the virtual-clock
+  sim, 7 the bridge controllers. Each item gets its own plan, approved before its code. Item 8 (the robot profile)
+  needs Spec 15 first.
+- **The Mega Full profile is skipped:** no work on it; the code stays and builds as today, until our own base board
+  exists. (Not dropped from the builds: "skip" taken as leave it alone.)

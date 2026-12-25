@@ -1025,6 +1025,18 @@ void test_a_non_game_program_runs_without_the_game_hooks() {
   TEST_ASSERT_EQUAL(1, g_motions.size());
 }
 
+// A program that is not a game still asks game_start when it is wired (held: 7065), whatever else is missing.
+void test_a_non_game_program_still_asks_game_start_when_wired() {
+  LogoController::Hooks h = allHooks();
+  h.game_ready = nullptr;
+  lc->setHooks(h);
+  g_game_refuse = 7065;
+  run("FD 10");
+  ticks(2);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_TRUE(sent(4, "7065"));
+}
+
 void test_a_non_game_run_is_not_a_game() {
   run("FD 10");
   TEST_ASSERT_FALSE(g_game_seen);
@@ -1226,6 +1238,7 @@ int main() {
   RUN_TEST(test_a_game_run_tells_game_mode_and_a_refusal_ends_it_with_the_code);
   RUN_TEST(test_a_game_program_without_its_game_hooks_is_refused_7060);
   RUN_TEST(test_a_non_game_program_runs_without_the_game_hooks);
+  RUN_TEST(test_a_non_game_program_still_asks_game_start_when_wired);
   RUN_TEST(test_a_non_game_run_is_not_a_game);
   RUN_TEST(test_a_game_waits_until_armed);
   RUN_TEST(test_caught_reaches_the_program);

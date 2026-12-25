@@ -59,7 +59,9 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
   m_out.all(core::jsonLogoStarted(m_out.buf(), m_out.cap(), m_tel.nextEventSeq(), m_tel.tankMs(), m_name,
                                   m_out.clients().name(fd)));
   // R34: the lock, the cap. Review 2026-12-25 F2: fails closed - a game program without the game hooks is refused.
-  const uint16_t refused = !gameWired() ? (m_prog.game ? kErrNoGame : 0) : m_h.game_start(m_prog.game, now);
+  const uint16_t refused = m_prog.game && !gameWired()       ? kErrNoGame
+                           : m_h.game_start != nullptr ? m_h.game_start(m_prog.game, now)
+                                                       : 0;
   if (refused != 0) endWith(refused, now);
 }
 

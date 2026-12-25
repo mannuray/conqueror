@@ -5242,3 +5242,4 @@ Deep review (fresh reviewer): nothing serious; its two misses (the size entry, t
 minors (the talk timing, a wrong comment) fixed. Left as nits: the decode test covers TELEM_FAST only.
 Checks: engine 1537 passed / 1 skipped (before the last talk change; Talk tests 20/20 after), bridge native 1254,
 Uno native 319, bridge and Uno builds (flash 48.6 % / 94.6 %).
+- fix-review-2 merged into main 2026-12-25 (owner: "yes").

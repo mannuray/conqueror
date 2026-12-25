@@ -1,4 +1,5 @@
 #include "app/logo_controller.h"
+#include "core/sonar_codes.h"
 
 #include <stdio.h>
 
@@ -209,7 +210,7 @@ logo::RunTelem LogoController::telem() const {
   const core::TankSnapshot& s = m_link.snapshot();
   logo::RunTelem t;
   t.yaw_cdeg = s.fast.yaw;
-  t.distance_mm = s.fast.dist_mm >= 65534 ? 0 : s.fast.dist_mm;  // 65535 no echo, 65534 sensor fault
+  t.distance_mm = core::sonarReal(s.fast.dist_mm) ? s.fast.dist_mm : 0;
   t.tilted = flag(s.fast.flags, proto::FastFlagBit::kTilted) || flag(s.fast.flags, proto::FastFlagBit::kLifted);
   t.battery_pct = s.slow_valid ? batteryPct(s.slow.batt_mv) : 100;
   t.pose = m_odo.pose();

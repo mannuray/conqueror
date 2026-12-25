@@ -1,5 +1,6 @@
 // The Uno for the laptop Logo runner (bridge LLD R37.2).
 #include "host/host_body.h"
+#include "core/sonar_codes.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -33,7 +34,7 @@ bool acked(proto::FrameType t) {  // the bridge's frames the Uno answers with an
 void HostBody::onSimTelem(const std::string& json, uint32_t now_ms) {
   const int32_t yaw = field(json, "yaw_cdeg", m_yaw_cdeg);
   const int32_t d = field(json, "distance_mm", 0);
-  m_dist_mm = d <= 0 ? 65535 : static_cast<uint16_t>(d > 65000 ? 65000 : d);
+  m_dist_mm = d <= 0 ? core::kSonarClearMm : static_cast<uint16_t>(d > 65000 ? 65000 : d);
   const int32_t x = field(json, "x_mm", m_x_mm), y = field(json, "y_mm", m_y_mm);
   int32_t dyaw = (yaw - m_yaw_cdeg) % 36000;  // the turn since the last line, within ±180°
   if (dyaw > 18000) dyaw -= 36000;

@@ -1,4 +1,5 @@
 #include "core/motion_service.h"
+#include "core/sonar_codes.h"
 
 #include "core/motion_config.h"
 #include "cq_protocol.h"
@@ -171,7 +172,7 @@ MotionOut MotionService::hold() { return m_kind == PrimKind::kGo ? finish(EndRea
 // R20: no progress - neither the counts (1 cm) nor the distance ahead (1 cm) - for kMoveStallMs.
 bool MotionService::goStopped(const MotionTelem& t, uint32_t now_ms) {
   const int32_t counts = (t.enc_l + t.enc_r) / 2;
-  const bool seen = t.dist_mm < 65534;  // 65535 no echo, 65534 sensor fault
+  const bool seen = sonarReal(t.dist_mm);
   const int32_t moved = counts - m_go_ref_counts;
   const bool progress = !m_go_ref_set || (moved < 0 ? -moved : moved) >= kGoProgressCounts ||
                         (seen && m_go_ref_dist >= t.dist_mm + kGoProgressMm);

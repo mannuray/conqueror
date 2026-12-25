@@ -32,9 +32,14 @@ class GameController {
     void (*motion_keep_away)(uint32_t now) = nullptr;    // any other running primitive ends as done
     void (*end_run)(uint16_t code, uint32_t now) = nullptr;  // end the running program with this code
     uint16_t (*roll_cm)() = nullptr;                     // the learned roll-on after a stop (cm)
-    uint16_t (*sonar_mm)() = nullptr;                    // the forward sonar now (65535 no echo; R34.11)
+    uint16_t (*sonar_mm)() = nullptr;                    // the forward sonar now (core::kSonarClearMm: no echo; R34.11)
   };
-  static constexpr uint8_t kChildPlay = 1u << 1;      // EnvelopeFlagBit::kChildPlay
+  static constexpr uint8_t kChildPlay = 1u << static_cast<uint8_t>(proto::EnvelopeFlagBit::kChildPlay);
+  // The run's end codes (logo/spec errors, texts in logo/generated/words.h kErrors) - review 2: named, not bare.
+  static constexpr uint16_t kErrNoCap = 7060;       // no game speed cap, or its envelope refused while arming
+  static constexpr uint16_t kErrNoPeople = 7061;    // no seeing test passed
+  static constexpr uint16_t kErrHeld = 7065;        // held: STOP first
+  static constexpr uint16_t kErrNoNews = 7066;      // held mid-run: no news of the person
   static constexpr int16_t kBackDefaultCm = 30;       // a backward DRIVE whose length nobody gave
   static constexpr uint32_t kBackAnswerMs = 300;      // as every question (R26.1)
   static constexpr uint32_t kBackYesMs = 3000;        // one yes covers one backward move, at most this long

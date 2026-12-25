@@ -1,4 +1,5 @@
 #include "core/game_mode.h"
+#include "core/sonar_codes.h"
 
 namespace cq {
 namespace core {
@@ -196,8 +197,8 @@ bool GameMode::notFound(uint32_t now_ms) const {
 }
 
 bool GameMode::aheadClear() const {
-  if (m_sonar_mm == 65535) return true;  // no echo
-  return m_sonar_mm < 65534 && m_sonar_mm >= static_cast<uint16_t>(kClearCm * 10);
+  if (m_sonar_mm == kSonarClearMm) return true;
+  return sonarReal(m_sonar_mm) && m_sonar_mm >= static_cast<uint16_t>(kClearCm * 10);
 }
 
 }  // namespace core

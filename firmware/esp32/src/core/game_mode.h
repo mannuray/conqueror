@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "core/sonar_codes.h"
 
 #include "core/keep_out.h"
 #include "core/motion_config.h"
@@ -43,7 +44,7 @@ class GameMode {
   void onEnvelopeFailed();  // the game's ENVELOPE refused or unanswered while arming: Off (7060) - review C2
   // An estimate counts by its own time (e.at_ms): older than kStaleMs on arrival it is dropped (review I1).
   void onPerson(const PersonEst& e, uint32_t now_ms);
-  void onSonar(uint16_t mm) { m_sonar_mm = mm; }  // the sonar ahead (65535 no echo, 65534 a fault)
+  void onSonar(uint16_t mm) { m_sonar_mm = mm; }  // the sonar ahead (kSonarClearMm no echo, kSonarFaultMm a fault)
   void onCaughtEvent(uint32_t now_ms);  // the Uno's stall, pushing but not moving
   void onEngineGone(uint32_t now_ms);
   // A STOP: back to Off - but Held only for a person's press (S12; design-notes §232: the drive page's own STOP when

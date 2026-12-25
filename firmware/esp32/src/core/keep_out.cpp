@@ -1,4 +1,5 @@
 #include "core/keep_out.h"
+#include "core/sonar_codes.h"
 
 namespace cq {
 namespace core {
@@ -35,7 +36,7 @@ Gate KeepOut::check(const PersonEst& e, const Move& m, uint16_t stop_cm, uint32_
 
 PersonEst withSonar(const PersonEst& e, uint16_t sonar_mm) {
   const int16_t bearing = e.bearing_deg < 0 ? static_cast<int16_t>(-e.bearing_deg) : e.bearing_deg;
-  if (!e.seen || bearing > KeepOut::kSonarConeDeg || sonar_mm >= 65534) return e;
+  if (!e.seen || bearing > KeepOut::kSonarConeDeg || !sonarReal(sonar_mm)) return e;
   const int32_t echo = static_cast<int32_t>(sonar_mm / 10);
   if (e.d_cm >= 0 && echo < e.d_cm - KeepOut::kSonarAgreeCm) return e;  // a table leg in between, not them (§246)
   int32_t s = echo - KeepOut::kReachCm;

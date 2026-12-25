@@ -1,4 +1,5 @@
 #include "core/ws_json.h"
+#include "core/sonar_codes.h"
 
 #include "core/stream_header.h"
 #include "core/ws_json_util.h"
@@ -16,8 +17,8 @@ size_t jsonTd(char* out, size_t cap, uint32_t seq, const TankSnapshot& s) {
   char act_l[6] = "null", act_r[6] = "null";  // -128 = unknown (encoders off)
   if (f.spd_act_l != -128) snprintf(act_l, sizeof(act_l), "%d", f.spd_act_l);
   if (f.spd_act_r != -128) snprintf(act_r, sizeof(act_r), "%d", f.spd_act_r);
-  char dist[8] = "null";  // 65535 no echo, 65534 sensor fault
-  if (f.dist_mm < 65534) snprintf(dist, sizeof(dist), "%u", static_cast<unsigned>(f.dist_mm));
+  char dist[8] = "null";  // clear or sensor fault
+  if (sonarReal(f.dist_mm)) snprintf(dist, sizeof(dist), "%u", static_cast<unsigned>(f.dist_mm));
   char us[21];  // Plan Q1: when it arrived (ESP32 timer; no %llu in the bridge's printf)
   u64Str(us, sizeof(us), s.fast_bus_us);
   return fmt(out, cap,
@@ -26,7 +27,7 @@ size_t jsonTd(char* out, size_t cap, uint32_t seq, const TankSnapshot& s) {
              "\"closing\":%d,\"pan\":%.1f,\"tilt\":%.1f,\"flags\":%u,\"prim\":%u,\"pct\":%u}",
              static_cast<unsigned long>(seq), static_cast<unsigned long>(f.uno_ms), us, static_cast<long>(f.enc_l),
              static_cast<long>(f.enc_r), f.pwm_l, f.pwm_r, f.spd_cmd_l, f.spd_cmd_r, act_l, act_r, f.yaw / 100.0,
-             f.yaw_rate / 10.0, f.pitch / 100.0, f.roll / 100.0, dist, f.dist_mm == 65534 ? ",\"dist_fault\":true" : "",
+             f.yaw_rate / 10.0, f.pitch / 100.0, f.roll / 100.0, dist, f.dist_mm == kSonarFaultMm ? ",\"dist_fault\":true" : "",
              f.closing_cm_s, f.pan / 10.0, f.tilt / 10.0, static_cast<unsigned>(f.flags),
              static_cast<unsigned>(f.prim), static_cast<unsigned>(f.prim_pct));
 }

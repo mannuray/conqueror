@@ -2807,3 +2807,76 @@ A list word walks its list to count it (`VmOps::listWord`), so a big list could 
 500-instruction slice. `Vm::run` now charges one instruction per `Vm::kWalkPerStep` (32) cells walked
 (`Vm::walked()` counts them since load): a slice walks at most 500 × 32 cells plus the one word that crossed the
 line. Test: `test_logo_run::test_list_walking_is_charged_to_the_slice` (was 114 699 cells in one slice).
+
+## 34. One source for the wire and the limits (2026-12-25, design-notes §317)
+
+Review 2026-12-25 P3 (system F2-F4, logo A2 / A4). The WebSocket wire's reasons and the bridge's limits were copied
+by hand into C++, JS and Python, and had drifted: a `skill_failed "stale"` showed 7064 on `/logo` and 7052's text
+on `/ai`. Now each fact has one source and the generators write the copies.
+
+### 34.1 What is generated now
+
+| Fact | Source | Written to |
+|---|---|---|
+| How an engine word ends (`SkillEnd`), its `skill_failed` reason and its code | `words.yaml` `skill_ends` | `words.h` (`SkillEnd`, `kSkillEndNames`, `kSkillEndCodes`, `kSkillReasons`); `logo_wire.py` (`REASONS`, `REASON_TEXT`) |
+| skill and ask names, the run's asks, the asks that say `game` | `words.yaml` `wire:` | `logo_wire.py` (`SKILLS`, `ASKS`, `RUN_ASKS`, `ASKS_GAME`) |
+| ENDED's words | `words.yaml` `end_words` | `words.h` (as before); `logo_wire.py` (`EndWord`, `END_WORDS`) |
+| The endings the page says itself (7046) | `words.yaml` `page_errors` | `words.json` `errors` |
+| The bridge's limits the engine works inside | `protocol/defs/limits.yaml` | `bridge_limits.h`, `bridge_limits.py` (protocol generator LLD: Bridge limits) |
+
+- `logo_wire.py` and `bridge_limits.py` live in `ai-engine/src/conqueror_ai/generated/`: never edited by hand.
+- One trap, kept in the table: the engine's reason `stale` is `SkillEnd::kRefused` (7064). The tank's own stale
+  (`kStale`, 7052) has no reason on the wire. The enum is never derived from the reason's name.
+
+### 34.2 Classes
+
+```mermaid
+classDiagram
+    direction LR
+    class Spec { +skill_ends: SkillEndRow[] +end_words +page_errors +errors }
+    class SkillEndRow { +end +reason +code +cpp }
+    class skill_ends_py { +load_skill_ends(raw, errors) +reason_text(text) }
+    class emit_wire { +skill_end_lines(spec) +render_logo_wire_py(spec) }
+    class emit { +render_words_h(spec) +render_words_json(spec) }
+    class ws_codec { checkSkillFailed: gen::kSkillReasons }
+    class RunController { end code: gen::kSkillEndCodes }
+    class thinking_py { FAILED_SAY = REASON_TEXT }
+    Spec *-- SkillEndRow
+    skill_ends_py ..> SkillEndRow
+    emit ..> emit_wire
+    emit_wire ..> Spec
+    ws_codec ..> emit : words.h
+    RunController ..> emit : words.h
+    thinking_py ..> emit_wire : logo_wire.py
+```
+
+### 34.3 Rules
+
+- `logogen` refuses: an ending or a reason twice; a code that is not an error; a reason with code 0; a reason
+  whose text has a placeholder other than `{thing}` once " on line {line}" is dropped (the `/ai` page has no line).
+- `/ai` says `REASON_TEXT`, the same sentence `/logo` shows. Changed words on `/ai`: stale is now "The AI helper
+  couldn't do that just then." (7064); blocked is "Something is in the way." (7024 without its line, was "I'm
+  blocked."); no_frame and no_place say 7052's / 7068's text (were "I stopped.").
+- `/logo` says 7046's text from `words.json` when the page is hidden or the link drops (was its own sentence).
+- `moves:` is required on every command (true or false); a forgotten one fails `logogen`. `words.h` did not change.
+- The wire's game question is `asks_game` (yaml `wire: {asks_game: true}`, `EngineWord::asks_game`), not `game`.
+  `WordSpec::game` (a game word) is unchanged; the JSON stays `"game":true`.
+
+### 34.4 Tests
+
+- `logo/tests/test_logogen.py`: the `SkillEnd` enum, codes and reasons in `words.h`; the engine module's text; a bad
+  `skill_ends` table refused; `words.json` errors; `moves:` required; `asks_game`.
+- `ai-engine/tests/test_words_wire.py`: the generated skills are `WORDS`; the run asks are `word_questions.QUESTIONS`
+  (SEE? / HOWFAR are answered from the camera); every `_end("...")` word in `moves.py` is an ENDED word; every
+  reason the engine sends (`wire_reason`, the literals in `word_session.py` / `words.py`) is a generated reason;
+  `FAILED_SAY == REASON_TEXT`.
+- `ai-engine/tests/test_bridge_limits.py`: each limit's value, and that the engine reads the generated one.
+- Native: `test_logo_words` pins the codes and reasons; `test_bridge_limits` pins the bridge constants.
+
+### 34.5 Left as copies (on purpose or for later)
+
+- `game_skills.py` (`BLIND_TURN_M`, `TURN_FROM_M`, `RUN_GAP_S`, `RUN_MAX_S`), `lease_driver.py` (`STREAM_PER_S`,
+  `KEEP_S`, `MIN_GAP_S`, `_WIRE`) and `drive_link.py` (`MIN_GAP_S`): other work was changing these files. Tests pin
+  them to the generated values until they import them.
+- `web/ai.js` `unknownText` repeats 7053's words: `/ai` has no `words.json` and 308 B of budget left.
+- `test_ws_codec`'s reason list stays as a test expectation.

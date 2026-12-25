@@ -269,3 +269,60 @@ def test_reachable_is_where_the_costs_are_finite() -> None:
         starts = [(rng.uniform(-3.9, 3.9), rng.uniform(-3.9, 3.9)) for _ in range(4)]
         for a in [*starts, corners[0], (50.0, 0.0)]:
             assert np.array_equal(p.reachable(c, a), np.isfinite(p.costs(c, a)))
+
+
+# ---- a route with no way ends at once (review 2026-12-25 P2.2): the components first, the same routes
+
+
+def _pens(rng: random.Random) -> tuple[CostMap, list[XY]]:
+    """A room with closed pens (four walls round open floor inside) and a few boxes; returns the pens'
+    middles."""
+    pts: list[tuple[float, float]] = []
+    middles: list[XY] = []
+    for _ in range(rng.randint(2, 6)):
+        x, y = rng.uniform(-3.5, 2.5), rng.uniform(-3.5, 2.5)
+        s = rng.uniform(0.5, 1.0)
+        pts += box(x, y, x + s, y + 0.05) + box(x, y + s, x + s, y + s + 0.05)
+        pts += box(x, y, x + 0.05, y + s) + box(x + s, y, x + s + 0.05, y + s + 0.05)
+        middles.append((x + s / 2, y + s / 2))
+    for _ in range(rng.randint(0, 10)):
+        x, y = rng.uniform(-3.5, 3.0), rng.uniform(-3.5, 3.0)
+        pts += box(x, y, x + rng.uniform(0.1, 0.5), y + rng.uniform(0.1, 0.5))
+    return CostMap(snap(pts)), middles
+
+
+def test_routes_into_and_out_of_pens_are_todays() -> None:
+    """The component check never changes a route: into a pen, out of one, near a pen's wall (near_m reaching
+    past it or not), on a mark allowed, from inside a mark."""
+    rng = random.Random(77)
+    for _ in range(25):
+        c, middles = _pens(rng)
+        new, ref = RoutePlanner(), ReferencePlanner()
+        qs: list[tuple[XY, XY, bool, float]] = []
+        for m in middles:
+            out = (rng.uniform(-3.9, 3.9), rng.uniform(-3.9, 3.9))
+            near = rng.choice([0.0, 0.2, 0.4, 0.8])
+            qs += [(out, m, False, near), (m, out, False, near), (out, m, True, 0.0)]
+            qs += [(out, (m[0], m[1] + 0.3), rng.random() < 0.5, near)]  # near a wall, maybe on it
+        qs += [((rng.uniform(-3.9, 3.9), rng.uniform(-3.9, 3.9)), middles[0], False, 0.0) for _ in range(5)]
+        for a, b, ok, near in qs:
+            assert new.route(c, a, b, ok, near) == ref.route(c, a, b, ok, near), (a, b, ok, near)
+
+
+def test_a_route_with_no_way_ends_at_once() -> None:
+    """Measured ~13 ms searching the whole grid for nothing; the components say so in well under that."""
+    pen = (
+        box(1.5, -0.6, 1.6, 0.6)
+        + box(2.4, -0.6, 2.5, 0.6)
+        + box(1.5, 0.5, 2.5, 0.6)
+        + box(1.5, -0.6, 2.5, -0.5)
+    )
+    c, p = CostMap(snap(pen)), RoutePlanner()
+    assert p.route(c, (0.0, 0.0), (2.0, 0.0)) is None  # builds the grid and the components once
+    t = time.perf_counter()
+    for _ in range(10):
+        assert p.route(c, (0.0, 0.0), (2.0, 0.0)) is None
+        assert p.route(c, (0.0, 0.0), (2.0, 0.0), near_m=0.2) is None
+    assert (time.perf_counter() - t) / 20 < 0.002
+    way = p.route(c, (0.0, 0.0), (2.0, 0.0), near_m=0.8)  # the reach is past the wall and its band
+    assert way is not None and way == ReferencePlanner().route(c, (0.0, 0.0), (2.0, 0.0), False, 0.8)

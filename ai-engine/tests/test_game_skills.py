@@ -1441,3 +1441,44 @@ def test_a_stale_map_while_watching_is_not_unseen_time() -> None:
     back = k + 15
     p = play(EscapeSkill(LIM, 0.80), person, limit_s=6.0, stale=(k, back), hide_from_s=T0_S + k * LIM.dt_s)
     assert len(p.cmds) > back + 1 or p.result != Result.LOST, (len(p.cmds), back, p.result)
+
+
+# ---- ESCAPE's pass on walled-in spots (review 2026-12-25 P2.2): ~100 routes with no way, one tick
+
+PEN_C = (0.8, 0.0)
+
+
+def _walled_in_ring() -> CostMaps:
+    """The person in a round space with a tunnel out on the far side, ringed by a pen of open floor: every
+    run spot off the arc lands in the pen - open, but walled off from the tank."""
+    pts: list[tuple[float, float]] = []
+    for a in np.arange(0.0, 360.0, 1.0).tolist():
+        t = math.radians(a)
+        for rr in (1.1, 1.7):
+            x, y = PEN_C[0] + rr * math.cos(t), PEN_C[1] + rr * math.sin(t)
+            if not (x > PEN_C[0] and abs(y) < 0.25):  # the tunnel's gaps
+                pts.append((x, y))
+    for x in np.arange(PEN_C[0] + 1.05, PEN_C[0] + 1.75, 0.02).tolist():
+        pts += [(x, 0.25), (x, -0.25)]
+    room = RoomMap()
+    t_us = round(T0_S * 1e6)
+    floor = [(x / 10, y / 10) for x in range(-25, 35) for y in range(-25, 26)]
+    room.update_picture(marks(floor=floor, high=pts), t_us, (0.0, 0.0))
+    return CostMaps(room.snapshot(t_us, Pose(t_us, 0.0, 0.0, 0.0, 0.0, 0.0), False, True), None, None)
+
+
+def test_pass_plan_on_walled_in_spots_is_quick() -> None:
+    """Measured ~0.7 s (96 routes, most with no way): now well under a second, the same pass."""
+    import time
+
+    costs = _walled_in_ring()
+    esc = EscapeSkill(LIM, 0.80)
+    esc.sight.xy = PEN_C
+    inp = make_input(at=(0.0, 0.0, 0.0), snap=costs.snap, map_ok=True)
+    costs = inp.costs
+    assert costs is not None
+    t = time.perf_counter()
+    p = pass_plan(LIM, (0.0, 0.0, 0.0), PEN_C, None, costs, lambda q: esc._opens(q, inp))  # pyright: ignore[reportPrivateUsage]
+    took = time.perf_counter() - t
+    assert p is not None and p.side == 1 and p.arc_deg == 165.0  # through the tunnel, as before the check
+    assert took < 0.1, f"{took * 1e3:.0f} ms"

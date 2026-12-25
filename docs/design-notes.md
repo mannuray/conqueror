@@ -5316,3 +5316,5 @@ fresh deep review and its fixes. Each change with a test seen failing first unle
 - **Designs for the owner:** `docs/superpowers/specs/2026-12-25-14-structure-design.md` (Spec 14 draft: EngineKit,
   Perception / World, ESCAPE phases, `/ai` words, Grid, a virtual-clock sim, bridge controllers, the robot profile)
   and the Mega Full profile decision (freeze it, recommended, or one core).
+- dev-uno merged into main 2026-12-25 (owner: "yes"). Pending: flash the bridge and the Uno and the stand / game
+  checks; the owner's answers on Spec 14 and the Mega Full profile.

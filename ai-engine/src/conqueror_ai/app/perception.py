@@ -22,6 +22,7 @@ from numpy.typing import NDArray
 
 from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.app.models import Models, ModelsDown
+from conqueror_ai.app.tick_gate import tick_gate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.depth import Seen
@@ -31,7 +32,7 @@ from conqueror_ai.domain.types import Detection, TelemSample
 from conqueror_ai.domain.vocabulary import Vocabulary
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Coroutine
+    from collections.abc import Coroutine
     from typing import Any
 
     from conqueror_ai.adapters.bridge_ws import BridgeLink
@@ -66,7 +67,6 @@ STALE_PICTURE_S = 0.5  # spec 7 §4: no driving on a stale map
 STALE_TELEM_S = 0.2
 FIRST_PICTURE_S = 5.0  # the camera stream may take this long to start
 PICTURE_WAIT_S = 0.2  # the picture loop waits this long for a picture before it looks at `stop` again
-GUARD_POLL_S = 0.002  # a picture waiting for a ticking skill looks again this often
 
 
 def map_state(now: float, t0: float, last_picture: float, last_telem: float) -> str | None:
@@ -123,22 +123,9 @@ class Perception:
         telemetry)."""
         self._lock = lock
 
-    @contextlib.asynccontextmanager
-    async def _guarded(self) -> AsyncGenerator[None]:
-        """The guard for a piece of code that does not await. While a skill ticks, the loop waits by polling
-        on the event loop - never in a thread: a thread holding it until the loop resumes would hang the
-        loop the moment a question takes it there (`with tick_lock`). The lock is only ever held by a thread
-        that lets go by itself, or by code on the event loop that does not await."""
-        lock = self._lock
-        if lock is None:
-            yield
-            return
-        while not lock.acquire(blocking=False):
-            await asyncio.sleep(GUARD_POLL_S)
-        try:
-            yield
-        finally:
-            lock.release()
+    def _guarded(self) -> contextlib.AbstractAsyncContextManager[None]:
+        """The guard for a piece of code that does not await: the tick gate on the World's lock (LLD §36)."""
+        return tick_gate(self._lock)
 
     def listen(self, fn: Callable[[], None]) -> None:
         """fn() right after each picture went into the World, before seeing (the game's person stream sends a

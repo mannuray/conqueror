@@ -147,7 +147,6 @@ def _pairwise(cells: Cells, targets: NDArray[np.bool_], t2: int, grid: _Grid) ->
 class Places:
     def __init__(self, places: Sequence[Place] = ()) -> None:
         self._places: list[Place] = list(places)
-        self.changed = False  # any change since the caller last cleared it
 
     def all(self) -> list[Place]:
         return list(self._places)
@@ -171,7 +170,6 @@ class Places:
             max((q.id for q in self._places), default=0) + 1, clean, round(float(mx), 2), round(float(my), 2)
         )
         self._places.append(p)
-        self.changed = True
         return p
 
     def rename(self, id: int, name: str) -> Place | Refusal:
@@ -181,14 +179,12 @@ class Places:
         for k, q in enumerate(self._places):
             if q.id == id:
                 self._places[k] = p = Place(id, clean, q.x_m, q.y_m)
-                self.changed = True
                 return p
         return Refusal(NO_SUCH)
 
     def unname(self, id: int) -> bool:
         before = len(self._places)
         self._places = [q for q in self._places if q.id != id]
-        self.changed |= len(self._places) != before
         return len(self._places) != before
 
     def go_spot(self, snap: MapSnapshot, place: Place, pose: Pose | None) -> tuple[float, float] | None:

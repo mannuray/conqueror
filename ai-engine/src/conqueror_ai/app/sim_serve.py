@@ -11,7 +11,7 @@ import json
 import random
 import threading
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,9 +23,10 @@ from websockets.uri import parse_uri
 
 from conqueror_ai.adapters.skill_link import End, SimCam, SkillEvent, SkillLink, Start
 from conqueror_ai.app.asker import quietly
-from conqueror_ai.app.perception import GUARD_POLL_S, task_failure
+from conqueror_ai.app.perception import task_failure
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
+from conqueror_ai.app.tick_gate import tick_gate
 from conqueror_ai.app.word_questions import answer, snapshot_of
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel, FloatArray
@@ -156,18 +157,8 @@ class SimPerception:
     def listen(self, fn: Callable[[], None]) -> None:
         self._listeners.append(fn)
 
-    @contextlib.asynccontextmanager
-    async def _guarded(self) -> AsyncGenerator[None]:
-        lock = self._lock
-        if lock is None:
-            yield
-            return
-        while not lock.acquire(blocking=False):  # as Perception: never block the event loop
-            await asyncio.sleep(GUARD_POLL_S)
-        try:
-            yield
-        finally:
-            lock.release()
+    def _guarded(self) -> contextlib.AbstractAsyncContextManager[None]:
+        return tick_gate(self._lock)  # as Perception: never block the event loop
 
     def start(self, stop: asyncio.Event) -> None:
         self.tasks = [asyncio.create_task(self._ticks(stop))]

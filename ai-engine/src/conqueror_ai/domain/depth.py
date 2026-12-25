@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from numpy.typing import NDArray
 
-from conqueror_ai.domain.camera import CameraModel, FloatArray, undistorted_grid
+from conqueror_ai.domain.camera import FAR_M, NEAR_M, CameraModel, FloatArray, undistorted_grid
 from conqueror_ai.domain.config_types import (  # the settings types, still importable from here
     DepthSettings as DepthSettings,
 )
@@ -45,6 +45,14 @@ def _fit(x: FloatArray, y: FloatArray) -> tuple[float, float, float]:
     return p, q, 1.0 - float(np.sum(res**2)) / tot if tot > 0 else 0.0
 
 
+def _row_medians(vals: FloatArray, n: NDArray[np.intp]) -> FloatArray:
+    """Each row's median of its n valid values (the rest nan): nanmedian's answer without its masked-array
+    path (~8 ms a VGA picture, review P2.3). The sort puts nan last."""
+    vals = np.sort(vals, axis=1)
+    r = np.arange(len(vals))
+    return (vals[r, (n - 1) // 2] + vals[r, n // 2]) / 2
+
+
 def depth_tilt_deg(cam: CameraModel, inv: FloatArray, offset_deg: float) -> float | None:
     """The camera's pitch (+ up) from the floor in a depth picture (relative inverse depth along the camera's
     axis), or None. Over a flat floor the inverse depth is a straight line in the undistorted image height
@@ -53,14 +61,15 @@ def depth_tilt_deg(cam: CameraModel, inv: FloatArray, offset_deg: float) -> floa
     col = min(w - 1, max(0, round(float(cam.cal.k[0, 2]))))
     c0, c1 = w // 4, 3 * w // 4
     _, yn, good = undistorted_grid(cam.cal)
-    rows = np.nonzero(cam.floor_mask()[:, col] & good[:, col])[0]
+    d = cam.expected_floor_depth()[:, col]  # floor_mask's rule on the one column used
+    rows = np.nonzero((d >= NEAR_M) & (d <= FAR_M) & good[:, col])[0]
     seg = inv[rows, c0:c1]
     ok = np.isfinite(seg) & (seg > 0)
-    enough = ok.sum(axis=1) >= (c1 - c0) // 2
+    n_ok = ok.sum(axis=1)
+    enough = n_ok >= (c1 - c0) // 2
     if int(enough.sum()) < MIN_ROWS:
         return None
-    with np.errstate(invalid="ignore"):
-        meds = np.nanmedian(np.where(ok, seg, np.nan)[enough], axis=1)
+    meds = _row_medians(np.where(ok, seg, np.nan)[enough], n_ok[enough])
     x, y = yn[rows[enough], col], meds
     p, q, _ = _fit(x, y)
     res = y - (p * x + q)
@@ -122,16 +131,14 @@ class DepthScaler:
         self.stride = stride  # fit on every stride-th floor pixel each way: as good, ~10x less work
 
     def fit(self, cam: CameraModel, inv: FloatArray) -> ScaledDepth | None:
-        norms = cam.ray_norms()
-        good = np.isfinite(inv) & (inv > 0)
-        use = cam.floor_mask() & good & np.isfinite(norms)
-        thin = np.zeros_like(use)
-        thin[:: self.stride, :: self.stride] = True
-        use &= thin
+        s = self.stride  # thinned first: every stride-th pixel each way, the same pixels in the same order
+        norms_s, inv_s = cam.ray_norms()[::s, ::s], inv[::s, ::s]
+        exp_s = cam.expected_floor_depth()[::s, ::s]
+        use = (exp_s >= NEAR_M) & (exp_s <= FAR_M) & np.isfinite(inv_s) & (inv_s > 0) & np.isfinite(norms_s)
         if int(use.sum()) < self.min_pixels:
             return None
-        x = inv[use]
-        y = norms[use] / cam.expected_floor_depth()[use]  # 1 / axis depth
+        x = inv_s[use]
+        y = norms_s[use] / exp_s[use]  # 1 / axis depth
         a, c, _ = _fit(x, y)
         res = y - (a * x + c)
         keep = np.abs(res) <= 3 * max(float(res.std()), 1e-12)
@@ -140,6 +147,8 @@ class DepthScaler:
         a, c, r2 = _fit(x[keep], y[keep])
         if a <= 0 or r2 < MIN_SCALE_R2:
             return None
+        norms = cam.ray_norms()
+        good = np.isfinite(inv) & (inv > 0)
         with np.errstate(divide="ignore", invalid="ignore"):
             den = a * inv + c
             rng = np.where(good & (den > 0) & np.isfinite(norms), norms / den, np.inf)

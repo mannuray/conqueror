@@ -39,6 +39,10 @@ class LookedFloor:
 
     cells: set[Cell] = field(default_factory=set[Cell])
 
+    def __deepcopy__(self, memo: dict[int, object]) -> LookedFloor:
+        """The cells are plain int pairs: a copy of the set is a deep copy (a question's copy, LLD §36)."""
+        return LookedFloor(set(self.cells))
+
     def mark(self, at: XYTh, pan_deg: float, cam_x_m: float) -> None:
         """One still picture: the camera at the lens (cam_x_m ahead of the tank's centre), its axis pan_deg
         from the tank's heading (pan = -bearing, + right); its near view is looked at."""
@@ -112,6 +116,10 @@ class VisitLog:
     """Where the tank has been (wander's novelty): a visit cell -> when it was last there."""
 
     visits: dict[Cell, float] = field(default_factory=dict[Cell, float])
+
+    def __deepcopy__(self, memo: dict[int, object]) -> VisitLog:
+        """Cells and times are plain values: a copy of the dict is a deep copy (LLD §36)."""
+        return VisitLog(dict(self.visits))
 
     @staticmethod
     def key(p: XY) -> Cell:

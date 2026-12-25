@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.app import paths
+from conqueror_ai.app.tick_gate import tick_gate
 from conqueror_ai.domain.depth import MapSettings
 from conqueror_ai.domain.home import KEEP_PER_WORD, Home
 from conqueror_ai.domain.memory import ThingMemory
@@ -95,7 +96,8 @@ class HomeKeeper:
         self.places = Places()  # the names on the map (LLD §23.3); a home's come back in load()
         self._earlier: Home | None = None
         self._saved_s = -math.inf  # when a move last saved the home (HOME_SAVE_S)
-        self._next: Home | None = None  # the newest home waiting for the writer
+        self._want = False  # a save asked for, not yet begun by the writer
+        self._at_gate = False  # the writer waits for the skill's tick (not writing)
         self._task: asyncio.Task[None] | None = None  # the writer: one save at a time, off the loop
 
     def store(self) -> HomeStore:
@@ -131,32 +133,41 @@ class HomeKeeper:
 
     def save_soon(self) -> None:
         """Save in a worker thread (compress + fsync took 7-35 ms on the event loop). One write at a time; a
-        newer home waiting replaces an older one, so the file ends as the newest. The live memory is pruned
-        as the saved copy is, between the skill's ticks, with or without a home."""
-        memory = self.world.memory
-        with self.tick_lock:
-            memory.keep_only(memory.kept(None, KEEP_PER_WORD))
-        home = self._now()
-        if home is None:
-            return
-        self._next = home
+        save asked while one is on is made after it, of the newest home, so the file ends as the newest. The
+        live memory is pruned as the saved copy is, between the skill's ticks - waiting at the tick gate, so
+        a slow or hung tick never freezes the loop (LLD §36) - with or without a home."""
+        self._want = True
         if self._task is None or self._task.done():
             self._task = asyncio.get_running_loop().create_task(self._writer())
 
     async def _writer(self) -> None:
-        while (home := self._next) is not None:
-            self._next = None
-            assert self.home is not None
-            print(await asyncio.to_thread(save_home, self.store(), self.home, home))
+        while self._want:
+            self._want = False
+            self._at_gate = True
+            try:
+                async with tick_gate(self.tick_lock):
+                    memory = self.world.memory
+                    memory.keep_only(memory.kept(None, KEEP_PER_WORD))
+            finally:
+                self._at_gate = False
+            home = self._now()
+            if home is not None:
+                assert self.home is not None
+                print(await asyncio.to_thread(save_home, self.store(), self.home, home))
 
     async def finish(self) -> None:
         """The session's last save, after a write in flight (the helper is stopping). A second cancel while
-        waiting for that write still saves, then goes on (review 2026-12-15; main's save was synchronous)."""
+        waiting for that write still saves, then goes on (review 2026-12-15; main's save was synchronous).
+        A writer still waiting for the skill's tick is cancelled: a hung tick never holds up the end (§36)."""
         cancelled = False
         if self._task is not None and not self._task.done():
-            self._next = None
+            self._want = False
             try:
-                await asyncio.shield(self._task)
+                if self._at_gate:
+                    self._task.cancel()
+                    await asyncio.wait([self._task])
+                else:
+                    await asyncio.shield(self._task)
             except asyncio.CancelledError:
                 cancelled = True
             except Exception as e:  # save_home says OSError; anything else is said here (review 2026-12-24)

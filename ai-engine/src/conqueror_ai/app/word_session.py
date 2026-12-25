@@ -96,14 +96,14 @@ class WordSession:
     # ---- the bridge's messages
     async def start(self, ev: Start) -> None:
         if self.gates.learning():  # checked before the teach (7056)
-            await quietly(self.link.failed(ev.id, "learning", ev.thing or ""))
+            await self._refuse(ev, "learning")
             return
-        if self._word is not None:  # one word at a time
+        if self._word is not None:  # one word at a time: not on the feed, it would hide the running word
             await quietly(self.link.failed(ev.id, "stale", ev.thing or ""))
             return
         call = self._call(ev)
         if isinstance(call, str):  # before any frame: the lease's first v 0 would be one
-            await quietly(self.link.failed(ev.id, call, ev.thing or ""))
+            await self._refuse(ev, call)
             return
         driver = LeaseDriver(self.link, ev.id)
         keep = asyncio.Event()
@@ -114,6 +114,14 @@ class WordSession:
             a, c = call.area_m, call.centre
             self.publisher.set_area((c[0], c[1], a) if a is not None and c is not None else None)
         self._word = w
+
+    async def _refuse(self, ev: Start, reason: str) -> None:
+        """A word refused before it starts: the tank hears why, and so does /ai (review 2026-12-25: it said
+        nothing while /logo showed the code)."""
+        await quietly(self.link.failed(ev.id, reason, ev.thing or ""))
+        if self.publisher is not None:
+            self.publisher.word(ev.skill, ev.thing, ev.id)
+            self.publisher.ended(reason)
 
     def _call(self, ev: Start) -> SkillCall | str:
         call = skill_call(ev, self.world.book, self.names(), self.places)

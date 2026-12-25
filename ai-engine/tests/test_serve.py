@@ -41,6 +41,7 @@ from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.places import Place
 from conqueror_ai.domain.types import ObjectEstimate, Pose
 from conqueror_ai.domain.vocabulary import Vocabulary, Word
+from conqueror_ai.generated.logo_wire import REASON_TEXT
 from tests.fake_bridge import FakeBridge
 from tests.test_drive_app import stored_home
 from tests.test_world import world
@@ -623,6 +624,23 @@ async def test_unknown_thing_fails_without_frames(bridge: FakeBridge) -> None:
         ]
         await asyncio.sleep(0.1)
         assert msgs(bridge, "skill_drive") == [] and maker.calls == []
+    finally:
+        await s.close()
+
+
+async def test_a_word_refused_at_its_start_reaches_the_feed(bridge: FakeBridge) -> None:
+    """Review 2026-12-25 (open from §317): a word refused before it starts (unknown thing, no place,
+    learning, no depth) said nothing on /ai while /logo showed the code. The feed now says why - except "one
+    word at a time", which would hide the running word."""
+    server = FeedServer("127.0.0.1", 0)
+    pub = FeedPublisher(server, NAMES.page_list)
+    s = await serving(bridge, Maker(), feed=(server, pub))
+    try:
+        await bridge.to_skill_server({"t": "skill_start", "id": 10, "skill": "find", "thing": "dragon"})
+        await until(lambda: len(msgs(bridge, "skill_failed")) == 1)
+        status = pub.greeting()[0]
+        assert status["state"] == "failed" and status["id"] == 10
+        assert status["say"] == REASON_TEXT["unknown_thing"].format(thing="dragon")
     finally:
         await s.close()
 

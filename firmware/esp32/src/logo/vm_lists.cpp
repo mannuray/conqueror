@@ -167,6 +167,8 @@ void VmOps::listWord(Vm& vm, Builtin b) {
   const bool joins = b == Builtin::kList || b == Builtin::kSentence;  // they read no list input
   in.list = n == 2 && !joins ? in.y : in.x;                             // the others' list is the last input
   in.count = isList(in.list) ? ListView(*vm.m_p, vm.m_pool, in.list).count() : 0;
+  vm.m_walked += in.count;
+  vm.m_slice_walk += in.count;
   vm.m_hold = kEmptyList;
   Build bd{*vm.m_p, vm.m_pool, vm.m_roots, vm.m_hold, vm.m_part};
   Value out;

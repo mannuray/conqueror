@@ -78,6 +78,10 @@ class Vm {
   int32_t round() const;      // REPCOUNT of the innermost running REPEAT / FOREVER, 0 outside any
   bool sensorRead() const { return m_sensor_read; }  // a sensor or RANDOM was read (planned path uncertain)
   uint32_t executed() const { return m_executed; }
+  // Review 2026-12-25: list cells walked by list words since load (they walk their list to count it); the slice
+  // budget charges one instruction per kWalkPerStep of them.
+  static constexpr uint32_t kWalkPerStep = 32;
+  uint32_t walked() const { return m_walked; }
   // Run-time errors from the host (an effect refused at run time: ranges, types, arc too tight).
   void fail(uint16_t code, const DiagArg* a, uint8_t n);
   // The result of the last effect (kAsk), which the next kResume pushes. A question is a read of the world: the
@@ -130,6 +134,8 @@ class Vm {
   bool m_sensor_read = false;
   uint32_t m_rng = 1;
   uint32_t m_executed = 0;
+  uint32_t m_walked = 0;
+  uint32_t m_slice_walk = 0;  // cells walked this slice, not yet charged
   VmStatus m_signal = VmStatus::kYield;
   VmStatus m_done = VmStatus::kYield;  // kHalt / kStop / kError once finished
   Value m_stack[kMaxValues];

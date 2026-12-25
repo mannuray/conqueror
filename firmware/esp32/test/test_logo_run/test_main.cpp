@@ -546,6 +546,25 @@ void test_a_live_list_bigger_than_the_pool_ends_7035() {
   TEST_ASSERT_EQUAL(7035, g_last.code);
 }
 
+// Review 2026-12-25 (bridge-core F3): list words walk their list, and the slice budget now charges for it (one
+// unit per kWalkPerStep cells) - a big list can no longer hold the link task for seconds in one tick.
+void test_list_walking_is_charged_to_the_slice() {
+  TEST_ASSERT_TRUE(load("TO GROW :n :xs IF :n = 0 [ OUTPUT :xs ] OUTPUT GROW :n - 1 FPUT :n :xs END\n"
+                        "TO POKE :k :xs IF :k = 0 [ OUTPUT 0 ] IF EMPTY? :xs [ BEEP ] OUTPUT POKE :k - 1 :xs END\n"
+                        "SAY POKE 300 GROW 3000 [ ]"));
+  uint32_t most = 0;
+  for (int i = 0; i < 400000 && g_rc.state() != RunState::kEnded; ++i) {
+    const uint32_t before = g_vm.walked();
+    g_last = g_rc.tick(g_tel, g_now);
+    const uint32_t step = g_vm.walked() - before;
+    if (step > most) most = step;
+    g_now += 2;
+  }
+  TEST_ASSERT_EQUAL(0, g_last.code);
+  // a slice: 500 units x 32 cells, plus the one list word that crossed the line (at most 3000 cells)
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32(500u * Vm::kWalkPerStep + 3001u, most);
+}
+
 void test_launch_and_main_keep_their_lists_through_a_collection() {  // Review Focus 2
   static Cell cells[40];
   static ListPool pool(cells, 40);
@@ -697,6 +716,7 @@ int main(int, char**) {
   RUN_TEST(test_stop_during_foreach_ends_7040);
   RUN_TEST(test_garbage_every_tick_never_runs_out);
   RUN_TEST(test_a_live_list_bigger_than_the_pool_ends_7035);
+  RUN_TEST(test_list_walking_is_charged_to_the_slice);
   RUN_TEST(test_launch_and_main_keep_their_lists_through_a_collection);
   RUN_TEST(test_stop_during_map_then_a_new_run_starts_with_an_empty_pool);
   RUN_TEST(test_answer_list_built_in_pool);

@@ -10,9 +10,10 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 from conqueror_ai.domain.broken import Broken
-from conqueror_ai.domain.drive.clock import SkillClock
+from conqueror_ai.domain.drive.clock import Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, roll_out
@@ -278,6 +279,10 @@ def area_of(inp: SkillInput) -> tuple[float | None, XY | None]:
     return (None, None) if a is None else (a[2], (a[0], a[1]))
 
 
+class _Ticks(Protocol):
+    def tick(self, now_s: float, inp: SkillInput) -> SkillOut: ...
+
+
 class _Base:
     """The ramp, the clock, the endings and a spin to a heading, shared by the three skills."""
 
@@ -289,9 +294,26 @@ class _Base:
         self.clock = SkillClock(self.lim)  # the ramp by the real time between ticks (review 2026-12-14 B2)
         self._pan: float | None = None
 
-    def _clock(self, now_s: float, inp: SkillInput) -> None:
+    def _clock(self, now_s: float, inp: SkillInput) -> SkillOut | None:
+        """The tick's clock and the stale rule (LLD §30.1, review 2026-12-25 P1.3): None - go on; else the
+        tick's out (a stale map: stop at once, STALE_GIVE_UP_S of it ends stale). Stale ticks are not unseen
+        time: the person is unseen only while the tank could see. The skills inside get the stale ticks too
+        (their output dropped): they stop and keep time, so they start again from standing, never lost for
+        the stall."""
         self.clock.tick(now_s)  # ticks come per picture: ramp by the real time, a stall as MAX_TICK_S ...
+        seeing = self.clock.seeing(now_s, inp.map_ok)
+        if seeing == Seeing.GIVE_UP:
+            return self._end(Result.STALE)  # the runner says why (the perception state)
+        if seeing == Seeing.STOP:
+            for inner in self._inner():
+                inner.tick(now_s, inp)
+            return self._halt()
         self.sight.update(inp, self.clock.gap_s, abs(self.cmd.w_dps) > GATE_DPS)  # ... unseen time all of it
+        return None
+
+    def _inner(self) -> list[_Ticks]:
+        """The skills this one drives through now (none here)."""
+        return []
 
     def _out(self, want: Command, cam: tuple[float, float] | None = None) -> SkillOut:
         self.cmd = self.clock.ramp(self.cmd, want)
@@ -355,7 +377,8 @@ class FaceSkill(_Base):
         self._t0: float | None = None
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
-        self._clock(now_s, inp)
+        if (stale := self._clock(now_s, inp)) is not None:
+            return stale
         if self._t0 is None:
             self._t0 = now_s
         at = inp.at
@@ -480,7 +503,8 @@ class OrbitSkill(_Base):
         self.state = "pass"
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
-        self._clock(now_s, inp)
+        if (stale := self._clock(now_s, inp)) is not None:
+            return stale
         at = inp.at
         if at is None or self.sight.xy is None:
             return self._halt()
@@ -635,7 +659,8 @@ class EscapeSkill(_Base):
         self._orbit: OrbitSkill | None = None
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
-        self._clock(now_s, inp)
+        if (stale := self._clock(now_s, inp)) is not None:
+            return stale
         at = inp.at
         if at is None:
             return self._halt()
@@ -654,6 +679,10 @@ class EscapeSkill(_Base):
         if self.state == "pass":
             return self._passing(now_s, at, inp)
         return self._search(now_s, at, inp)
+
+    def _inner(self) -> list[_Ticks]:
+        inner: list[_Ticks | None] = [self._watch, self._run, self._face, self._orbit]
+        return [s for s in inner if s is not None]
 
     def _start(self, now_s: float, at: XYTh, inp: SkillInput) -> SkillOut:
         """Decides only on a fresh sighting in view (it must know where they are); without one it stands still
@@ -956,8 +985,12 @@ class FollowSkill(_Base):
             replace(self.lim, slow_from_m=FOLLOW_SLOW_FROM_M), spin_from_deg=FOLLOW_SPIN_FROM_DEG
         )
 
+    def _inner(self) -> list[_Ticks]:
+        return [] if self._route is None else [self._route]
+
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
-        self._clock(now_s, inp)
+        if (stale := self._clock(now_s, inp)) is not None:
+            return stale
         if self._t0 is None:
             self._t0 = now_s
         if now_s - self._t0 >= self.seconds - 1e-9:

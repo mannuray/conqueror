@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from conqueror_ai.domain.drive import game_skills
+from conqueror_ai.domain.drive.clock import STALE_GIVE_UP_S
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.game_skills import (
@@ -128,10 +129,12 @@ def play(
     hold_spins: bool = False,
     hide_until_s: float | None = None,
     walk_after_s: float = 0.0,
+    stale: tuple[int, int] | None = None,
 ) -> Play:
     """edge_clip: a person up to 35 deg beyond the view is seen cut by the picture's side edge (their box's
     bottom centre at the edge, so the bearing reads short); always_edge: every sighting says edge; walk: the
-    person's speed (m/s, x and y), from walk_after_s into the play."""
+    person's speed (m/s, x and y), from walk_after_s into the play; stale: the ticks [from, until) get map_ok
+    False (frozen telemetry, LLD §30.1)."""
     sim = SimRoom(boxes or [], walls_m=2.5)
     tank = SimTank(*start)
     out = Play()
@@ -188,7 +191,8 @@ def play(
         if given is not None and given.seen and given.t_us > 0:
             seen_t = given.t_us / 1e6  # the picture the bridge last saw them in
         vel = (walk if t > T0_S + walk_after_s - 1e-9 else (0.0, 0.0)) if person is not None else None
-        inp = make_input(at=at, snap=snap, map_ok=True, sonar_m=sim.sonar(at), person=given, person_vel=vel)
+        ok = stale is None or not stale[0] <= len(out.cmds) < stale[1]
+        inp = make_input(at=at, snap=snap, map_ok=ok, sonar_m=sim.sonar(at), person=given, person_vel=vel)
         o = skill.tick(t, inp)
         goal = getattr(skill, "_goal", None)
         if isinstance(goal, tuple) and person is not None:
@@ -1214,6 +1218,7 @@ class Orbit:
     radii: list[float] = field(default_factory=lambda: list[float]())  # the centre's distance to the person
     gaps: list[float] = field(default_factory=lambda: list[float]())  # the body's side to the person
     swept: float = 0.0
+    cmds: list[Command] = field(default_factory=lambda: list[Command]())
 
 
 def drive_orbit(
@@ -1226,6 +1231,7 @@ def drive_orbit(
     high: list[tuple[float, float]] | None = None,
     walk: XY = (0.0, 0.0),
     walk_after_s: float = 0.0,
+    stale: tuple[int, int] | None = None,
 ) -> Orbit:
     """OrbitSkill on the sim tank, starting on the circle facing along it, the person still at `person`; the
     estimates carry seeded range noise, the velocity seeded noise; `high`: marks on the map."""
@@ -1253,8 +1259,10 @@ def drive_orbit(
         moving = walk if walking else (0.0, 0.0)
         vel = (moving[0] + float(rng.normal(0.0, vel_noise)), moving[1] + float(rng.normal(0.0, vel_noise)))
         snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
-        inp = make_input(at=at, snap=snap, map_ok=True, person=est, person_vel=vel)
+        ok = stale is None or not stale[0] <= len(out.cmds) < stale[1]
+        inp = make_input(at=at, snap=snap, map_ok=ok, person=est, person_vel=vel)
         r = o.tick(t, inp)
+        out.cmds.append(r.cmd)
         out.radii.append(math.dist(at[:2], person))
         out.gaps.append(math.dist(at[:2], person) - LIM.body_half_w_m)
         if r.result is not None:
@@ -1349,3 +1357,87 @@ def test_orbit_aborts_when_they_step_into_the_arc() -> None:
     o = drive_orbit(PassPlan(c, r, 1, 120.0, (0.0, 0.0, 0.0)), c, walk=(-0.15, -0.20), walk_after_s=1.0)
     assert o.result == Result.NO_WAY and o.detail in ("the person is closing in", "the person is too near")
     assert min(o.gaps) >= PASS_M - PASS_NEAR_SPARE_M
+
+
+# ---- a stale map (review 2026-12-25 P1.3, LLD §30.1): stop at once, STALE after 2 s, on again when fresh
+
+STALE_TICKS = round(STALE_GIVE_UP_S / LIM.dt_s)
+
+
+def _game_run(name: str, stale: tuple[int, int] | None = None) -> tuple[Result | None, list[Command]]:
+    """Each game skill in a run that is moving a few ticks in (the same run up to the stale ticks)."""
+    if name == "orbit":
+        r = PASS_M + LIM.body_half_w_m
+        o = drive_orbit(PassPlan((1.0, 0.0), r, 1, 90.0, (1.0, -r, -math.pi / 2)), (1.0, 0.0), stale=stale)
+        return o.result, o.cmds
+    if name == "face":
+        p = play(FaceSkill(LIM), at_bearing(1.0, 60.0), pan=-35.0, stale=stale)
+    elif name == "escape":
+        p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=40.0, stale=stale)
+    else:
+        p = play(FollowSkill(LIM, 20.0, 1.0), (2.0 + FRONT_M, 0.0), limit_s=25.0, stale=stale)
+    return p.result, p.cmds
+
+
+def _moving_tick(cmds: list[Command]) -> int:
+    """A tick that moves after a tick that moved: a stale map from here must stop a moving tank."""
+    return next(k for k in range(1, len(cmds)) if cmds[k] != STOP and cmds[k - 1] != STOP)
+
+
+@pytest.mark.parametrize("name", ["face", "orbit", "escape", "follow"])
+def test_a_game_skill_stops_at_once_on_a_stale_map_and_ends_stale_after_2_s(name: str) -> None:
+    _, fresh = _game_run(name)
+    k = _moving_tick(fresh)
+    result, cmds = _game_run(name, stale=(k, 10_000))
+    assert cmds[k] == STOP  # the first stale tick
+    assert all(c == STOP for c in cmds[k:])
+    assert result == Result.STALE
+    assert abs((len(cmds) - 1 - k) - STALE_TICKS) <= 1
+
+
+@pytest.mark.parametrize("name", ["face", "orbit", "escape", "follow"])
+def test_a_game_skill_goes_on_when_the_map_is_fresh_again_within_2_s(name: str) -> None:
+    _, fresh = _game_run(name)
+    k = _moving_tick(fresh)
+    back = k + STALE_TICKS // 2
+    result, cmds = _game_run(name, stale=(k, back))
+    assert all(c == STOP for c in cmds[k:back])
+    assert result != Result.STALE
+    assert any(c != STOP for c in cmds[back:])
+
+
+def _fast_tick(cmds: list[Command], states: list[str], state: str) -> int:
+    """The tick at the top forward speed in `state` (after a tick that moved too)."""
+    ks = [k for k in range(1, len(cmds)) if states[k] == state and cmds[k - 1] != STOP]
+    return max(ks, key=lambda k: cmds[k].v_cms)
+
+
+@pytest.mark.parametrize("name", ["follow", "escape"])
+def test_after_a_stale_map_the_run_starts_again_from_standing(name: str) -> None:
+    """The route a game skill drives is stopped too while the map is stale: no jump back to its old speed."""
+
+    def run(stale: tuple[int, int] | None = None) -> Play:
+        if name == "follow":
+            return play(FollowSkill(LIM, 20.0, 1.0), (2.5 + FRONT_M, 0.0), limit_s=25.0, stale=stale)
+        return play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=40.0, stale=stale)
+
+    fresh = run()
+    k = _fast_tick(fresh.cmds, fresh.states, "follow" if name == "follow" else "run")
+    g = game_limits(LIM)
+    step = g.v_min_cms + g.dv_cms_per_s * LIM.dt_s + 1e-6  # from standing: v_min, then one ramp step
+    assert fresh.cmds[k].v_cms > step  # the precondition: it was going faster than that
+    back = k + 10  # a second stale
+    p = run((k, back))
+    assert all(c == STOP for c in p.cmds[k:back])
+    assert len(p.cmds) > back and abs(p.cmds[back].v_cms) <= step
+
+
+def test_a_stale_map_while_watching_is_not_unseen_time() -> None:
+    """ESCAPE watching (its FACE inside): 1.5 s of stale map, then a fresh tick with no new sighting yet -
+    not lost (the person is unseen only while the tank could see)."""
+    person = at_bearing(1.5, 0.0)
+    fresh = play(EscapeSkill(LIM, 0.80), person, limit_s=3.0)
+    k = next(i for i in range(5, len(fresh.states)) if fresh.states[i] == "watch")
+    back = k + 15
+    p = play(EscapeSkill(LIM, 0.80), person, limit_s=6.0, stale=(k, back), hide_from_s=T0_S + k * LIM.dt_s)
+    assert len(p.cmds) > back + 1 or p.result != Result.LOST, (len(p.cmds), back, p.result)

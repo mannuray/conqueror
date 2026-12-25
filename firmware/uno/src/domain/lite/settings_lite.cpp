@@ -47,6 +47,9 @@ bool SettingsLite::load(uint8_t (*read)(uint16_t)) {
   SettingsLite loaded;
   loaded.defaults();  // fields not in an older block keep their defaults (plan J)
   memcpy(&loaded.m_s, buf + 1, stored);
+  // Deep review 2026-12-25: the stop / slow order is checked on the loaded pair - stop (id 11) is replayed first, so
+  // it may not be measured against the default slow; slow (id 12) is then checked against the loaded stop.
+  m_s.obstacle_slow = 255;
   for (uint16_t id = 0; id < 256; ++id) {  // every id the Lite knows (no table: RAM is tight)
     int32_t v = 0;
     const uint8_t i8 = static_cast<uint8_t>(id);

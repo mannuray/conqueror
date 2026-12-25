@@ -94,6 +94,23 @@ void test_settings_round_trip_through_eeprom_block() {
   TEST_ASSERT_EQUAL_UINT16(4000, b.values().heading_kp_milli);
 }
 
+// Deep review 2026-12-25: a saved stop / slow pair beyond the defaults (stop 60, slow 100) loads - the order is
+// checked on the loaded pair, not the stored stop against the default slow (that wiped every setting at boot).
+void test_a_saved_stop_above_the_default_slow_loads() {
+  SettingsLite a;
+  a.defaults();
+  TEST_ASSERT_EQUAL(proto::AckStatus::kOk, a.set(id(proto::SettingId::kObstacleSlow), 100));
+  TEST_ASSERT_EQUAL(proto::AckStatus::kOk, a.set(id(proto::SettingId::kObstacleStop), 60));
+  a.set(id(proto::SettingId::kPanTrim), -50);
+  memset(g_mem, 0xFF, sizeof g_mem);
+  a.encode(g_mem + SettingsLite::kAddr);
+  SettingsLite b;
+  TEST_ASSERT_TRUE(b.load(rd));
+  TEST_ASSERT_EQUAL_UINT8(60, b.values().obstacle_stop);
+  TEST_ASSERT_EQUAL_UINT8(100, b.values().obstacle_slow);
+  TEST_ASSERT_EQUAL_INT16(-50, b.values().pan_trim);
+}
+
 void test_settings_garbage_eeprom_gives_defaults() {
   SettingsLite s;
   memset(g_mem, 0xA5, sizeof g_mem);  // someone else's bytes (ELEGOO / full firmware layout)
@@ -202,6 +219,7 @@ int main() {
   RUN_TEST(test_lite_obstacle_stop_stays_below_slow);
   RUN_TEST(test_settings_unknown_id_is_unavailable);
   RUN_TEST(test_settings_round_trip_through_eeprom_block);
+  RUN_TEST(test_a_saved_stop_above_the_default_slow_loads);
   RUN_TEST(test_settings_garbage_eeprom_gives_defaults);
   RUN_TEST(test_settings_out_of_range_block_gives_defaults);
   RUN_TEST(test_settings_track_balance_range);

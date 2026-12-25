@@ -221,9 +221,96 @@ void test_a_done_turn_saves_the_learned_coast() {
   for (int i = 0; i < 30 && mc->active(); ++i) yawFrame(8990, 0, t += 20);  // glided 2.9°, stopped
   TEST_ASSERT_FALSE(mc->active());
   TEST_ASSERT_TRUE(has(3, "primitive_done"));
+  TEST_ASSERT_EQUAL(56, mc->coastMs());  // (3 x 60 + 44 + 2) / 4, in use at once
+  // R39.1: written to flash later, when the tank is idle and the save gap has passed - not under the next primitive
+  TEST_ASSERT_EQUAL(0, static_cast<int>(fakes::world().saved_coast.size()));
+  mc->tick(app::MotionController::kLearnedSaveGapMs);
   TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_coast.size()));
-  TEST_ASSERT_EQUAL(56, fakes::world().saved_coast[0]);  // (3 x 60 + 44 + 2) / 4
-  TEST_ASSERT_EQUAL(56, mc->coastMs());
+  TEST_ASSERT_EQUAL(56, fakes::world().saved_coast[0]);
+}
+
+namespace {
+uint32_t doneTurn(uint32_t t) {  // a 90° turn cut at 87° turning 65 °/s that glides 2.9°: a coast reading of 44 ms
+  mc->onTurn(3, 1, P("{\"t\":\"turn\",\"by\":90,\"speed\":40,\"id\":1}"), t);
+  yawFrame(8700, 650, t += 20);
+  for (int i = 0; i < 30 && mc->active(); ++i) yawFrame(8990, 0, t += 20);
+  TEST_ASSERT_FALSE(mc->active());
+  yawFrame(0, 0, t += 20);  // the next turn starts from 0°
+  return t;
+}
+}  // namespace
+
+// R39.1 (review P2.4): many turns in a row write the learned coast at most once per save gap; the last value is the
+// one saved, and the value in RAM changes at once after each turn.
+void test_many_turns_write_the_coast_at_most_once_per_gap() {
+  syncedWithEncoders();
+  const uint32_t gap = app::MotionController::kLearnedSaveGapMs;
+  uint32_t t = 100;
+  uint16_t before = mc->coastMs();
+  for (int i = 0; i < 4; ++i) {
+    t = doneTurn(t);
+    mc->tick(t);
+    TEST_ASSERT_TRUE(mc->coastMs() < before);  // learned at once
+    before = mc->coastMs();
+  }
+  TEST_ASSERT_EQUAL(0, static_cast<int>(fakes::world().saved_coast.size()));
+  mc->tick(gap);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_coast.size()));
+  TEST_ASSERT_EQUAL(mc->coastMs(), fakes::world().saved_coast[0]);
+  t = gap + 100;
+  for (int i = 0; i < 4; ++i) mc->tick(t = doneTurn(t));
+  mc->tick(gap + gap / 2);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_coast.size()));  // still inside the gap
+  mc->tick(2 * gap);
+  TEST_ASSERT_EQUAL(2, static_cast<int>(fakes::world().saved_coast.size()));  // the changed value, eventually
+  TEST_ASSERT_EQUAL(mc->coastMs(), fakes::world().saved_coast[1]);
+  mc->tick(4 * gap);
+  TEST_ASSERT_EQUAL(2, static_cast<int>(fakes::world().saved_coast.size()));  // unchanged: never written again
+}
+
+namespace {
+void encFrame(int32_t enc, int16_t pwm, uint32_t now) {
+  proto::TelemFastMsg f{};
+  f.enc_l = enc;
+  f.enc_r = enc;
+  f.pwm_l = pwm;
+  f.pwm_r = pwm;
+  uint8_t b[64];
+  const size_t n = cqtest::frame(f, 3, b);
+  unoSends(b, n, now);
+  mc->onTelemetry(now);
+}
+}  // namespace
+
+// R39.1: a learned roll-on is in use at once and written once the tank is idle and the gap has passed.
+void test_a_learned_roll_on_is_saved_later() {
+  syncedWithEncoders();
+  mc->onMove(3, 1, P("{\"t\":\"move\",\"dist_cm\":10,\"speed\":40,\"id\":1}"), 100);
+  uint32_t t = 100;
+  for (int32_t enc = 0; enc <= 1000 && mc->active(); enc += 50) encFrame(enc, 120, t += 20);
+  TEST_ASSERT_FALSE(mc->active());
+  encFrame(1000, 0, t += 20);
+  for (int i = 0; i < 20; ++i) encFrame(1150, 0, t += 20);  // rolled on 150 counts (~20 mm), settled
+  TEST_ASSERT_NOT_EQUAL(27, mc->rollMm());  // learned at once
+  TEST_ASSERT_EQUAL(0, static_cast<int>(fakes::world().saved_roll.size()));
+  mc->tick(app::MotionController::kLearnedSaveGapMs);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_roll.size()));
+  TEST_ASSERT_EQUAL(mc->rollMm(), fakes::world().saved_roll[0]);
+}
+
+// R39.1: a failed write is tried again after a whole gap, not every loop.
+void test_a_failed_learned_save_waits_a_whole_gap() {
+  syncedWithEncoders();
+  doneTurn(100);
+  const uint32_t gap = app::MotionController::kLearnedSaveGapMs;
+  fakes::world().save_ok = false;
+  mc->tick(gap);
+  fakes::world().save_ok = true;
+  mc->tick(gap + 2);
+  mc->tick(gap + gap / 2);
+  TEST_ASSERT_EQUAL(0, static_cast<int>(fakes::world().saved_coast.size()));
+  mc->tick(2 * gap);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_coast.size()));
 }
 
 void test_a_cancelled_turn_learns_nothing() {
@@ -356,6 +443,19 @@ logo::Action logoMove(int16_t cm) {
   a.dist_cm = cm;
   a.speed_pct = 40;
   return a;
+}
+
+// R39.1: never written while a program runs (its next primitive may start any moment) - after it ends.
+void test_the_learned_coast_waits_while_a_program_runs() {
+  logoHooks();
+  syncedWithEncoders();
+  doneTurn(100);
+  g_logo_fd = 3;
+  mc->tick(app::MotionController::kLearnedSaveGapMs + 10);
+  TEST_ASSERT_EQUAL(0, static_cast<int>(fakes::world().saved_coast.size()));
+  g_logo_fd = -1;
+  mc->tick(app::MotionController::kLearnedSaveGapMs + 20);
+  TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_coast.size()));
 }
 
 void test_logo_move_starts_without_a_reply_and_its_end_reaches_the_program() {
@@ -580,6 +680,10 @@ int main() {
   RUN_TEST(test_cancel_by_another_client_is_not_owner);
   RUN_TEST(test_a_done_turn_saves_the_learned_coast);
   RUN_TEST(test_a_cancelled_turn_learns_nothing);
+  RUN_TEST(test_many_turns_write_the_coast_at_most_once_per_gap);
+  RUN_TEST(test_the_learned_coast_waits_while_a_program_runs);
+  RUN_TEST(test_a_failed_learned_save_waits_a_whole_gap);
+  RUN_TEST(test_a_learned_roll_on_is_saved_later);
   RUN_TEST(test_begin_loads_the_gyro_scale_and_calib_shows_it);
   RUN_TEST(test_a_stop_from_another_device_holds_a_drive_rate_stream);
   RUN_TEST(test_logo_go_and_hold);

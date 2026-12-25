@@ -8,6 +8,7 @@
 
 #include <new>
 
+#include "app/bridge_wiring.h"
 #include "app/client_lifecycle.h"
 #include "app/command_router.h"
 #include "app/drive_controller.h"
@@ -31,8 +32,8 @@
 #include "core/ws_codec.h"
 #include "core/ws_json.h"
 #include "core/ws_json_skill.h"
-#include "ports/motion_store.h"
 #include "net/app_settings.h"
+#include "net/http_server.h"
 #include "net/log.h"
 #include "net/logo_worker.h"
 #include "net/psram.h"
@@ -93,16 +94,6 @@ void handleCommand(const LinkCommand& cmd, uint32_t now) {
   }
 }
 
-void telemetry(uint32_t now) {
-  const app::TelemetryPublisher::News news = g_tel.poll();  // td / tds to the clients that asked
-  if (news.fast) {
-    g_motion.onTelemetry(now);  // roll-on + the motion service step (50 Hz)
-    g_tel.afterFast();          // tf at 10 Hz
-  }
-  g_motion.tick(now);  // telemetry gap / drive_rate deadman
-  g_tel.tickTs(now);   // 1 Hz, also while the Uno is silent (body_offline)
-}
-
 void publishStatus() {
   LinkStatus s;
   s.state = g_owner.state();
@@ -131,16 +122,7 @@ void step(uint32_t now) {
   }
   LinkCommand cmd;
   while (xQueueReceive(g_queue, &cmd, 0) == pdTRUE) handleCommand(cmd, now);
-  g_drive.tick(now);  // owner from a new slow frame, the 5 s handback, silent clients
-  g_link.step(now);
-  core::LinkEvent ev{};
-  while (g_link.popEvent(ev)) g_events.route(ev, now);
-  g_game.tick(now);  // R34: the person estimate, the envelope, caught / held - before any DRIVE this loop
-  telemetry(now);
-  g_logo->tick(now);     // Plan N3: a running Tank Logo program's slice; Z2a: the lease deadman (SkillHub::tick)
-  g_router->skillServer().tick(logoThingsLock());  // the things list committed, the /ai pages told the feed's address
-  g_settings.tick(now);  // confirmations, WiFi results, restart
-  g_uno.tick(now);       // the next acked Uno request
+  app::stepAll(now);  // the controllers, in order (app/bridge_wiring.cpp, shared with the laptop's bridge)
   drainTx();
 }
 
@@ -156,183 +138,43 @@ void linkTask(void*) {
     if (now - last_publish >= 100) {
       last_publish = now;
       publishStatus();
+      wsKick();  // R39.3: a held message (a stuck client) tried again
     }
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(board::kLinkTickMs));
   }
 }
 
-// ---- wiring: the hooks between the controllers (captureless functions; no virtual, standard §1.1) ----
-void wireViews() {
-  g_tel.setViews({[] { return g_drive.ownerView(); }, [] { return g_motion.view(); }, [] { return !g_link.synced(); }});
-  app::MotionController::Hooks m;
-  m.claim = [](int fd, uint32_t now, bool moving) { return g_drive.claim(fd, now, moving); };
-  m.ota = [] { return g_drive.otaActive(); };
-  m.logo_fd = [] { return g_logo->fd(); };  // Plan N3: a running program is its page's primitive
-  m.logo_end = [](const core::PrimitiveEnd& e, uint32_t now) { g_logo->onPrimitiveEnd(g_game.filterEnd(e), now); };
-  m.logo_event = [](core::MotionEvent e, uint32_t now) { g_logo->onMotionEvent(e, now); };
-  m.lease_ok = [](int fd, int32_t id, uint32_t now) { return g_skills.leaseOk(fd, id, now); };  // Plan Z2a
-  g_motion.setHooks(m);
+uint32_t nowMs() { return millis(); }
+
+app::BridgeParts parts() {
+  app::BridgeParts b;
+  b.link = &g_link;
+  b.owner = &g_owner;
+  b.out = &g_out;
+  b.tel = &g_tel;
+  b.uno = &g_uno;
+  b.motion = &g_motion;
+  b.settings = &g_settings;
+  b.tank = &g_tank;
+  b.drive = &g_drive;
+  b.events = &g_events;
+  b.skills = &g_skills;
+  b.pages = &g_pages;
+  b.game = &g_game;
+  b.clients = &g_clients;
+  b.logo = g_logo;
+  b.router = g_router;
+  return b;
 }
 
-void wireEvents() {
-  app::UnoEventRouter::Sinks sinks{};
-  sinks.body_online = [](uint32_t now) {
-    g_drive.onSynced(true, now);
-    g_game.onBodyOnline(now);  // R34: a game arms again; no game: the envelope cleared (boot, Uno restart)
-  };
-  sinks.body_offline = [](uint8_t, int16_t, uint32_t now) {
-    g_motion.end(core::MotionEvent::kBodyOffline, now);
-    g_drive.onSynced(false, now);
-    g_uno.onBodyOffline();  // every waiting request answered (Review Focus 2)
-  };
-  sinks.uno_owner = [](uint8_t o, uint32_t now) { g_drive.onUnoOwner(o, now); };
-  sinks.body_restart = [](uint32_t now) { g_game.onBodyOnline(now); };  // R34 (review C1): its envelope is gone
-  sinks.button_press = [](uint32_t now) { g_settings.onButtonPress(now); };
-  sinks.motion_event = [](uint8_t e, uint32_t now) {
-    if (e == static_cast<uint8_t>(proto::EventKind::kStall) && g_game.onStall(now)) return;  // R34: caught
-    g_motion.end(e == static_cast<uint8_t>(proto::EventKind::kStall) ? core::MotionEvent::kBodyStall
-                                                                     : core::MotionEvent::kBodyEncoderFault, now);
-  };
-  sinks.ack_result = [](uint8_t seq, uint8_t status) { g_uno.onAck(seq, status); };
-  sinks.stop_result = [](uint8_t status) { g_uno.onStopResult(status); };
-  sinks.setting_value = [](uint8_t id, int32_t v) { g_uno.onSettingValue(id, v); };
-  sinks.alarm = [](uint8_t e, uint32_t now) {  // Plan N3: ends a running Tank Logo program
-    g_logo->onUnoAlarm(e == static_cast<uint8_t>(proto::EventKind::kBattCritical) ? logo::RunEvent::kBatteryLow
-                                                                                  : logo::RunEvent::kTilt, now);
-  };
-  g_events.setSinks(sinks);
-}
-
-bool standingStill() {  // the self-test needs a tank that is not driving
-  const core::TankSnapshot& s = g_link.snapshot();
-  return !g_motion.active() && g_owner.state() != core::LinkState::kWebDriving && !(s.slow_valid && s.slow.driving != 0);
-}
-
-bool queueSelfTest(int fd, int32_t id) {
-  core::AckedOp op;
-  op.kind = core::AckedOp::Kind::kSelfTest;
-  op.fd = fd;
-  op.id = id;
-  return g_uno.request(op);
-}
-
-void wireSettingsAndTank() {
-  app::SettingsController::Hooks s{};
-  s.motion_active = [] { return g_motion.active(); };
-  s.ota = [] { return g_drive.otaActive(); };
-  s.driver_fd = [] { return g_owner.driverFd(); };
-  s.send_calib = [](int fd) { g_motion.sendCalib(fd); };
-  s.queue_op = [](const core::AckedOp& op) { return g_uno.request(op); };
-  s.free_slots = [] { return g_uno.freeSlots(); };
-  s.set_cpm = [](uint16_t v) { return g_motion.setCpm(v); };  // review S-B3: MotionController saves its own
-  s.reset_cpm = [] { g_motion.resetCpm(); };
-  s.reset_roll = [] { g_motion.resetRoll(); };
-  s.set_gyro_scale = [](uint16_t v) { return g_motion.setGyroScale(v); };
-  s.set_game_cap = [](uint8_t p) { g_game.setCap(p); };
-  s.set_logo_lib = [](bool on) { return logoLibrarySet(on); };  // R37.1: the developer switch
-  s.logo_running = [] { return g_logo->running(); };
-  g_motion.setLogoLibSource(logoLibraryOn);
-  g_settings.setHooks(s);
-  g_tank.setSelfTestHooks({[] { return !g_link.synced(); }, [] { return !standingStill(); }, queueSelfTest});
-}
-
-// Plan N3 (Tank Logo LLD §20.5): the running program's hooks into the drive, the motion service and the Uno.
-void wireLogo() {
-  app::LogoController::Hooks h;
-  h.claim = [](int fd, uint32_t now) { return g_drive.claim(fd, now); };
-  h.keep = [](int fd, uint32_t now) { return g_owner.keepDriving(fd, now); };
-  h.ota = [] { return g_drive.otaActive(); };
+void wire() {  // R39.2: the one wiring, shared with the laptop's bridge
+  app::PlatformHooks h;
   h.take = logoTake;
-  h.start_motion = [](int fd, const logo::Action& a, uint32_t now, core::BridgeReason& why) {
-    return g_motion.startLogo(fd, a, now, why);
-  };
-  h.stop_tank = [](bool owns, uint32_t now) {
-    if (g_motion.active()) g_motion.end(core::MotionEvent::kCancel, now);  // STOPs only while its client owns it
-    if (owns) g_link.sendStop(now);  // R4.6: never a STOP for a phone or the IR remote that took over
-  };
-  h.release = [](int fd, uint32_t now) { g_drive.onRelease(fd, -1, now); };
-  h.uno_request = [](const core::AckedOp& op) { return g_uno.request(op); };
-  h.cpm = [] { return g_motion.cpm(); };
-  h.keep_go = [](uint32_t now) { g_motion.keepLogoGo(now); };
-  // Plan Z2a (bridge LLD R26.4): the skill's drive under the lease; the holder may move the camera until it ends.
-  h.start_skill = [](int fd, int32_t id, uint32_t now, core::BridgeReason& why) {
-    if (!g_motion.startSkill(fd, id, now, why)) return false;
-    g_owner.setLeaseHolder(g_skills.server());
-    return true;
-  };
-  h.end_skill = [](core::EndReason why, uint32_t now) {
-    g_owner.clearLeaseHolder();
-    g_motion.endSkill(why, now);  // a STOP while the program's phone owns the body; nothing if it already ended
-  };
-  h.game_start = [](bool game, uint32_t now) { return g_game.onRunStart(game, now); };  // R34
-  h.game_ready = [] { return g_game.ready(); };
-  h.game_caught = [] { return g_game.caught(); };
-  h.game_end = [](uint32_t now) { g_game.onRunEnd(now); };
-  h.game_backing = [](int16_t cm) { g_game.backing(cm); };
-  h.game_escaping = [](bool on) { g_game.escaping(on); };  // R34.16
-  h.game_cap = [] { return g_game.gameCap(); };
-  g_logo->setHooks(h);
-  g_logo->setSkillHub(&g_skills);
-  g_uno.setLogoDone([](uint8_t status) { g_logo->onUnoDone(status, millis()); });
-}
-
-bool gameEnvelope(uint8_t cap, uint8_t accel, uint8_t lock) {  // R34: through the Uno's acked queue
-  core::AckedOp op;
-  op.kind = core::AckedOp::Kind::kEnvelope;
-  op.a = cap;
-  op.r = accel;
-  op.g = lock;
-  op.fd = core::kGameClient;
-  return g_uno.request(op);
-}
-
-bool gameSound(uint8_t id) {
-  core::AckedOp beep;
-  beep.kind = core::AckedOp::Kind::kSound;
-  beep.a = id;
-  return g_uno.request(beep);
-}
-
-// Plan G1 (bridge LLD R34): game mode - the engine's person stream and seeing-test pass, the envelope through the
-// Uno's acked queue, caught / held / kept away, back_ok, the pages' game event; every DRIVE through its gate.
-void wireGame() {
-  app::GameController::Hooks g;
-  g.people = [] { return g_skills.people(); };
-  g.drive_gated = [] { return g_link.hasDriveGate(); };  // F2: no gate, no game
-  g.server = [] { return g_skills.server(); };
-  g.new_id = [] { return g_skills.newId(); };
-  g.event_seq = [] { return g_tel.nextEventSeq(); };
-  g.tank_ms = [] { return g_tel.tankMs(); };
-  g.queue_envelope = gameEnvelope;
-  g.queue_sound = gameSound;
-  g.skill_kept_away = [](uint32_t now) { g_logo->onKeptAway(now); };
-  g.skill_caught = [](uint32_t now) { g_logo->onCaught(now); };
-  g.motion_keep_away = [](uint32_t now) { g_motion.keepAway(now); };
-  g.end_run = [](uint16_t code, uint32_t now) { g_logo->endWith(code, now); };
-  g.roll_cm = [] { return static_cast<uint16_t>(g_motion.rollMm() / 10); };
-  g.sonar_mm = [] { return g_link.snapshot().fast.dist_mm; };
-  g_game.setHooks(g);
-  g_game.setOut(&g_out);
-  g_game.setCap(ports::loadGameCap());
-  g_link.setDriveGate(app::GameController::gateClamp, &g_game);
-  g_uno.setGameDone([](uint8_t status, bool on) { g_game.onEnvelopeDone(status, on, millis()); });
-  app::CommandRouter::GameHooks r;
-  r.on_stop = [](uint32_t now, bool press) { g_game.onStop(now, press); };
-  r.on_answer = [](int32_t id, int32_t value, uint32_t now) { g_game.onAnswer(id, value, now); };
-  r.on_person = [](const core::PersonEst& e, uint32_t now) { g_game.onPerson(e, now); };
-  r.on_page = [](int fd) { g_game.sendState(fd); };
-  g_router->setGameHooks(r);
-}
-
-// A socket's close, in this order: the engine's close holds a game (R34 S12, held until STOP); then a running skill
-// ends (7052, Plan Z2a) before the drive lets the client go; the /ai pages forget it.
-void wireClients() {
-  g_clients.onClose([](int fd, uint32_t now) {
-    if (fd >= 0 && fd == g_skills.server()) g_game.onEngineGone(now);
-  });
-  g_clients.onClose([](int fd, uint32_t now) { g_logo->onClientClose(fd, now); });
-  g_clients.onClose([](int fd, uint32_t now) { g_drive.onClientClose(fd, now); });
-  g_clients.onClose([](int fd, uint32_t) { g_pages.onClose(fd); });
+  h.now_ms = nowMs;  // start_motion: MotionController::startLogo
+  h.library_on = logoLibraryOn;
+  h.library_set = logoLibrarySet;
+  h.things_lock = logoThingsLock;
+  app::wireAll(parts(), h);
 }
 
 }  // namespace
@@ -349,12 +191,7 @@ void linkTaskStart(const char* (*camera_sensor)()) {
   g_router->setSkillHub(&g_skills);
   g_router->setAiPages(&g_pages);
   g_router->setClockUs([]() { return static_cast<uint64_t>(esp_timer_get_time()); });  // Plan Q1: pong
-  wireLogo();
-  wireGame();
-  wireViews();
-  wireEvents();
-  wireSettingsAndTank();
-  wireClients();
+  wire();
   g_log.add(core::LogKind::kBoot, static_cast<int32_t>(esp_reset_reason()), 0, "", 0, millis());
   g_uart.begin();
   g_queue = xQueueCreate(16, sizeof(LinkCommand));

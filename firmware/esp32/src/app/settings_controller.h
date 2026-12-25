@@ -37,6 +37,7 @@ class SettingsController {
   SettingsController(Replies& out, core::EventLog& log, const core::BodyLink& link)
       : m_out(out), m_log(log), m_link(link) {}
   void setHooks(const Hooks& h) { m_h = h; }
+  const Hooks& hooks() const { return m_h; }  // R39.2: the wiring pin test
   void onCommand(int fd, int32_t id, const core::WsCommand& c, uint32_t now);  // wifi_*, ap_password, setting, restart
   void onCalib(int fd, int32_t id, const core::WsCommand& c, uint32_t now);    // read / set / reset
   void onButtonPress(uint32_t now);

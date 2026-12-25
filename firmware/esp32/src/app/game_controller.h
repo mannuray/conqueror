@@ -50,6 +50,7 @@ class GameController {
   static constexpr uint16_t kGameRollCm = 12;  // the roll after a stop from the game's top speed (floor §265, owner §269 b)
 
   void setHooks(const Hooks& h) { m_h = h; }
+  const Hooks& hooks() const { return m_h; }  // R39.2: the wiring pin test
   void setOut(Replies* out) { m_out = out; }  // the engine's and the pages' messages
   void setCap(uint8_t pct) { m_cap = pct; }
   uint8_t cap() const { return m_cap; }

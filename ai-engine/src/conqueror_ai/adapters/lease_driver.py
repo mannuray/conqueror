@@ -3,10 +3,10 @@
 Every frame is a `skill_drive` carrying the skill's id, the same speed table as `DriveLink`. The lease ends
 from the tank's side (`skill_end`): `end(why)` then sets `refused` and nothing more is sent. The bridge ends
 a word whose frames stop (300 ms, 7052), so `run` sends the first frame (v 0) at once and repeats the
-engine's newest command every KEEP_S while it is fresh, at most one frame per MIN_GAP_S (a stop after
-motion sooner, but never two frames within STOP_GAP_S: the bridge admits 25 a second). A command that
-went stale is replaced by STOP frames (always safe) while the lease lives; a hung loop sends nothing and
-the bridge's deadman stops the tank."""
+engine's newest command every KEEP_S while it is fresh; a command that went stale is replaced by STOP frames
+(always safe) while the lease lives; a hung loop sends nothing and the bridge's deadman stops the tank. The
+pacing (one frame per MIN_GAP_S at most, a new command at once when the gap allows) is `frame_pacer`'s,
+shared with DriveLink (LLD §36)."""
 
 from __future__ import annotations
 
@@ -14,27 +14,24 @@ import asyncio
 import time
 from collections.abc import Callable
 
+from conqueror_ai.adapters.frame_pacer import FRESH_FOR_S as FRESH_FOR_S
+from conqueror_ai.adapters.frame_pacer import MIN_GAP_S as MIN_GAP_S
+from conqueror_ai.adapters.frame_pacer import STREAM_PER_S as STREAM_PER_S
+from conqueror_ai.adapters.frame_pacer import PacedFrames, PaceRule
 from conqueror_ai.adapters.skill_link import SkillLink
 from conqueror_ai.domain.drive.curves import STOP, Command
 from conqueror_ai.domain.drive.skill import Result
 
 KEEP_S = 0.1  # a frame at least this often (the bridge's deadman is 0.3 s), a held stop too
-MIN_GAP_S = 0.08  # at most ~12 frames a second, as DriveLink: the bridge refuses over 25 (ws_clients.h)
-FRESH_FOR_S = 0.5  # a moving command is repeated only this long; then STOP frames
-STREAM_PER_S = 25  # the bridge admits this many skill_drive frames a second, a v 0 frame too (ws_clients.cpp)
-STOP_GAP_S = 1.0 / STREAM_PER_S + 0.005  # a stop after motion waits only this long since the last frame
 SEND_GAP_NOTE_S = 0.25  # a gap between frames over this is printed (the bridge's deadman is 0.3 s, LLD §25.6)
 
 
 class LeaseDriver:
     def __init__(self, link: SkillLink, id: int, note: Callable[[str], None] = print) -> None:
         self.link, self.id, self._note = link, id, note
-        self.cmd = STOP
         self._refused: str | None = None
-        self._set_s = time.monotonic()  # the lease start counts as a command: the first v 0 is repeated
-        self._sent_s = 0.0
-        self._sent = STOP  # the last frame sent: a stop goes sooner only after a moving one
-        self._pending = False  # a newer command waits for MIN_GAP_S since the last frame
+        self._frames = PacedFrames(PaceRule(KEEP_S, hold=True), self._frame)
+        self._last_s = 0.0  # the last frame's send (the gap note)
         self._finished = False
 
     @property
@@ -45,36 +42,24 @@ class LeaseDriver:
     def refused(self) -> str | None:
         return self._refused
 
+    @property
+    def cmd(self) -> Command:
+        return self._frames.pacer.cmd
+
     def end(self, why: str) -> None:
         """The bridge ended the lease (stop, deadman, page, owner, ended): nothing more goes out."""
         self._refused = self._refused or why
+        self._frames.poke()
 
     async def run(self, stop: asyncio.Event) -> None:
-        """The lease's keep-alive: the first frame at once, then the newest command while it is fresh."""
-        if not self._sent_s:  # unless a drive() already sent the first frame
-            await self._send(STOP)
-        while not stop.is_set() and self._refused is None and not self._finished:
-            await asyncio.sleep(0.02)
-            now = time.monotonic()
-            gap = now - self._sent_s
-            if self._pending and gap >= self._gap_for(self.cmd):
-                await self._send(self.cmd)
-            elif gap >= KEEP_S:
-                # a moving command is repeated only while fresh; after that (a picture gap) STOP frames go
-                # on for as long as the lease lives - STOP is always safe, and the engine's own stale rule
-                # ends the word. A hung event loop sends nothing: the bridge's deadman is the backstop.
-                fresh = now - self._set_s <= FRESH_FOR_S
-                await self._send(self.cmd if fresh else STOP)
+        """The lease's keep-alive: the first frame at once, then the newest command while it is fresh, then
+        STOP frames for as long as the lease lives (the engine's own stale rule ends the word)."""
+        await self._frames.run(stop, lambda: self._refused is None and not self._finished)
 
     async def drive(self, cmd: Command) -> None:
         if self._refused is not None or self._finished:
             return
-        self.cmd = cmd
-        self._set_s = time.monotonic()
-        if self._set_s - self._sent_s >= self._gap_for(cmd):
-            await self._send(cmd)  # a stop after motion at once, within the bridge's stream limit
-        else:
-            self._pending = True  # run() sends it as soon as the gap has passed
+        await self._frames.drive(cmd)
 
     async def cam(self, pan_deg: float, tilt_deg: float) -> None:
         if self._refused is None and not self._finished:
@@ -84,26 +69,25 @@ class LeaseDriver:
                 self._refused = self._refused or "lost"
 
     async def finish(self) -> None:
-        """One `v 0` frame, once; the stop itself is the bridge's (`endSkill`). None after the lease ended."""
-        self.cmd = STOP
+        """One `v 0` frame, once, within the gap rule; the stop itself is the bridge's (`endSkill`). None
+        after the lease ended."""
         if self._finished:
             return
         self._finished = True
+        self._frames.pacer.drop()  # the frame below, after the gap
+        self._frames.poke()
         if self._refused is None:
-            await self._send(STOP, force=True)
+            await asyncio.sleep(self._frames.pacer.gap_left(time.monotonic()))
+            self._frames.pacer.sent(STOP, time.monotonic())
+            await self._frame(STOP, force=True)
 
-    def _gap_for(self, cmd: Command) -> float:
-        """The gap a frame waits since the last one: shorter for a stop after a moving frame."""
-        return STOP_GAP_S if cmd == STOP and self._sent != STOP else MIN_GAP_S
-
-    async def _send(self, cmd: Command, force: bool = False) -> None:
+    async def _frame(self, cmd: Command, force: bool = False) -> None:
         if self._refused is not None or (self._finished and not force):
             return
-        # stamped before the await: a drive() during the send waits its gap instead of sending a second frame
         now = time.monotonic()
-        if self._sent_s and now - self._sent_s > SEND_GAP_NOTE_S:  # where a 7052 came from (LLD §25.6)
-            self._note(f"skill link: {(now - self._sent_s) * 1000:.0f} ms between drive frames")
-        self._sent_s, self._sent, self._pending = now, cmd, False
+        if self._last_s and now - self._last_s > SEND_GAP_NOTE_S:  # where a 7052 came from (LLD §25.6)
+            self._note(f"skill link: {(now - self._last_s) * 1000:.0f} ms between drive frames")
+        self._last_s = now
         try:
             await self.link.drive(self.id, cmd)
         except ConnectionError:

@@ -7,6 +7,7 @@
 #include "app/replies.h"
 #include "app/telemetry_publisher.h"
 #include "core/body_link.h"
+#include "core/deferred_save.h"
 #include "core/event_log.h"
 #include "core/link_owner.h"
 #include "core/motion_link.h"
@@ -20,6 +21,9 @@ namespace app {
 class MotionController {
  public:
   static constexpr int32_t kLogoPrimitive = -2;  // Plan N3: the id of a running Logo program's primitives
+  // R39.1 (review P2.4): the learned coast / roll-on are in use at once, and written to flash at most once per this
+  // gap each, only while the tank is idle (no primitive, no program, no roll-on watch, the tracks still).
+  static constexpr uint32_t kLearnedSaveGapMs = 30000;
   struct Hooks {  // until DriveController owns these (Plan P Task 11)
     // take / keep ownership (applies the owner's actions); moving: a stream frame that moves (drive_rate) - held
     // after another device's STOP like the stick (design-notes §72, §157); false for a deliberate new primitive
@@ -87,6 +91,8 @@ class MotionController {
   void observeRoll(uint32_t now);
   void learnFrom(const core::PrimitiveEnd& e, uint32_t now);
   bool encoderFault() const;
+  bool idle() const;
+  void saveLearned(uint32_t now);
   bool logoRefused(const logo::Action& a, core::BridgeReason& why) const;
   bool bodyRefused(bool counted, core::BridgeReason& why) const;
 
@@ -100,6 +106,8 @@ class MotionController {
   uint16_t m_cpm = 0;
   uint16_t m_roll_mm = 0;
   uint16_t m_coast_ms = core::motion::kCoastDefaultMs;
+  core::DeferredSave m_roll_store{kLearnedSaveGapMs};   // R39.1
+  core::DeferredSave m_coast_store{kLearnedSaveGapMs};
   int32_t m_roll_last = -1;  // diagnostics in the calib reply: last reading (mm, -1 none) ...
   uint16_t m_roll_begun = 0;  // ... moves watched
   uint16_t m_roll_read = 0;   // ... readings taken

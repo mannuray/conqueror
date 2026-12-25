@@ -32,6 +32,8 @@ void MotionController::begin() {
   m_cpm = ports::loadCpm();  // Plan K
   m_roll_mm = ports::loadRoll();  // spec 02 §G6
   m_coast_ms = ports::loadCoast();  // bridge LLD R18.2
+  m_roll_store.stored(m_roll_mm);  // R39.1
+  m_coast_store.stored(m_coast_ms);
   m_link.setGyroScale(ports::loadGyroScale());  // R19: corrects the heading from the next frame
 }
 
@@ -48,9 +50,17 @@ void MotionController::resetCpm() {
 
 void MotionController::resetRoll() {
   m_roll_mm = core::motion::kRollDefaultMm;
-  if (!ports::saveRoll(m_roll_mm)) ports::logLine("calib: roll-on reset not saved (NVS)");
+  if (ports::saveRoll(m_roll_mm)) {
+    m_roll_store.stored(m_roll_mm);  // R39.1: nothing left to write later
+  } else {
+    ports::logLine("calib: roll-on reset not saved (NVS)");
+  }
   m_coast_ms = core::motion::kCoastDefaultMs;  // R18.2: the turn coast is learned the same way
-  if (!ports::saveCoast(m_coast_ms)) ports::logLine("calib: turn coast reset not saved (NVS)");
+  if (ports::saveCoast(m_coast_ms)) {
+    m_coast_store.stored(m_coast_ms);
+  } else {
+    ports::logLine("calib: turn coast reset not saved (NVS)");
+  }
 }
 
 bool MotionController::setGyroScale(uint16_t scale_e4) {
@@ -95,7 +105,8 @@ void MotionController::run(const core::LinkOut& o, uint32_t now) {
   }
 }
 
-// A done move: watch its roll-on (§G6). A done turn / pivot with a coast reading: average it in and save it (R18.2).
+// A done move: watch its roll-on (§G6). A done turn / pivot with a coast reading: average it in (R18.2); written to
+// flash later (R39.1: saveLearned, never under the next primitive).
 void MotionController::learnFrom(const core::PrimitiveEnd& e, uint32_t now) {
   if (e.kind == core::PrimKind::kMove) {
     const core::TankSnapshot& s = m_link.snapshot();
@@ -107,7 +118,7 @@ void MotionController::learnFrom(const core::PrimitiveEnd& e, uint32_t now) {
   const uint16_t next = core::coastAverage(m_coast_ms, e.coast_ms);
   ports::logLine("motion: turn coast %u ms -> average %u ms", static_cast<unsigned>(e.coast_ms),
                  static_cast<unsigned>(next));
-  if (next != m_coast_ms && ports::saveCoast(next)) m_coast_ms = next;
+  m_coast_ms = next;
 }
 
 void MotionController::end(core::MotionEvent e, uint32_t now) {
@@ -320,7 +331,7 @@ void MotionController::observeRoll(uint32_t now) {
   m_roll_last = roll;
   ++m_roll_read;
   ports::logLine("motion: roll-on %ld mm -> average %u mm", static_cast<long>(roll), static_cast<unsigned>(next));
-  if (next != m_roll_mm && ports::saveRoll(next)) m_roll_mm = next;
+  m_roll_mm = next;  // R39.1: written to flash later (saveLearned)
 }
 
 void MotionController::onTelemetry(uint32_t now) {
@@ -328,7 +339,32 @@ void MotionController::onTelemetry(uint32_t now) {
   run(m_motion.onTelemetry(telemOf(m_link.snapshot()), now), now);  // 50 Hz
 }
 
-void MotionController::tick(uint32_t now) { run(m_motion.tick(now), now); }
+void MotionController::tick(uint32_t now) {
+  run(m_motion.tick(now), now);
+  saveLearned(now);
+}
+
+// R39.1: no primitive, no program (its next primitive may start any moment), no roll-on watch, the tracks still.
+bool MotionController::idle() const {
+  if (active() || m_roll.watching()) return false;
+  if (m_h.logo_fd != nullptr && m_h.logo_fd() >= 0) return false;
+  const core::TankSnapshot& s = m_link.snapshot();
+  return s.fast.pwm_l == 0 && s.fast.pwm_r == 0;
+}
+
+// R39.1 (review P2.4): a flash write stalls both cores for a few ms (tens when NVS erases a page), so the learned
+// values are written only while idle, each at most once per kLearnedSaveGapMs, and only when changed.
+void MotionController::saveLearned(uint32_t now) {
+  if (!idle()) return;
+  if (m_coast_store.due(m_coast_ms, now)) {
+    m_coast_store.tried(now);
+    if (ports::saveCoast(m_coast_ms)) m_coast_store.stored(m_coast_ms);
+  }
+  if (m_roll_store.due(m_roll_mm, now)) {
+    m_roll_store.tried(now);
+    if (ports::saveRoll(m_roll_mm)) m_roll_store.stored(m_roll_mm);
+  }
+}
 
 void MotionController::sendCalib(int fd) {
   char* b = m_out.buf();

@@ -11,7 +11,6 @@ from __future__ import annotations
 import copy
 import math
 import random
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -22,7 +21,7 @@ from numpy.typing import NDArray
 from conqueror_ai.app.game_serve import is_person
 from conqueror_ai.app.questions import SEEN_S
 from conqueror_ai.app.run_book import RULE_M, RunBook
-from conqueror_ai.app.tick_gate import tick_gate
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
@@ -89,13 +88,13 @@ def resolve_thing(names: Names, thing: str) -> str | None:
     return None if is_person(thing) else names.resolve(thing)
 
 
-async def copy_book(book: RunBook, tick_lock: threading.Lock) -> RunBook:
+async def copy_book(book: RunBook, gate: TickGate) -> RunBook:
     """The run's memory as it is now, for a question in a worker thread - copied between the running skill's
-    ticks (`tick_lock`, held by SkillRunner while it ticks in its thread and writes the memory; final review
-    I1: a dict that grew during the copy ended the session). Waits at the tick gate, never blocking the loop
-    (LLD §36); the copy itself stays on the loop, as code there changes the book without the lock (a word's
-    start adds its maybes, telemetry sets the origin) and a copy in a thread would race them."""
-    async with tick_gate(tick_lock):
+    ticks (the `TickGate`, held by SkillRunner while it ticks in its thread and writes the memory; final
+    review I1: a dict that grew during the copy ended the session). Waits at the tick gate, never blocking
+    the loop (LLD §36); the copy itself stays on the loop, as code there changes the book outside the gate
+    (a word's start adds its maybes, telemetry sets the origin) and a copy in a thread would race them."""
+    async with gate.between():
         return copy.deepcopy(book)
 
 

@@ -5,17 +5,19 @@ objects; World adds the goal, the memory of things, the play area and the per-pi
 from __future__ import annotations
 
 import json
-import math
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
+from conqueror_ai.app.book_writer import RunBookWriter, maybes_of
 from conqueror_ai.app.run_book import Area, RunBook
 from conqueror_ai.domain.camera import Calibration, CameraModel, FloatArray, from_servo
 from conqueror_ai.domain.depth import MapConfig, Seeing, Seen
 from conqueror_ai.domain.drive.costmaps import CostMaps
+from conqueror_ai.domain.drive.curves import XYTh
 from conqueror_ai.domain.drive.goal import Goal, kind_of, size_positions
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.skill import SkillInput, make_input
@@ -24,18 +26,11 @@ from conqueror_ai.domain.objects import Glimpse, Located, ObjectPipeline
 from conqueror_ai.domain.person import PersonWatch
 from conqueror_ai.domain.room_map import MapSnapshot, RoomMap
 from conqueror_ai.domain.see import DepthFn, depth_due, see
-from conqueror_ai.domain.sim_world import SimPicture
 from conqueror_ai.domain.sonar_model import SonarModel
 from conqueror_ai.domain.telemetry import parse_td
 from conqueror_ai.domain.types import Detection, Frame, ObjectEstimate, Pose, TelemSample
 
 SIGHTINGS_KEEP_US = 500_000  # SEE? / HOWFAR count a single sighting this long (AI engine LLD §25.9)
-VISIT_EVERY_S = 1.0  # between words, where the tank is recorded this often (WANDERSPOT, Plan S2)
-
-
-def maybes_of(maybes: Sequence[Located], kind: Callable[[str], bool]) -> list[tuple[float, float]]:
-    """The newest picture's sightings of the thing sought, sure or not: find's candidates (§179, §189)."""
-    return [(m.x, m.y) for m in maybes if kind(m.cls)]
 
 
 class MapRun:
@@ -151,6 +146,28 @@ class MapRun:
         return self.room.snapshot(t_us, self.p.pose(), stale, self.angle_trusted)
 
 
+@dataclass(frozen=True)
+class PersonSight:
+    """A picture's person boxes and the camera to place them with: a turn's rough camera from the gyro, a
+    sweep's two ends, or the picture's own; taken: the tank's pose then (LLD §38.2)."""
+
+    boxes: list[tuple[float, float, float, float]]
+    cam: CameraModel | tuple[CameraModel, CameraModel]
+    taken: XYTh
+
+
+@dataclass(frozen=True)
+class GatedPicture:
+    """A picture after the gate, real or simulated (LLD §38.2): its time, the camera when used or why it was
+    skipped, the pan, the person to update (None: no update) and the detections for size positions."""
+
+    t_us: int
+    used: CameraModel | str
+    pan_left_deg: float | None
+    person: PersonSight | None
+    sized: list[Detection]
+
+
 def taken_at(cam: CameraModel) -> tuple[float, float, float]:
     """The tank's pose when the picture was taken: a sighting's bearing is from it, so its floor spot is
     placed from it too (G4 final review I2 - the pose now swung it by turn rate x latency)."""
@@ -186,7 +203,7 @@ class World:
         self.memory = memory if memory is not None else ThingMemory()
         self.book = RunBook()  # the run's memory (LLD §29.3); `skill_run` starts a new one
         self.skill_clock: Callable[[], float] | None = None  # the skills' clock (the serve sets it)
-        self._visit_s = -math.inf
+        self._writer = RunBookWriter(self.book, lim)  # the book between words (Plan K2)
         # a word's skill writes the book from its own (logged) inputs - one writer, so a replay sees it all;
         # between words the World writes it (LLD §29.6)
         self.word_running = False
@@ -314,33 +331,44 @@ class World:
             f.cap_us
         )  # the readout's middle, as the tracker's times (review m3)
         self.last_frame = f
-        self._after_gate(t, used, self.map_run.camera_pan_left_deg())
+        person = self._person_sight(f.cap_us, used, dets)
+        self.after_gate(GatedPicture(t, used, self.map_run.camera_pan_left_deg(), person, dets))
         if isinstance(used, str):
-            self._by_size = {}
-            if used == "turning":  # owner, design-notes §229: the gyro places the person; the map skips it
-                rough = self.map_run.p.gate.camera_turning(f.cap_us)
-                if rough is not None:
-                    self.person.update(
-                        [d.box for d in dets if d.cls == "person"], rough, self.sonar_m, t, taken_at(rough)
-                    )
-                    self._person_us = t
-            elif used == "camera moving":  # design-notes §249: FACE's sweep keeps the estimate fresh
-                ends = self.map_run.p.gate.camera_moving(f.cap_us)
-                if ends is not None:
-                    self.person.update(
-                        [d.box for d in dets if d.cls == "person"], ends, self.sonar_m, t, taken_at(ends[1])
-                    )
-                    self._person_us = t
             return used
-        self.person.update([d.box for d in dets if d.cls == "person"], used, self.sonar_m, t, taken_at(used))
-        self._person_us = t
-        self._by_size = size_positions(dets, self.sizes, used)
         depth = self.map_run.depth
         if inv is None and with_depth and depth is not None and self.map_run.depth_due():
             inv = depth(rgb)
         if inv is not None:
             self.apply(self.see(used, inv, f.cap_us), f.cap_us)
         return used
+
+    def _person_sight(
+        self, cap_us: int, used: CameraModel | str, dets: list[Detection]
+    ) -> PersonSight | None:
+        """The person boxes and their camera: the picture's when used; a turn's from the gyro (owner,
+        design-notes §229: the map skips it, the person does not); a sweep's two ends (design-notes §249:
+        FACE's sweep keeps the estimate fresh); None for any other skip."""
+        boxes = [d.box for d in dets if d.cls == "person"]
+        gate = self.map_run.p.gate
+        if not isinstance(used, str):
+            return PersonSight(boxes, used, taken_at(used))
+        if used == "turning":
+            rough = gate.camera_turning(cap_us)
+            return None if rough is None else PersonSight(boxes, rough, taken_at(rough))
+        if used == "camera moving":
+            ends = gate.camera_moving(cap_us)
+            return None if ends is None else PersonSight(boxes, ends, taken_at(ends[1]))
+        return None
+
+    def after_gate(self, g: GatedPicture) -> None:
+        """A picture after the gate, real or simulated (one entry, Plan K2): the after-gate work, the size
+        positions of a used picture, then the person (only when given: the person boxes come here and only
+        here, LLD §28.1)."""
+        self._after_gate(g.t_us, g.used, g.pan_left_deg)
+        self._by_size = {} if isinstance(g.used, str) else size_positions(g.sized, self.sizes, g.used)
+        if g.person is not None:
+            self.person.update(g.person.boxes, g.person.cam, self.sonar_m, g.t_us, g.person.taken)
+            self._person_us = g.t_us
 
     def _after_gate(self, t: int, used: CameraModel | str, pan_left_deg: float | None) -> None:
         """After the gate, for a real picture or a simulated one (one rule in one place, Plan S1): the
@@ -358,74 +386,18 @@ class World:
         between = self.book.run is not None and not self.word_running
         if goal is not None and not between:  # between a run's words they go to the book only (review)
             self._glimpses += [g for g in p.glimpses() if goal.kind(g.cls)]
+        clock = self.skill_clock  # read each picture: the serve sets it after the World is built
         if between and goal is not None and self.book.look_for is not None:
-            self._into_book(self.book.look_for, goal)
+            self._writer.into_book(self.book.look_for, goal, p, 0.0 if clock is None else clock())
         if between:
-            self._visit()
+            at = self.pose_at()
+            self._writer.visit(None if at is None else at[:2], None if clock is None else clock())
         self._cam_still = used != "camera moving"
         if isinstance(used, str):
             return
         self._used = True
         if between and self._cam_still:  # a still picture: the floor it looked at (LLD §29.6)
-            left = pan_left_deg
-            self.book.looked.mark(taken_at(used), 0.0 if left is None else -left, self.lim.cam_x_m)
-
-    def on_sim(self, pic: SimPicture) -> None:
-        """A simulated picture (AI engine LLD §31.4): the sonar, the body's floor and the marks onto the map,
-        the pose, then the same after-gate work as a real picture. No person in the sim."""
-        x, y, th = pic.at
-        pose = Pose(pic.t_us, x, y, th, 0.0, 0.0)
-        run = self.map_run
-        used = run.p.on_sim(
-            pose, pic.kind, pic.sure, pic.unsure, pic.glimpses, -pic.pan_left_deg, pic.tilt_deg
-        )
-        run.pan_servo_deg = 90.0 + pic.pan_left_deg  # from_servo's inverse: right = 90 - servo
-        if run.sonar.update(run.room, pose, pic.sonar_m, pic.t_us):
-            run.echoes += 1
-        lim = self.lim
-        run.room.body_over(pose, lim.body_front_m, lim.body_rear_m, lim.body_half_w_m, pic.t_us)
-        self.sonar_m = pic.sonar_m
-        self.book.on_pose(pose)
-        if not isinstance(used, str):
-            run.used += 1
-            if pic.marks is not None:
-                run.room.update_picture(pic.marks, pic.t_us, (x, y))
-                run.marked += 1
-        self._after_gate(pic.t_us, used, pic.pan_left_deg)
-        self._by_size = {}
-        if not isinstance(used, str):
-            self.person.update([], used, self.sonar_m, pic.t_us, taken_at(used))
-            self._person_us = pic.t_us
-
-    def _visit(self) -> None:
-        """Between words: where the tank is, once every VISIT_EVERY_S on the skills' clock (a word's move
-        records its own, AI engine LLD §31.2)."""
-        clock, at = self.skill_clock, self.pose_at()
-        if clock is None or at is None:
-            return
-        now = clock()
-        if now - self._visit_s >= VISIT_EVERY_S - 1e-9:
-            self._visit_s = now
-            self.book.visited.visit(at[:2], now)
-
-    def _into_book(self, word: str, goal: Goal) -> None:
-        """Between words: this picture's glimpses of the thing sought, its maybes inside the play area (as a
-        find's own sightings, RoamSkill._sighting), and a sighting outside it (OUTSIDE?)."""
-        p = self.map_run.p
-        self.book.glimpses_of(word).add([g for g in p.glimpses() if goal.kind(g.cls)])
-        a = self.book.area
-        now = 0.0 if self.skill_clock is None else self.skill_clock()
-        if p.fresh():
-            for spot in maybes_of(p.maybes(), goal.kind):
-                if a is None or math.dist(spot, a[:2]) <= a[2]:
-                    self.book.maybes_of(word).add(spot)
-                else:
-                    self.book.saw_outside(word, now)  # OUTSIDE? (AI engine LLD §31.2)
-        if a is not None and any(
-            o.state == "seen" and goal.kind(o.cls) and math.dist((o.x_m, o.y_m), a[:2]) > a[2]
-            for o in self.objects()
-        ):
-            self.book.saw_outside(word, now)
+            self._writer.looked(taken_at(used), pan_left_deg)
 
     def recent_sightings(self, now_us: int) -> list[Located]:
         """Every class's single sightings captured in the 0.5 s before `now_us` (SEE? / HOWFAR, §25.9)."""

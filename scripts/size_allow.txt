@@ -213,7 +213,6 @@ ai-engine/src/conqueror_ai/app/word_questions.py:_maybes  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/word_session.py:__init__@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/word_session.py:_drive  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/word_session.py:_run  # baseline 2026-12-24
-ai-engine/src/conqueror_ai/app/word_session.py:start  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/words.py:_point_of  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/words.py:remember_found@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/words.py:skill_call  # baseline 2026-12-24
@@ -222,7 +221,6 @@ ai-engine/src/conqueror_ai/app/words.py:word_skill@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/world.py  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/world.py:__init__@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/world.py:_after_gate  # baseline 2026-12-24
-ai-engine/src/conqueror_ai/app/world.py:_into_book  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/world.py:input  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/world.py:on_picture  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/balls.py:_seen@params  # baseline 2026-12-24

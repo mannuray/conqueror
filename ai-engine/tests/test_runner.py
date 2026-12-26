@@ -223,19 +223,20 @@ async def test_debug_is_asked_once_a_tick_and_the_log_leaves_the_looked_cells_ou
 
 async def test_the_skill_ticks_under_the_tick_lock() -> None:
     """Final review I1: the questions copy the run's memory between ticks, never during one."""
-    import threading
+    from conqueror_ai.app.tick_gate import TickGate
+    from tests.gates import held
 
-    lock = threading.Lock()
+    gate = TickGate()
     seen: list[bool] = []
 
     class Checks(Scripted):
         def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
-            seen.append(lock.locked())
+            seen.append(held(gate))
             return super().tick(now_s, inp)
 
-    runner = SkillRunner(FakeWorld(), FakePerception(), FakeDriver(), tick_lock=lock)
+    runner = SkillRunner(FakeWorld(), FakePerception(), FakeDriver(), gate=gate)
     await runner.run(Checks(3))
-    assert seen == [True, True, True] and not lock.locked()
+    assert seen == [True, True, True] and not held(gate)
 
 
 class SameCam(Scripted):

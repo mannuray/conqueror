@@ -17,7 +17,6 @@ import argparse
 import asyncio
 import contextlib
 import datetime
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -42,15 +41,16 @@ from conqueror_ai.app.asker import Asker, Notes, quietly
 from conqueror_ai.app.feed import FeedPublisher, make_feed
 from conqueror_ai.app.game_serve import PersonStream, person_message
 from conqueror_ai.app.home import HomeKeeper
-from conqueror_ai.app.page_hub import FloorOf, PageHub
+from conqueror_ai.app.page_hub import Detecting, FloorOf, PageHub
 from conqueror_ai.app.paths import DEFAULT_HOST, TALK_CONFIG
 from conqueror_ai.app.room_feed import RoomWorld
 from conqueror_ai.app.run_book import RunBook
-from conqueror_ai.app.runner import TickView
+from conqueror_ai.app.runner import Clock, Pictures, TickView
 from conqueror_ai.app.seeing_pass import SeeingPass
 from conqueror_ai.app.talk import Reply as TalkReply
 from conqueror_ai.app.talk import Talk
 from conqueror_ai.app.teach import Teacher, run_export
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.word_session import Gates, WordSession
 from conqueror_ai.app.words import SkillMaker, make_word_skill
 from conqueror_ai.app.world import World
@@ -70,34 +70,19 @@ PAGE_PORT = 8770  # the /ai pages' AI feed (AI engine LLD §22.1)
 RECONNECT_S = 2.0  # the skill link is tried again this often after it was lost
 
 
-class ServePerception(Protocol):
-    """Perception as the session uses it (tests hand in a fake)."""
-
-    t0: float
-
-    def start(self, stop: asyncio.Event) -> None: ...
-
-    def begin(self) -> None: ...
+class ServePerception(Pictures, Clock, Protocol):
+    """Perception as the session uses it (tests hand in a fake): the runner's pictures, the clocks, and its
+    own life (Plan K2: a teach goes to the Models, not through here)."""
 
     async def next_picture(self, timeout_s: float) -> CameraModel | str | None: ...
 
-    def state(self, now: float) -> str | None: ...
-
-    def failure(self) -> str | None: ...
-
-    def bridge_now_s(self) -> float | None: ...
+    def start(self, stop: asyncio.Event) -> None: ...
 
     async def close(self) -> None: ...
 
-    async def prepare(self, model: Path, vocab: Vocabulary) -> None: ...
-
-    async def switch(self) -> None: ...
-
-    async def discard(self) -> None: ...
-
     def listen(self, fn: Callable[[], None]) -> None: ...
 
-    def guard(self, lock: threading.Lock) -> None: ...
+    def guard(self, gate: TickGate) -> None: ...
 
 
 class ServeApp:
@@ -119,11 +104,13 @@ class ServeApp:
         view: TickView | None = None,
         feed: tuple[FeedServer, FeedPublisher] | None = None,
         seeing: SeeingPass | None = None,
+        models: Detecting,
     ) -> None:
         """home: the home's name (--home), in `store` (default: ai-engine/homes). record: each word's
         decisions in record/word-<id>/decisions.jsonl. skills: builds a word's skill (tests script one).
         feed: the /ai pages' AI feed and its publisher (§22; None: --page-port 0). seeing: the seeing test's
-        pass (§28.6) - the hello's `people` (None: no games)."""
+        pass (§28.6) - the hello's `people` (None: no games). models: a teach's
+        detector (the picture models; the sim's does nothing)."""
         self.link, self.perception, self.world, self.home = link, perception, world, home
         self.seeing = seeing
         world.skill_clock = lambda: time.monotonic() - perception.t0  # the skills' clock (visits, §31.2)
@@ -135,15 +122,15 @@ class ServeApp:
         # held while a word's skill ticks in its thread: the questions copy or change the run's memory
         # between ticks (final review I1), and Perception's loop puts each picture into the World between
         # them (review S-E6)
-        tick_lock = threading.Lock()
-        perception.guard(tick_lock)
-        self.pages = PageHub(link, world, names, perception, feed)
-        self.homes = HomeKeeper(home, store, world, tick_lock, lambda: self._connected_once)
+        gate = TickGate()
+        perception.guard(gate)
+        self.pages = PageHub(link, world, names, models, feed)
+        self.homes = HomeKeeper(home, store, world, gate, lambda: self._connected_once)
         self.notes = Notes(record)
         self.stream = PersonStream(world, self._send_person, perception.bridge_now_s)
         perception.listen(self.stream.poke)  # a new picture: a new person estimate goes out at once
         self.asker = Asker(
-            link, world, lambda: self.pages.names, perception, tick_lock, self.notes, self.homes.save_soon
+            link, world, lambda: self.pages.names, perception, gate, self.notes, self.homes.save_soon
         )
         self.words = WordSession(
             link,
@@ -154,7 +141,7 @@ class ServeApp:
             Gates(self.pages.learning, lambda: self.stream.on, lambda: self._closing),
             skills=skills,
             places=self._place_spot,
-            tick_lock=tick_lock,
+            gate=gate,
             publisher=self.pages.publisher,
             view=view,
             record=record,
@@ -474,7 +461,9 @@ def _build(
     link = SkillLink(f"ws://{host}/ws", names.wire(), page_port=page_port or None)
     link.table = kit.table  # the words drive with drive.yaml's table (review F3)
     seeing = SeeingPass(PASS_FILE, MODEL.name, kit.cal.date)  # games only after the seeing test (§28.6)
-    app = ServeApp(link, perception, world, names, home, record, view=tick_view, feed=feed, seeing=seeing)
+    app = ServeApp(
+        link, perception, world, names, home, record, view=tick_view, feed=feed, seeing=seeing, models=models
+    )
     app.pages.ball_names = kit.ball_names
     app.floor_of = lambda v: floor_classes(v, kit.balls)
 

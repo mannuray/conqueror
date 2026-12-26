@@ -30,6 +30,7 @@ from tests.test_serve import (
     BRIDGE_NOW_S,
     FACING_X,
     NAMES,
+    FakeModels,
     FakePerception,
     Maker,
     Scripted,
@@ -59,7 +60,9 @@ async def serving(
 ) -> Serving:
     p = FakePerception()
     link = SkillLink(f"ws://127.0.0.1:{b.ws_port}/ws", NAMES.wire())
-    app = ServeApp(link, p, w or world(), NAMES, None, None, skills=maker or Maker(), seeing=seeing)
+    app = ServeApp(
+        link, p, w or world(), NAMES, None, None, skills=maker or Maker(), seeing=seeing, models=FakeModels()
+    )
     stop = asyncio.Event()
     task = asyncio.create_task(app.run(stop))
     await until(lambda: app.state == "idle")
@@ -308,7 +311,15 @@ async def test_the_feed_gets_people_and_the_person_in_a_game(bridge: FakeBridge,
     p = FakePerception()
     link = SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", NAMES.wire())
     app = ServeApp(
-        link, p, w, NAMES, None, None, skills=Maker(), seeing=SeeingPass(tmp_path / "p.yaml", DET, CAL)
+        link,
+        p,
+        w,
+        NAMES,
+        None,
+        None,
+        skills=Maker(),
+        seeing=SeeingPass(tmp_path / "p.yaml", DET, CAL),
+        models=FakeModels(),
     )
     pub = FeedPublisher(FakeServer(), lambda: [])  # pyright: ignore[reportArgumentType]
     app.pages.publisher = pub  # the GAMES card only (no feed server to run)

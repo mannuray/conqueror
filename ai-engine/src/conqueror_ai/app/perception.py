@@ -11,10 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -22,14 +20,14 @@ from numpy.typing import NDArray
 
 from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.app.models import Models, ModelsDown
-from conqueror_ai.app.tick_gate import tick_gate
+from conqueror_ai.app.picture_board import PictureBoard
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.depth import Seen
 from conqueror_ai.domain.person_guard import clear
 from conqueror_ai.domain.see import camera_of
 from conqueror_ai.domain.types import Detection, TelemSample
-from conqueror_ai.domain.vocabulary import Vocabulary
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine
@@ -105,32 +103,26 @@ class Perception:
         self.last_telem_s = 0.0
         self.last_dets: list[Detection] = []
         self.last_seen: Seen | None = None
-        self._listeners: list[Callable[[], None]] = []
         self.picture_errors = 0  # pictures that failed in the loop
-        self._lock: threading.Lock | None = None
-        self._done = 0  # pictures the loop finished (decoded: used or skipped) ...
-        self._read = 0  # ... of them the reader has had
-        self._newest: CameraModel | str | Exception | None = None  # the newest one's camera, why it was
-        # skipped, or why it failed
-        self._new = asyncio.Event()  # a picture finished
+        self._gate = TickGate()  # guard() gives the skill's; this one no tick ever holds (cq-map, cq-objects)
+        self.board = PictureBoard()  # the pictures to the one reader (Plan K2)
 
-    def guard(self, lock: threading.Lock) -> None:
-        """Each picture goes into the World (the gate, the map, the run's memory) under `lock` - the skill's
-        tick lock in cq-drive serve, so no picture changes the World while a skill ticks in its thread
+    def guard(self, gate: TickGate) -> None:
+        """Each picture goes into the World (the gate, the map, the run's memory) inside `gate` - the skill's
+        tick gate in cq-drive serve, so no picture changes the World while a skill ticks in its thread
         (review S-E6; telemetry still updates the pose and sonar unguarded, as before - skills read copies).
         Held on the event loop for the few ms of the World's own work, never while detecting or seeing;
         while a tick holds it the picture waits without blocking the event loop (the drive frames,
         telemetry)."""
-        self._lock = lock
+        self._gate = gate
 
     def _guarded(self) -> contextlib.AbstractAsyncContextManager[None]:
-        """The guard for a piece of code that does not await: the tick gate on the World's lock (LLD §36)."""
-        return tick_gate(self._lock)
+        """The guard for a piece of code that does not await: between the skill's ticks (LLD §36)."""
+        return self._gate.between()
 
     def listen(self, fn: Callable[[], None]) -> None:
-        """fn() right after each picture went into the World, before seeing (the game's person stream sends a
-        new estimate at once, review 2026-12-14 E-E9). Called on the event loop; it must not block."""
-        self._listeners.append(fn)
+        """fn() right after each picture went into the World, before seeing (PictureBoard.listen)."""
+        self.board.listen(fn)
 
     def start(self, stop: asyncio.Event, *more: Coroutine[Any, Any, None]) -> None:
         """The link, the stream and the telemetry tasks (and any more, e.g. the drive link) until `stop`."""
@@ -161,16 +153,14 @@ class Perception:
                 print(f"picture failed: {type(e).__name__}: {e}")
                 used = e
             if used is not None:
-                self._done, self._newest = self._done + 1, used
-                self._new.set()
+                self.board.post(used)
             if isinstance(used, Exception):
                 await asyncio.sleep(PICTURE_WAIT_S)  # the next one may not fail
 
     def begin(self) -> None:
         """A reader (a word) starts: an error from a picture before it is not its error (it was said; main's
         pump said it and went on - review 2026-12-15). A picture since still counts for its first call."""
-        if isinstance(self._newest, Exception):
-            self._read = self._done
+        self.board.begin()
 
     async def next_picture(self, timeout_s: float) -> CameraModel | str | None:
         """The loop's next picture, in the World already (one reader: a picture finished since its last call
@@ -178,16 +168,7 @@ class Perception:
         `timeout_s` (a picture that didn't decode is none - not the last one again: Z7 final review minor
         4); a picture that failed raises its error. The detections and seeing of it are `last_dets` /
         `last_seen` until the loop's next picture."""
-        if self._done == self._read:
-            self._new.clear()
-            try:
-                await asyncio.wait_for(self._new.wait(), timeout_s)
-            except TimeoutError:
-                return None
-        self._read, newest = self._done, self._newest
-        if isinstance(newest, Exception):
-            raise newest
-        return newest
+        return await self.board.next_picture(timeout_s)
 
     async def _picture(self, timeout_s: float) -> CameraModel | str | None:
         """One new picture through the detector, the depth model (when due), the gate and seeing: its camera
@@ -216,8 +197,7 @@ class Perception:
         dets = clear(dets)  # never a box over a person, before the tracker (LLD §21.4)
         async with self._guarded():  # the map and the pose stay on the event loop; never while a skill ticks
             used = self.world.on_picture(f, rgb, dets, cam_f)
-        for fn in self._listeners:
-            fn()
+        self.board.went_in()
         self.last_dets, self.last_seen = dets, None
         if picture_counts(used):
             self.last_picture_s = time.monotonic()
@@ -249,17 +229,6 @@ class Perception:
             self.hook_errors += 1
             if self.hook_errors == 1:
                 print(f"the AI feed's picture failed: {type(e).__name__}: {e}")
-
-    async def prepare(self, model: Path, vocab: Vocabulary) -> None:
-        """A taught word's detector loaded beside the current one (§22.4, LLD §32.4); ModelError: not."""
-        await self.models.prepare(model, vocab)
-
-    async def switch(self) -> None:
-        """The prepared detector from the next picture on (a picture never sees half of it)."""
-        await self.models.switch()
-
-    async def discard(self) -> None:
-        await self.models.discard()
 
     def state(self, now: float) -> str | None:
         """None when pictures and telemetry are fresh; "waiting" before the first picture; else why not."""

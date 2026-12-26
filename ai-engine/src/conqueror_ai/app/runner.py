@@ -5,11 +5,11 @@ ends with the driver's finish (a stop sent, control handed back)."""
 from __future__ import annotations
 
 import asyncio
-import threading
 import time
 from collections.abc import Callable
 from typing import Protocol
 
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, TickSink
 from conqueror_ai.domain.ports import Driver
@@ -36,6 +36,16 @@ class Pictures(Protocol):
     def failure(self) -> str | None: ...
 
 
+class Clock(Protocol):
+    """Perception's clocks (the questions, the person stream): where Spec 14 item 6's virtual clock will
+    plug in."""
+
+    @property
+    def t0(self) -> float: ...
+
+    def bridge_now_s(self) -> float | None: ...
+
+
 class Inputs(Protocol):
     def input(self, now_s: float, wall_s: float, map_ok: bool) -> SkillInput: ...
 
@@ -50,15 +60,15 @@ class SkillRunner:
         on_status: Callable[[str, Command], None] | None = None,
         tick_s: float = TICK_S,
         view: TickView | None = None,
-        tick_lock: threading.Lock | None = None,
+        gate: TickGate | None = None,
     ) -> None:
-        """tick_lock: held while the skill ticks (in a worker thread) - the questions copy the run's memory
+        """gate: held while the skill ticks (in a worker thread) - the questions copy the run's memory
         the skill writes only between ticks (AI engine LLD §29.4, N11 final review I1)."""
         self.world, self.perception, self.driver = world, perception, driver
         self.log, self.on_status, self.tick_s = log, on_status, tick_s
         self.finish_error: Exception | None = None  # the stop message failed (the deadman stops the tank)
         self.view = view
-        self.tick_lock = tick_lock
+        self.gate = gate if gate is not None else TickGate()  # none given: no one else waits on it
         self.view_errors = 0  # a broken viewer never ends a run (counted, said by the CLI)
         self._cam_sent: tuple[float, float] | None = None
         self._cam_at = 0.0
@@ -75,9 +85,7 @@ class SkillRunner:
         return True
 
     def _tick(self, skill: Skill, now_s: float, inp: SkillInput) -> SkillOut:
-        if self.tick_lock is None:
-            return skill.tick(now_s, inp)
-        with self.tick_lock:
+        with self.gate.ticking():
             return skill.tick(now_s, inp)
 
     async def run(self, skill: Skill) -> tuple[Result, str]:

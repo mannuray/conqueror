@@ -165,3 +165,16 @@ def test_a_bug_in_the_middle_of_a_sim_keeps_its_traceback(monkeypatch: pytest.Mo
     monkeypatch.setattr(sim_serve, "_with_totals", bug)
     with pytest.raises(KeyError):
         serve.main(["--sim", "open", "--host", "127.0.0.1:1"])
+
+
+# ---- a teach in the sim (Plan K2 Task 4)
+async def test_a_teach_in_the_sim_completes() -> None:
+    """The sim has no detector: its teach goes to a no-op and the words still change."""
+    from conqueror_ai.app.engine_kit import EngineKit
+    from conqueror_ai.domain.vocabulary import Vocabulary, Word
+
+    sim = build_sim(ROOMS / "open.yaml", 0, 0, 0, "127.0.0.1:9", None, 0)
+    sim.app.floor_of = lambda v: frozenset({"ball", "cup"})
+    vocab = Vocabulary.of((*EngineKit.load().vocab.words, Word("cup", True, names=("mug",), measured=False)))
+    await sim.app.apply_words(vocab, Path("/taught/model"))
+    assert sim.app.names.resolve("mug") == "cup"

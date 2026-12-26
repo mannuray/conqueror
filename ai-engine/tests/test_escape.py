@@ -3,6 +3,7 @@ through, a cancel in any phase stops, and no phase field needs an "unset" guard.
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -104,3 +105,18 @@ def test_no_unset_field_guards() -> None:
     """Each phase's fields exist from its start: no `raise Broken("self._... unset")` is left (LLD §39.2)."""
     src = Path(escape.__file__).read_text()
     assert not re.findall(r'raise Broken\("self\._', src)
+
+
+def test_a_finished_pass_is_never_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Focus 3 (final review): the pass round the person is once per ESCAPE (LLD §33) - after a pass that ends
+    round them with still no run open, the search, never a second pass."""
+    person, kw = _cornered(monkeypatch)
+
+    def no_run(*_: object) -> None:  # no run ever opens
+        return None
+
+    monkeypatch.setattr(EscapeSkill, "_run_spot", no_run)
+    p = play(EscapeSkill(LIM, 0.80), person, limit_s=60.0, **kw)
+    groups = [k for k, _ in itertools.groupby(p.states)]
+    assert groups.count("pass") == 1 and "search" in groups, groups
+    assert p.result == Result.NO_WAY

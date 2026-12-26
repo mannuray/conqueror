@@ -6640,8 +6640,8 @@ the "never towards them" check).
 - `GameSkill` (was `_Base`), `Ticks`, `wrap_deg` (was `_wrap`) are public: `escape.py` imports them. Its
   helpers the phases call are public too: `halt`, `out`, `end`, `cam_to`, `spin_to`, `fresh`, `pan` (a
   mechanical rename in FACE / ORBIT / FOLLOW).
-- Each phase owns its `Progress`: every phase entry used to reset the skill's one, so a fresh one per phase
-  object is the same. `Step.inner()` gives only the current phase's skill; before, a stale tick also reached
+- Each phase owns its `Progress`: entering BACK, a run try, PASS or SEARCH used to reset the skill's one;
+  START never noted it, so WATCH's was fresh too; a try's turn and drive share one (as before). `Step.inner()` gives only the current phase's skill; before, a stale tick also reached
   skills left over from earlier phases (their outputs were dropped and they were never used again).
 - `phases.py`: `EscapePhase`, `FaceState`, `OrbitState`, `FollowState` (FOLLOW also holds with `"watch"`).
 - The trace pin (`tests/test_escape_pin.py`, 19 scenarios, every tick's state, command, camera pan and the
@@ -6650,3 +6650,7 @@ the "never towards them" check).
 - Size check: `escape.py` carries the whole-file entry (503 lines) and `_pass_plan` that came with the code
   from `game_skills.py` (still 672 lines, keeps its own); `_start`, `_running`, `tick` (escape) went - no new
   function entries.
+- Final review (fresh reviewer): ready to merge, no behaviour difference found (line-by-line and four
+  mutations). Fixed: "the pass once per ESCAPE" had no test that could fail - `test_a_finished_pass_is_never_
+  tried_again`. Left: the end messages ("no way past", "no way to run", ...) are not pinned (the pin records
+  no detail; checked by reading).

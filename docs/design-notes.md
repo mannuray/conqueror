@@ -5352,3 +5352,20 @@ Branch `dev-2`, each with a test seen failing first.
   needs Spec 15 first.
 - **The Mega Full profile is skipped:** no work on it; the code stays and builds as today, until our own base board
   exists. (Not dropped from the builds: "skip" taken as leave it alone.)
+
+## 320. Plan K1: one assembly, `EngineKit` (Spec 14 item 1) - designed 2026-12-26, waiting for the owner
+
+- **Design:** AI engine LLD §37 (draft); plan `docs/superpowers/plans/2026-12-26-plan-k1-engine-kit.md`.
+- **What:** `EngineKit.load(KitPaths)` reads calibration, map settings, limits, the speed table, the words, the ball
+  list once; `kit.world(has_depth, RunStart)` is the one `World(...)` in `src/`. serve, the sim, `cq-drive` and
+  `cq-objects --live` differ only in their links.
+- **Correction to Spec 14's wording:** not `load(paths, models)` - the models start from the kit's model and words, so
+  the kit comes first and the models plug in at `world()`.
+- **Folded in:** review F3 (the words' drive frames use the loaded speed table, `SkillLink.table`). Today's
+  `drive.yaml` equals the built-in table and limits, so no number changes on the tank; after this a re-measured table
+  reaches FIND, WANDER and the moves.
+- **Checked before designing:** the sim reads neither floor words nor ball sizes (`on_sim`), so taking the kit's values
+  changes no sim result; `_no_depth` (the stand-in that hid P1.1) goes, the sim uses `has_depth` like the tank.
+- **New guards:** each root built for real in a test (none built the serve root, which is how P1.1 shipped); a check
+  that `World(` appears only in `app/engine_kit.py`.
+- **Kept:** `SeeingPass(...)` exactly as is (the games' lock); `cq-map`, `cq-person-test`, `cq-calibrate` (no World).

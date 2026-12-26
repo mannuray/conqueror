@@ -6060,3 +6060,160 @@ classDiagram
 - **RULEOUT / MISSED** check the run again inside the tick gate: a new run started while one waited is not given the
   old run's spot (answered `stale`).
 - **FACE's sweep look** counts its still time (`SWEEP_STILL_S`) in fresh time too; the camera's travel stays real.
+
+## 37. One assembly: `EngineKit` (Spec 14 item 1; design-notes §320 — draft for the owner; Plan K1)
+
+### 37.1 Why
+
+The engine is put together in four roots, each loading calibration, the map settings, the drive limits, the speed
+table, the words and the ball list its own way (review `docs/reviews/2026-12-25-solid-arch-speed/engine-app-adapters.md`
+F8):
+
+| Root | File | Drift today |
+|---|---|---|
+| `cq-drive serve` | `app/serve.py` `_build` | loads the speed table and drops it (F3); built the World with `depth=None` (P1.1, fixed in §35) |
+| the sim | `app/sim_serve.py` `build_sim` | drops the speed table; empty floor words and sizes; a `_no_depth` stand-in that hid P1.1 |
+| `cq-drive find / wander / explore` | `app/drive.py` `run_drive` + `Kit` | its own copy of the same loads |
+| `cq-objects --live` | `app/objects.py` `run_live` | default `Limits()`, no ball sizes |
+
+No test builds the serve root, which is how P1.1 shipped. After this section there is one place that loads what the
+engine knows and one place that builds a `World`; the roots differ only in their links (bridge or sim, camera or
+none, feed or none).
+
+Checked before designing (2026-12-26): `config/drive.yaml` gives the same `Limits` as `Limits()` and the same table as
+`SPEED_TABLE`, so moving `cq-objects` onto the kit and handing the loaded table to the words changes no number today;
+the sim's pictures go through `ObjectPipeline.on_sim` and `World.on_sim`, which read neither the floor words nor the
+ball sizes, so the sim taking the kit's values changes no sim result.
+
+**Correction to Spec 14's wording:** `EngineKit.load(paths, models)` cannot work as written - the picture models are
+started from the kit's model path and words, so the kit exists before them. The design is two steps:
+`EngineKit.load(paths)` (files only), then `kit.world(has_depth, start)` once the models (or the sim) are up.
+
+### 37.2 Classes
+
+```mermaid
+classDiagram
+    class KitPaths {
+        <<frozen dataclass>>
+        +calibration: Path
+        +map_config: Path
+        +drive: Path
+        +balls: Path
+        +vocabulary: Path
+        +models_dir: Path
+        +taught: Path
+        +model: Path | None
+    }
+    class EngineKit {
+        <<frozen dataclass>>
+        +cal: Calibration
+        +cfg: MapConfig
+        +lim: Limits
+        +table: SpeedTable
+        +model: Path
+        +vocab: Vocabulary
+        +ball_names: list~str~
+        +floor: frozenset~str~
+        +sizes: dict~str, float~
+        +balls: Path
+        +load(paths: KitPaths)$ EngineKit
+        +names() Names
+        +world(has_depth: bool, start: RunStart | None, depth: DepthFn | None) World
+    }
+    class RunStart {
+        <<frozen dataclass>>
+        +kind: Callable | None
+        +room: RoomMap | None
+        +memory: ThingMemory | None
+        +area_m: float | None
+        +run_id: str
+    }
+    class SkillLink {
+        +table: SpeedTable
+        +drive(id, cmd)
+    }
+    class DriveKit {
+        <<dataclass, app/drive.py, was Kit>>
+        +engine: EngineKit
+        +models: Models
+        +rec: SessionRecorder | None
+        +home: tuple | None
+        +view: TickView | None
+    }
+    KitPaths <.. EngineKit : load
+    EngineKit ..> World : world()
+    EngineKit ..> Names : names()
+    RunStart <.. EngineKit : world()
+    DriveKit o-- EngineKit
+    SkillLink <|-- SimLink
+```
+
+- **`KitPaths`** (`app/engine_kit.py`): every file the kit reads; the defaults are `app/paths.py`'s. `model: None`
+  means "the detector model and words the engine picks" (`pick_words(vocabulary, models_dir, taught)`, the taught
+  words when their model is made, §22.4); a path means "this model with `load_vocabulary(vocabulary)`" (`cq-objects
+  --model`).
+- **`EngineKit`** (`app/engine_kit.py`): what the engine knows at start, read once. `SpeedTable` is
+  `tuple[tuple[float, float], ...]` (named in `adapters/drive_link.py`). `floor` is `floor_classes(vocab, balls)`,
+  `sizes` the balls' `ball:<name>` sizes, `balls` the ball file (`start_models` reads it too). **Start values only:** a teach changes the words, the floor and the detector
+  through `PageHub.apply_words` as today, and ServeApp keeps reading its live names - the kit is not updated.
+- **`names()`** builds `Names(vocab, ball_names)` each call (a method, so a kit made with `dataclasses.replace(...,
+  vocab=...)` never carries stale names).
+- **`world(has_depth, start=None, depth=None)`** is the one `World(...)` in `src/`:
+  - live roots: `world(models.has_depth, start)` - depth in the model process (`depth_elsewhere`, §32);
+  - the sim: `world(True)` - the sim's marks come from the room and FIND / EXPLORE go through the same `has_depth`
+    check as on the tank. `_no_depth` is deleted.
+  - `depth` (a local depth function) is kept only for the tests that run a fake depth model in process.
+- **`RunStart`**: what one `cq-drive` run adds (the thing a find seeks, the home's map and memory, `--area`, the run
+  id). `serve` and the sim pass none.
+- **`SkillLink.table`**: the speed table the words' drive frames use, set before connect like `people`
+  (`SkillLink.__init__` already has 4 parameters). Default `SPEED_TABLE`; serve and the sim set `kit.table`. This
+  closes F3: re-measuring `speed_table` in `drive.yaml` now reaches FIND, WANDER and the moves.
+- **`DriveKit`** (renamed from `drive.Kit`): an `EngineKit` plus what belongs to one run (the models, the recorder,
+  the home, the viewer).
+
+Not changed: `SeeingPass(PASS_FILE, MODEL.name, cal.date)` stays exactly as it is (the games' lock, §28.6); `cq-map`,
+`cq-person-test` and `cq-calibrate` load a calibration or map settings but build no `World` and stay as they are;
+`World`'s own constructor and every unit test that builds a `World` from fixtures stay.
+
+### 37.3 Start-up (serve; the others alike)
+
+```mermaid
+sequenceDiagram
+    participant Main as serve.main
+    participant Kit as EngineKit
+    participant Models as start_models
+    participant Build as serve._build
+    participant App as ServeApp
+    Main->>Kit: load(KitPaths())
+    Kit-->>Main: kit (cal, cfg, lim, table, model, vocab, floor, sizes)
+    Main->>Models: start_models(kit.model, kit.vocab, balls, depth model)
+    Models-->>Main: models (has_depth)
+    Main->>Build: _build(..., kit, models)
+    Build->>Kit: world(models.has_depth)
+    Kit-->>Build: World
+    Build->>Build: SkillLink(..., kit.names().wire()); link.table = kit.table
+    Build->>App: ServeApp(link, perception, world, kit.names(), ...)
+```
+
+| Root | Kit | World | Links |
+|---|---|---|---|
+| serve | `EngineKit.load(KitPaths())` | `kit.world(models.has_depth)` | `BridgeLink`, `MjpegSource`, `SkillLink(table)`, feed |
+| sim | `EngineKit.load(KitPaths())` | `kit.world(True)` | `SimLink(table)`, `SimPerception`, feed if a port |
+| cq-drive | `EngineKit.load(KitPaths())` | `kit.world(models.has_depth, RunStart(...))` | `BridgeLink`, `MjpegSource`, `DriveLink(table=kit.table)` |
+| cq-objects | `EngineKit.load(KitPaths(calibration=, vocabulary=, balls=, model=))` | `kit.world(models.has_depth)` | `BridgeLink`, `MjpegSource` |
+
+### 37.4 Errors
+
+`EngineKit.load` raises what the loaders raise today (`FileNotFoundError`, `ValueError`, `KeyError`); each root
+already turns those into one plain line (`SystemExit(str(err))`). A missing optional file keeps today's meaning
+(no `drive.yaml`: the defaults; no map settings: the defaults).
+
+### 37.5 Tests
+
+- `tests/test_engine_kit.py`: the kit from the real config equals what the loaders give one by one; `world()`'s three
+  depth cases; `RunStart` reaches the `World`; `names()` follows `vocab`; a missing calibration raises.
+- Each root built for real with no network and a fake `Models` (`LocalModels`): serve, the sim, `cq-drive`'s session,
+  `cq-objects`' live view - the World's `has_depth`, `lim` and the link's table come from the kit.
+- `SkillLink.table`: a non-default table changes the `skill_drive` speed.
+- One source check: in `src/`, `World(` is called only in `app/engine_kit.py` (not `YoloWorld`, `SimWorld`,
+  `RoomWorld`).

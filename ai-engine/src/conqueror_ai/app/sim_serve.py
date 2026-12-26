@@ -16,8 +16,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-from numpy.typing import NDArray
 from websockets.exceptions import InvalidURI
 from websockets.uri import parse_uri
 
@@ -29,9 +27,8 @@ from conqueror_ai.app.serve import ServeApp
 from conqueror_ai.app.tick_gate import tick_gate
 from conqueror_ai.app.word_questions import answer, snapshot_of
 from conqueror_ai.app.world import World
-from conqueror_ai.domain.camera import CameraModel, FloatArray
+from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.drive.curves import STOP, Command
-from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.sim_world import ROOMS, SimWorld, load_room
 from conqueror_ai.domain.vocabulary import Vocabulary
 
@@ -56,11 +53,6 @@ def room_path(room: str) -> Path:
     """A name in ai-engine/sim/rooms/, or a path."""
     p = Path(room)
     return p if p.suffix in (".yaml", ".yml") or p.exists() else ROOMS / f"{room}.yaml"
-
-
-def _no_depth(rgb: NDArray[np.uint8]) -> FloatArray:
-    """A depth stand-in: FIND / EXPLORE need depth to start; the sim's marks come from the room."""
-    raise AssertionError("the sim never reads depth from a picture")
 
 
 class SimClock:
@@ -237,30 +229,17 @@ def _edges_left(world: World, clock: SimClock) -> int:
 def build_sim(
     room: Path, start: int, thing: int | None, seed: int, host: str, record: Path | None, page_port: int
 ) -> Sim:
-    """The engine on a SimWorld (no camera, no detector, no depth model, no BridgeLink): one ServeApp."""
-    from conqueror_ai.adapters import calibration_store
-    from conqueror_ai.adapters.detector_config import load_ball_names
-    from conqueror_ai.adapters.drive_config import load_drive
-    from conqueror_ai.adapters.map_config import load_map_config
+    """The engine on a SimWorld (no camera, no detector, no depth model, no BridgeLink): one ServeApp, from
+    the EngineKit like the tank's (LLD §37) - its depth comes from the room (has_depth)."""
+    from conqueror_ai.app.engine_kit import EngineKit
     from conqueror_ai.app.feed import make_feed
-    from conqueror_ai.app.objects import detector_words
-    from conqueror_ai.app.paths import BALLS, CALIBRATION, DRIVE, MAP_CONFIG, VGA
 
+    kit = EngineKit.load()  # first: a bad config ends the sim before anything is built
     random.seed(seed)  # each word's seed comes from `random` (WordSession): the same seed, the same words
     spec = load_room(room)
     sim = SimWorld(spec, start, thing, seed)
-    _, vocab = detector_words()
-    names = Names(vocab, load_ball_names(BALLS))
-    lim, _ = load_drive(DRIVE)
-    world = World(
-        calibration_store.load(CALIBRATION, VGA),
-        load_map_config(MAP_CONFIG),
-        _no_depth,
-        frozenset(),
-        {},
-        lim,
-        None,
-    )
+    names = kit.names()
+    world = kit.world(True)
     clock = SimClock()
     touched = {"n": 0, "visited": 0}
 
@@ -286,6 +265,7 @@ def build_sim(
             )
 
     link = SimLink(f"ws://{host}/ws", names.wire(), sim, clock, on_end)
+    link.table = kit.table  # the words drive with drive.yaml's table, as on the tank (review F3)
     feed = make_feed(page_port, names.page_list) if page_port else None
     perception = SimPerception(sim, world, link, clock)
     app = ServeApp(link, perception, world, names, None, record, feed=feed)

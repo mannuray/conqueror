@@ -431,7 +431,7 @@ def _sim(a: argparse.Namespace) -> None:
         run_sim(a.sim, a.sim_start, a.sim_thing, a.seed, a.host, a.record, a.page_port or 0)
     except KeyboardInterrupt:
         print("\nstopped (Ctrl-C)")
-    except RoomError as e:
+    except (RoomError, FileNotFoundError, ValueError, KeyError) as e:  # a bad room or config: one line
         raise SystemExit(str(e)) from None
 
 

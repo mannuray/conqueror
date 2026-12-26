@@ -126,3 +126,31 @@ def test_sim_result_json(tmp_path: Path) -> None:
     sim_serve.write_result(tmp_path, {"word": 2, "skill": "wander", "result": "done"})
     got = json.loads((tmp_path / "sim_result.json").read_text())
     assert [r["word"] for r in got] == [1, 2]
+
+
+# ---- the sim from the EngineKit (Spec 14 item 1, LLD §37)
+def test_the_sim_takes_the_kits_table_and_limits() -> None:
+    from conqueror_ai.app.engine_kit import EngineKit
+
+    kit = EngineKit.load()
+    sim = build_sim(ROOMS / "open.yaml", 0, 0, 0, "127.0.0.1:9", None, 0)
+    assert sim.link.table == kit.table
+    assert sim.engine.lim == kit.lim
+    assert sim.engine.map_run.depth is None and sim.engine.map_run.has_depth
+
+
+def test_the_sim_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review Focus 4: a bad config file ends the sim with one plain line, not a traceback."""
+    from conqueror_ai.app.engine_kit import EngineKit
+
+    def bad(*_: object) -> EngineKit:
+        raise FileNotFoundError("x")
+
+    async def never(sim: object) -> None:  # the config is read before the sim runs
+        raise RuntimeError("the sim ran")
+
+    monkeypatch.setattr(EngineKit, "load", bad)
+    monkeypatch.setattr(sim_serve, "_with_totals", never)
+    with pytest.raises(SystemExit) as e:
+        serve.main(["--sim", "open", "--host", "127.0.0.1:1"])
+    assert str(e.value) == "x"

@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.app.drive import (
     FIRST_PICTURE_S,
-    Kit,
+    DriveKit,
     Mission,
     drive_session,
     goal_words,
@@ -36,6 +36,7 @@ from conqueror_ai.domain.drive.skill import Result
 from conqueror_ai.domain.objects import Located
 from conqueror_ai.domain.types import Detection, Pose
 from conqueror_ai.domain.vocabulary import Vocabulary
+from tests.kit import make_kit
 from tests.test_camera import calib
 
 
@@ -182,7 +183,7 @@ async def test_drive_run_never_moves_without_a_fresh_map() -> None:
         link = BridgeLink("127.0.0.1", bridge.ws_port)
         cam = MjpegSource("127.0.0.1", bridge.stream_port)
         drive = DriveLink("127.0.0.1", bridge.ws_port)
-        kit = Kit(CAL, MapConfig(), LocalModels(NoDetector(), None), frozenset(), {}, Limits())
+        kit = DriveKit(make_kit(cal=CAL, cfg=MapConfig(), lim=Limits()), LocalModels(NoDetector(), None))
         result = await drive_session(link, cam, drive, Mission("wander", None, None), kit)
     finally:
         await bridge.stop()
@@ -227,13 +228,9 @@ async def home_run(
         link = BridgeLink("127.0.0.1", bridge.ws_port)
         cam = MjpegSource("127.0.0.1", bridge.stream_port)
         drive = DriveLink("127.0.0.1", bridge.ws_port)
-        kit = Kit(
-            CAL,
-            MapConfig(),
+        kit = DriveKit(
+            make_kit(cal=CAL, cfg=MapConfig(), lim=Limits()),
             LocalModels(NoDetector(), None),
-            frozenset(),
-            {},
-            Limits(),
             rec,  # type: ignore[arg-type]
             home=(store, "h"),
         )
@@ -326,3 +323,96 @@ def test_the_cli_says_the_new_results() -> None:
     )
     assert said(Result.NO_WAY, "") == "no_way"
     assert said(Result.UNKNOWN_THING, "") == "unknown_thing"
+
+
+# ---- cq-drive's runs from the EngineKit (Spec 14 item 1, LLD §37)
+async def test_a_drive_run_builds_its_world_from_the_kit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from conqueror_ai.adapters.bridge_ws import BridgeLink
+    from conqueror_ai.adapters.drive_link import DriveLink
+    from conqueror_ai.adapters.mjpeg_source import MjpegSource
+    from conqueror_ai.app.engine_kit import EngineKit, RunStart
+    from conqueror_ai.app.world import World
+    from tests.fake_bridge import FakeBridge
+    from tests.test_objects_app import GREY_JPEG
+
+    seen: list[tuple[RunStart | None, World]] = []
+    built = EngineKit.world
+
+    def world(self: EngineKit, has_depth: bool, start: RunStart | None = None) -> World:
+        w = built(self, has_depth, start)
+        seen.append((start, w))
+        return w
+
+    monkeypatch.setattr(EngineKit, "world", world)
+    bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0), frames_for_s=0.0)
+    await bridge.start()
+    try:
+        link = BridgeLink("127.0.0.1", bridge.ws_port)
+        cam = MjpegSource("127.0.0.1", bridge.stream_port)
+        drive = DriveLink("127.0.0.1", bridge.ws_port)
+        kit = DriveKit(make_kit(lim=Limits(v_cap_cms=10.0)), LocalModels(NoDetector(), None))
+        await drive_session(link, cam, drive, Mission("wander", None, 0.5, 0.8), kit)
+    finally:
+        await bridge.stop()
+    [(start, w)] = seen
+    assert start is not None and start.area_m == 0.8 and start.run_id != ""
+    assert w.lim.v_cap_cms == 10.0
+
+
+def _no_models_then(monkeypatch: pytest.MonkeyPatch, models: object) -> list[object]:
+    """run_drive with start_models giving `models` and drive_session recording its DriveLink."""
+    from conqueror_ai.app import drive
+
+    async def start(*_: object) -> object:
+        return models
+
+    links: list[object] = []
+
+    async def session(link: object, cam: object, dl: object, m: object, kit: object) -> str:
+        links.append(dl)
+        return "done"
+
+    monkeypatch.setattr(drive, "start_models", start)
+    monkeypatch.setattr(drive, "drive_session", session)
+    return links
+
+
+async def test_run_drive_takes_the_kit_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    from conqueror_ai.adapters.drive_link import DriveLink
+    from conqueror_ai.app.drive import run_drive
+    from conqueror_ai.app.engine_kit import EngineKit
+
+    links = _no_models_then(monkeypatch, LocalModels(None, lambda rgb: rgb))  # type: ignore[arg-type]
+    assert await run_drive("127.0.0.1", Mission("wander", None, 0.5), None) == "done"
+    [dl] = links
+    assert isinstance(dl, DriveLink) and dl.table == EngineKit.load().table
+
+
+async def test_run_drive_without_depth_refuses_find(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review Focus 2: cq-drive --no-depth - FIND refused before any frame."""
+    from conqueror_ai.app.drive import run_drive
+
+    links = _no_models_then(monkeypatch, LocalModels(None, None))
+    result = await run_drive("127.0.0.1", Mission("find", "ball", None), None, use_depth=False)
+    assert result.startswith("refused - ") and links == []
+
+
+def test_drive_main_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review Focus 4: a bad config file ends cq-drive with one plain line."""
+    import sys
+
+    from conqueror_ai.app import drive
+    from conqueror_ai.app.engine_kit import EngineKit
+
+    def bad(*_: object) -> EngineKit:
+        raise KeyError("words")
+
+    async def never(*_: object) -> None:  # the config is read before any model starts
+        raise RuntimeError("the models were started")
+
+    monkeypatch.setattr(EngineKit, "load", bad)
+    monkeypatch.setattr(drive, "start_models", never)
+    monkeypatch.setattr(sys, "argv", ["cq-drive", "wander"])
+    with pytest.raises(SystemExit) as e:
+        drive.main()
+    assert str(e.value) == str(KeyError("words"))

@@ -29,22 +29,18 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from conqueror_ai.adapters import calibration_store
 from conqueror_ai.adapters.decisions import replay
-from conqueror_ai.adapters.detector_config import load_balls
-from conqueror_ai.adapters.drive_config import load_drive
 from conqueror_ai.adapters.drive_link import DriveLink
 from conqueror_ai.adapters.home_store import HomeStore
-from conqueror_ai.adapters.map_config import load_map_config
 from conqueror_ai.adapters.session import SessionRecorder
 
 if TYPE_CHECKING:
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
+from conqueror_ai.app.engine_kit import EngineKit, RunStart, detector_words
 from conqueror_ai.app.home import end_home, home_store, start_home
 from conqueror_ai.app.models import Models, start_models
-from conqueror_ai.app.objects import detector_words, floor_classes
-from conqueror_ai.app.paths import BALLS, CALIBRATION, DEFAULT_HOST, DEPTH_MODEL, DRIVE, MAP_CONFIG, VGA
+from conqueror_ai.app.paths import DEFAULT_HOST, DEPTH_MODEL
 from conqueror_ai.app.perception import (
     FIRST_PICTURE_S,
     STALE_PICTURE_S,
@@ -55,8 +51,6 @@ from conqueror_ai.app.perception import (
 from conqueror_ai.app.runner import SkillRunner, TickView
 from conqueror_ai.app.words import book_of, call_of, mission_call, word_log, word_skill
 from conqueror_ai.app.world import World, maybes_of
-from conqueror_ai.domain.camera import Calibration
-from conqueror_ai.domain.depth import MapConfig
 from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.goal import is_ball, kind_of
@@ -182,43 +176,29 @@ def replay_text(folder: Path, view: TickView | None = None) -> str:
 
 
 @dataclass
-class Kit:
-    """What a run needs besides the links: calibration, settings, the picture models (LLD §32)."""
+class DriveKit:
+    """What a run needs besides the links: what the engine knows (the EngineKit, LLD §37) and the picture
+    models (LLD §32)."""
 
-    cal: Calibration
-    cfg: MapConfig
+    engine: EngineKit
     models: Models
-    floor: frozenset[str]
-    sizes: dict[str, float]
-    lim: Limits
     rec: SessionRecorder | None = None
     home: tuple[HomeStore, str] | None = None  # --home: the store and the home's name (Plan Z8)
     view: TickView | None = None  # --view: what the engine thinks, drawn each tick (Plan Z8)
 
 
-async def drive_session(link: BridgeLink, cam: MjpegSource, drive: DriveLink, m: Mission, kit: Kit) -> str:
+async def drive_session(
+    link: BridgeLink, cam: MjpegSource, drive: DriveLink, m: Mission, kit: DriveKit
+) -> str:
     """One run on the tank; returns the result ("done" or why not). The links are handed in (tests aim them at
     a fake bridge)."""
     run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")  # the run things were seen in (LLD §19.7)
     kind = None if m.action != "find" else (is_ball if m.thing is None else kind_of(m.thing))
     room, memory, earlier = None, None, None
     if kit.home is not None:  # the home spot: what earlier runs learned (Plan Z8, LLD §20)
-        room, memory, earlier, message = start_home(kit.home[0], kit.home[1], kit.cfg.map)
+        room, memory, earlier, message = start_home(kit.home[0], kit.home[1], kit.engine.cfg.map)
         print(message)
-    world = World(
-        kit.cal,
-        kit.cfg,
-        None,
-        kit.floor,
-        kit.sizes,
-        kit.lim,
-        kind,
-        room=room,
-        memory=memory,
-        area_m=m.area_m,
-        run_id=run_id,
-        depth_elsewhere=kit.models.has_depth,
-    )
+    world = kit.engine.world(kit.models.has_depth, RunStart(kind, room, memory, m.area_m, run_id))
     connected = [False]  # the tank answered: only then has the run learned anything (Z8 review I1)
     try:
         return await _session(link, cam, drive, m, kit, world, connected)
@@ -232,12 +212,12 @@ async def _session(
     cam: MjpegSource,
     drive: DriveLink,
     m: Mission,
-    kit: Kit,
+    kit: DriveKit,
     world: World,
     connected: list[bool],
 ) -> str:
     seed = random.randrange(1 << 31)  # wander's choices: logged, so a replay makes the same ones
-    skill = make_skill(m, kit.lim, kit.cfg.cost, world.memory, seed)
+    skill = make_skill(m, kit.engine.lim, kit.engine.cfg.cost, world.memory, seed)
     stop = asyncio.Event()
     p = Perception(link, cam, world, kit.models, kit.rec)
     tick_lock = threading.Lock()  # each picture goes into the World between the skill's ticks (S-E6)
@@ -252,7 +232,7 @@ async def _session(
         await p.close()
         return "no connection to the tank - is it on?"
     connected[0] = True
-    await drive.cam(0.0, kit.lim.drive_tilt_deg)
+    await drive.cam(0.0, kit.engine.lim.drive_tilt_deg)
     p.t0 = time.monotonic()
     room = world.map_run.room
 
@@ -267,7 +247,7 @@ async def _session(
     log = None
     if kit.rec is not None:  # every decision beside the recording (LLD §19.6), one head with serve's words
         call = mission_call(m.action, m.thing, m.seconds, m.area_m)
-        log = word_log(kit.rec.folder, call, seed, kit.lim, kit.cfg.cost, world.memory)
+        log = word_log(kit.rec.folder, call, seed, kit.engine.lim, kit.engine.cfg.cost, world.memory)
     runner = SkillRunner(world, p, drive, log, status, view=kit.view, tick_lock=tick_lock)
     try:
         result, detail = await runner.run(skill)
@@ -313,19 +293,16 @@ async def run_drive(
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
 
-    cal = calibration_store.load(CALIBRATION, VGA)
-    model, vocab = detector_words()
-    sizes = {f"ball:{b.name}": b.size_cm for b in load_balls(BALLS) if b.size_cm is not None}
-    lim, table = load_drive(DRIVE)
+    engine = EngineKit.load()
     print("loading the picture models in their own process ...")
-    models = await start_models(model, vocab, BALLS, DEPTH_MODEL if use_depth else None)
+    models = await start_models(engine.model, engine.vocab, engine.balls, DEPTH_MODEL if use_depth else None)
     try:
         if (why := refusal(m, models.has_depth)) is not None:
             return f"refused - {why}"
         store = None if home is None else (home_store(), home)
-        floor = floor_classes(vocab, BALLS)
-        kit = Kit(cal, load_map_config(MAP_CONFIG), models, floor, sizes, lim, rec, store, view)
-        return await drive_session(BridgeLink(host), MjpegSource(host), DriveLink(host, table=table), m, kit)
+        kit = DriveKit(engine, models, rec, store, view)
+        drive = DriveLink(host, table=engine.table)
+        return await drive_session(BridgeLink(host), MjpegSource(host), drive, m, kit)
     finally:
         await models.close()
 
@@ -365,7 +342,7 @@ def main() -> None:
         ap.error("say what to do: find <thing> | wander [seconds] | explore")
     try:
         words = goal_words(detector_words()[1])
-    except (FileNotFoundError, ValueError) as err:
+    except (FileNotFoundError, ValueError, KeyError) as err:
         raise SystemExit(str(err)) from None
     m = parse_mission(a.what, words, a.area)
     if m.action == "explore" and a.no_depth:
@@ -390,7 +367,7 @@ def main() -> None:
         print(f"result: {asyncio.run(run_drive(a.host, m, rec, not a.no_depth, a.home, view))}")
     except KeyboardInterrupt:
         print("\nstopped (Ctrl-C): the tank was told to stop")
-    except (FileNotFoundError, ValueError, RuntimeError) as err:  # a HomeError, no models: said plainly
+    except (FileNotFoundError, ValueError, KeyError, RuntimeError) as err:  # a home, a bad config, no models
         raise SystemExit(str(err)) from None
     finally:
         if rec is not None:

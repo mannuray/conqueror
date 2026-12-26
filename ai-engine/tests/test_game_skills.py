@@ -1594,3 +1594,16 @@ def test_a_sweep_look_counts_only_fresh_time() -> None:
     skill.clock.tick(t)
     skill.clock.seeing(t, True)
     assert not skill._looked(t, True)  # pyright: ignore[reportPrivateUsage]  # one fresh tick, not the gap
+
+
+def test_the_game_state_words_are_todays_strings() -> None:
+    """Plan K3 Task 2: the logs, decisions.jsonl, the replay and these tests read the state words - typed now,
+    the same strings."""
+    from conqueror_ai.domain.drive.phases import EscapePhase, FaceState, FollowState, OrbitState
+
+    assert [p.value for p in EscapePhase] == [
+        "start", "watch", "back", "turn", "run", "pass", "search", "done", "failed"
+    ]  # fmt: skip
+    assert [p.value for p in FaceState] == ["start", "look", "watch", "turn", "done", "failed"]
+    assert [p.value for p in OrbitState] == ["start", "pass", "done", "failed"]
+    assert [p.value for p in FollowState] == ["start", "near", "watch", "follow", "done", "failed"]

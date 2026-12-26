@@ -19,6 +19,7 @@ from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, roll_out
 from conqueror_ai.domain.drive.footprint import Footprint
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.phases import EscapePhase, FaceState, FollowState, OrbitState
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
 from conqueror_ai.domain.drive.route_follower import Phase, RouteFollower
@@ -292,7 +293,7 @@ class _Base:
         self.lim = game_limits(lim)
         self.sight = Sight(self.lim)
         self.cmd = STOP
-        self.state = "start"
+        self.state: str = "start"  # each skill's own StrEnum (phases.py); the same strings
         self.clock = SkillClock(self.lim)  # the ramp by the real time between ticks (review 2026-12-14 B2)
         self._pan: float | None = None
 
@@ -395,7 +396,7 @@ class FaceSkill(_Base):
             out = self._spin_to(at, self._th)
             if out is not None:
                 return out
-            self._th, self._turned_at, self.state = None, self.sight.t_us, "look"
+            self._th, self._turned_at, self.state = None, self.sight.t_us, FaceState.LOOK
         if self.sight.lost:
             return self._end(Result.LOST, "the person is not in view")
         if self._turned_at is not None and self.sight.t_us == self._turned_at:
@@ -403,11 +404,11 @@ class FaceSkill(_Base):
             return self._halt(self._cam_to(at, FACE_PAN_DEG))
         if not self._turns(at):
             if self._fresh() - self._t0 < FACE_MIN_S - 1e-9:  # facing them already: watch a moment (§251)
-                self.state = "watch"
+                self.state = FaceState.WATCH
                 return self._halt(self._cam_to(at, FACE_PAN_DEG))
             return self._end(Result.DONE, cam=self._cam_to(at, FACE_PAN_DEG))
         self._looks += 1
-        self._th, self.state = self.sight.heading(at), "turn"
+        self._th, self.state = self.sight.heading(at), FaceState.TURN
         return self._spin_to(at, self._th) or self._halt()
 
     def _unseen(self, now_s: float, inp: SkillInput) -> SkillOut:
@@ -507,7 +508,7 @@ class OrbitSkill(_Base):
         self._swept = 0.0  # degrees round the person so far
         self._near = 0  # ticks in a row with "closing in" / "too near"
         self._foot = Footprint(lim)
-        self.state = "pass"
+        self.state = OrbitState.PASS
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if (stale := self._clock(now_s, inp)) is not None:
@@ -671,19 +672,19 @@ class EscapeSkill(_Base):
         at = inp.at
         if at is None:
             return self._halt()
-        if self.state != "start":
+        if self.state != EscapePhase.START:
             self._progress.note(now_s, at, self.cmd != STOP)
-        if self.state == "start":
+        if self.state == EscapePhase.START:
             return self._start(now_s, at, inp)
-        if self.state == "watch":
+        if self.state == EscapePhase.WATCH:
             return self._watching(now_s, at, inp)
-        if self.state == "back":
+        if self.state == EscapePhase.BACK:
             return self._back(now_s, at, inp)
-        if self.state == "turn":
+        if self.state == EscapePhase.TURN:
             return self._turning(now_s, at, inp)
-        if self.state == "run":
+        if self.state == EscapePhase.RUN:
             return self._running(now_s, at, inp)
-        if self.state == "pass":
+        if self.state == EscapePhase.PASS:
             return self._passing(now_s, at, inp)
         return self._search(now_s, at, inp)
 
@@ -708,7 +709,7 @@ class EscapeSkill(_Base):
             return self._end(Result.NO_WAY, "no fresh picture of the person")
         if self._near(inp):
             return self._to_back(at)
-        self.state = "watch"
+        self.state = EscapePhase.WATCH
         return self._watching(now_s, at, inp)
 
     @staticmethod
@@ -727,7 +728,7 @@ class EscapeSkill(_Base):
         )
 
     def _to_back(self, at: XYTh) -> SkillOut:
-        self._from, self.state, self._progress = at, "back", Progress()
+        self._from, self.state, self._progress = at, EscapePhase.BACK, Progress()
         return self._out(Command(-GAME_V_CAP_CMS, 0.0), self._cam_to(at, ESCAPE_PAN_DEG))
 
     def _watching(self, now_s: float, at: XYTh, inp: SkillInput) -> SkillOut:
@@ -773,7 +774,10 @@ class EscapeSkill(_Base):
         self._tried.add(key)
         self._tries += 1
         self._spot, self._run = spot, None
-        self.state, self._pan = "turn", 0.0  # A (owner §261): ESCAPE turns its back itself, the camera ahead
+        self.state, self._pan = (
+            EscapePhase.TURN,
+            0.0,
+        )  # A (owner §261): ESCAPE turns its back itself, the camera ahead
         return self._turning(now_s, at, inp, cam=(0.0, self.lim.drive_tilt_deg))
 
     def _pass_plan(self, at: XYTh, inp: SkillInput) -> PassPlan | None:
@@ -808,7 +812,7 @@ class EscapeSkill(_Base):
 
     def _to_pass(self, now_s: float, at: XYTh, inp: SkillInput, plan: PassPlan) -> SkillOut:
         """Turn on the spot to the arc's tangent (them abeam), then the orbit."""
-        self._plan, self.state, self._progress = plan, "pass", Progress()
+        self._plan, self.state, self._progress = plan, EscapePhase.PASS, Progress()
         phi = math.atan2(at[1] - plan.centre[1], at[0] - plan.centre[0])
         self._pass_th = phi + plan.side * math.pi / 2
         return self._passing(now_s, at, inp)
@@ -866,7 +870,7 @@ class EscapeSkill(_Base):
             area_m=area_of(inp)[0],
             centre=area_of(inp)[1],  # the camera looks back at the person; behind is always unknown (§263)
         )
-        self.state = "run"
+        self.state = EscapePhase.RUN
         return self._running(now_s, at, inp, cam)
 
     def _behind(self, at: XYTh) -> bool:
@@ -944,7 +948,7 @@ class EscapeSkill(_Base):
         return not self._try_fwd and self._fresh() - self._try_t0 >= RUN_TURN_MAX_S - 1e-9
 
     def _to_search(self, at: XYTh) -> SkillOut:
-        self.state, self._progress = "search", Progress()
+        self.state, self._progress = EscapePhase.SEARCH, Progress()
         self._th = None if self.sight.xy is None else self.sight.heading(at)
         return self._halt(self._cam_to(at, FACE_PAN_DEG))
 
@@ -1009,13 +1013,13 @@ class FollowSkill(_Base):
             return self._halt()
         cam = self._cam_to(at, FOLLOW_PAN_DEG)
         if self.sight.dist(at) <= self.stop_m:
-            self._route, self.state = None, "near"
+            self._route, self.state = None, FollowState.NEAR
             return self._halt(cam)
         goal = self._goal_for(at)
         if self._planner.inside_turn(at, goal) and abs(self.sight.bearing(at)) <= FOLLOW_PAN_DEG:
             self._route, self.state = (
                 None,
-                "watch",
+                FollowState.WATCH,
             )  # no curve reaches the spot: hold, the camera on them (§250)
             return self._halt(cam)
         if self._route is None:
@@ -1035,7 +1039,7 @@ class FollowSkill(_Base):
             # finds a way out (B1)
             self._route.retarget(goal, self.cmd)
             self._goal = goal
-        self.state = "follow"
+        self.state = FollowState.FOLLOW
         out = self._route.tick(now_s, inp)
         if out.result is not None:  # there, or no way for now: wait facing them and plan again
             self._route = None

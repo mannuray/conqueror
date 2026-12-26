@@ -6473,3 +6473,10 @@ Built as designed, on `plan-k2-pictures-and-tick`. Where it differs from §38.2 
   allow-list entry went with it.
 - **The pin** (`tests/test_sim_pin.py`): 29 used, 8 camera-moving and 3 turning pictures; AREA set at step 20 so
   the run covers maybes inside it and a sighting outside. Its numbers are unchanged after every task.
+- **Final review (fresh reviewer, 2026-12-26):** ready to merge, nothing Critical or Important in the code;
+  every Review Focus item checked. Fixed: the sim person test could not fail (its run ended on a used picture);
+  it now ends each phase on turning / camera-moving pictures, shown failing against a mutated adapter. Deferred
+  minors: the sim pin's `person_us` is its last (used) picture; no Perception-level test that the listeners fire
+  before seeing (a gap from before K2); the writer holds `world.book` (correct while the book is never replaced);
+  a broken gate invariant in `camera_turning` now skips that picture's after-gate work; the tick-gate book-copy
+  test flaked twice in eight runs at load 15 (its 30 ms bound, the copy on the loop - unchanged by K2).

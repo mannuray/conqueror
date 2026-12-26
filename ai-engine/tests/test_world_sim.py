@@ -89,19 +89,33 @@ def test_between_words_a_sighting_outside_the_area_is_kept() -> None:
 
 
 def test_a_turning_sim_picture_leaves_the_person_alone() -> None:
-    """Plan K2 Task 5: the sim updates the person only on a used picture (with no boxes); a turning or
-    camera-moving one leaves the estimate as the last used picture made it."""
+    """Plan K2 Task 5 (final review: end each phase on skipped pictures, or a used one hides a wrong
+    update): the sim updates the person only on a used picture (with no boxes); turning and camera-moving
+    pictures leave the estimate as the last used picture made it."""
     w, s = world(), sim()
-    kinds: list[str] = []
+    t = 0.0
     last_used: int | None = None
-    s.set_cmd(Command(0.0, 60.0), 0.15)
-    for k in range(8):
-        pic = s.step(0.1 * (k + 1))
-        sim_picture_in(w, pic)
-        kinds.append(pic.kind)
-        if pic.kind == "used":
-            last_used = pic.t_us
-    assert "turning" in kinds and "used" in kinds
+
+    def steps(n: int) -> list[str]:
+        nonlocal t, last_used
+        kinds: list[str] = []
+        for _ in range(n):
+            t += 0.1
+            pic = s.step(t)
+            sim_picture_in(w, pic)
+            kinds.append(pic.kind)
+            if pic.kind == "used":
+                last_used = pic.t_us
+        return kinds
+
+    assert "used" in steps(3)
+    s.set_cmd(Command(0.0, 60.0), t)  # a turn: these pictures are skipped
+    assert steps(3) == ["turning"] * 3
+    assert last_used is not None and w._person_us == last_used  # pyright: ignore[reportPrivateUsage]
+    s.set_cmd(Command(0.0, 0.0), t)
+    steps(5)  # still again: used pictures
+    s.set_cam(30.0, 0.0, t)  # a camera sweep: these are skipped
+    assert steps(2) == ["camera moving"] * 2
     assert w._person_us == last_used  # pyright: ignore[reportPrivateUsage]
 
 

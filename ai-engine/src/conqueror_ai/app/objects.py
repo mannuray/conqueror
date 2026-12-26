@@ -27,7 +27,7 @@ import numpy as np
 from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.adapters.model_process import Loaded, ModelSpec
 from conqueror_ai.adapters.session import replay
-from conqueror_ai.app.engine_kit import EngineKit, KitPaths, detector_words, floor_classes
+from conqueror_ai.app.engine_kit import EngineKit, KitError, KitPaths, detector_words, floor_classes
 from conqueror_ai.app.paths import (
     BALLS,
     CALIBRATION,
@@ -292,7 +292,7 @@ def main() -> None:
         kit = EngineKit.load(
             KitPaths(calibration=a.calibration, vocabulary=a.vocabulary, balls=a.balls, model=a.model)
         )
-    except (FileNotFoundError, ValueError, KeyError) as err:
+    except KitError as err:
         raise SystemExit(str(err)) from None
     if a.live:  # the models in their own process (LLD §32)
         try:

@@ -5373,3 +5373,16 @@ Branch `dev-2`, each with a test seen failing first.
   now fits the size limits, so its allow-list exception is gone. Engine suite 1640 passed, 1 skipped; 2 event-loop
   timing tests failed at load average 29 and pass alone on both branch and main. Pending: a `tools/sim/compare.py`
   round on a quiet laptop (load under 2).
+- **Final review 2026-12-26** (a fresh reviewer): OK to merge. Fixed: the config catches wrapped whole runs and hid a
+  bug's traceback - now `EngineKit.load` raises `KitError` and the roots catch only that (LLD §37.4). Minors left for
+  later, none changing behaviour:
+  - `World.around` (cq-map, out of scope) still builds a World with `cls(...)`, which the one-place check's regex
+    does not see.
+  - `test_the_sim_takes_the_kits_table_and_limits` and `test_run_drive_takes_the_kit_table` would pass without the
+    change (today's `drive.yaml` table equals the built-in one; the sim's link drives with its own method).
+  - cq-objects' replay now reads `drive.yaml` too (one load for both modes): a broken `drive.yaml` stops it, plainly.
+  - The model process imports `engine_kit` through `app.objects` (a little more start-up import, no cycle).
+  - `app.pages.ball_names` is the kit's list itself (nothing changes it today).
+  - `cq-objects --live`: the viewer, and the models if `Perception` fails to start, are still not closed on an
+    error (as before Plan K1).
+  - A calibration that is not valid YAML still shows a traceback (as before).

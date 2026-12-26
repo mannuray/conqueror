@@ -141,10 +141,10 @@ def test_the_sim_takes_the_kits_table_and_limits() -> None:
 
 def test_the_sim_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
     """Review Focus 4: a bad config file ends the sim with one plain line, not a traceback."""
-    from conqueror_ai.app.engine_kit import EngineKit
+    from conqueror_ai.app.engine_kit import EngineKit, KitError
 
     def bad(*_: object) -> EngineKit:
-        raise FileNotFoundError("x")
+        raise KitError("x")
 
     async def never(sim: object) -> None:  # the config is read before the sim runs
         raise RuntimeError("the sim ran")
@@ -154,3 +154,14 @@ def test_the_sim_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(SystemExit) as e:
         serve.main(["--sim", "open", "--host", "127.0.0.1:1"])
     assert str(e.value) == "x"
+
+
+def test_a_bug_in_the_middle_of_a_sim_keeps_its_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review I1: only a bad config is one plain line; a KeyError while the sim runs is not hidden."""
+
+    async def bug(sim: object) -> None:
+        raise KeyError("cell")
+
+    monkeypatch.setattr(sim_serve, "_with_totals", bug)
+    with pytest.raises(KeyError):
+        serve.main(["--sim", "open", "--host", "127.0.0.1:1"])

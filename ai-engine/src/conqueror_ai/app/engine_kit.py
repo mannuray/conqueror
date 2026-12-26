@@ -29,6 +29,11 @@ from conqueror_ai.domain.room_map import RoomMap
 from conqueror_ai.domain.vocabulary import Vocabulary
 
 
+class KitError(Exception):
+    """A config file that is missing or wrong: each root ends with this one line (LLD §37.4). Only the kit's
+    loading raises it, so a bug later in a run keeps its traceback (final review I1)."""
+
+
 @dataclass(frozen=True)
 class KitPaths:
     """The files the kit reads. model: a given detector model, used with `vocabulary`'s words as they are
@@ -73,9 +78,22 @@ class EngineKit:
 
     @classmethod
     def load(cls, paths: KitPaths | None = None) -> EngineKit:
-        """Every config file once. A missing file raises FileNotFoundError; a bad one ValueError or KeyError
-        (each root ends with that one line)."""
+        """Every config file once. A missing or bad one raises KitError, saying which (each root ends with
+        that one line)."""
         p = paths or KitPaths()
+        try:
+            return cls._read(p)
+        except FileNotFoundError as e:
+            raise KitError(f"{e.filename or e}: no such file") from None
+        except KeyError as e:
+            raise KitError(
+                f"a config file has no {e.args[0]!r} (calibration, map, drive, balls or words)"
+            ) from None
+        except ValueError as e:
+            raise KitError(str(e)) from None
+
+    @classmethod
+    def _read(cls, p: KitPaths) -> EngineKit:
         if p.model is None:
             model, vocab = pick_words(p.vocabulary, p.models_dir, p.taught)
         else:

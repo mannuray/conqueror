@@ -6208,9 +6208,11 @@ sequenceDiagram
 
 ### 37.4 Errors
 
-`EngineKit.load` raises what the loaders raise today (`FileNotFoundError`, `ValueError`, `KeyError`). Today
-`cq-objects` turns all three into one plain line, `serve` and `cq-drive` miss `KeyError`, and `serve --sim` catches
-none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missing optional file keeps today's meaning
+`EngineKit.load` turns what the loaders raise (`FileNotFoundError`, `ValueError`, `KeyError`) into one `KitError`
+that names the file or the missing key, and each root ends a `KitError` with that one line (`SystemExit(str(err))`).
+Only the kit's loading raises it, so a `KeyError` or `ValueError` from a bug later in a run still shows its traceback
+(final review I1; the first build caught the three raw errors round the whole run). Before Plan K1, `cq-objects` made
+all three one line, `serve` and `cq-drive` missed `KeyError`, and `serve --sim` caught none. A missing optional file keeps today's meaning
 (no `drive.yaml`: the defaults; no map settings: the defaults).
 
 ### 37.5 Tests
@@ -6232,8 +6234,9 @@ none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missi
 - `drive.Kit` became `DriveKit(engine, models, rec, home, view)`; `objects.run_live(host, kit, depth_model)` (was 7
   parameters - its size-check exception is gone). `sim_serve._no_depth` is deleted: the sim's World is
   `kit.world(True)`.
-- Every root reads the config first and ends a bad one with one line: serve and cq-drive now also catch `KeyError`,
-  the sim catches `FileNotFoundError` / `ValueError` / `KeyError` beside `RoomError`.
+- Every root reads the config first and ends a bad one with one line: `EngineKit.load` raises `KitError` (§37.4) and
+  each root catches only that, round the load (serve, cq-objects) or the run (cq-drive, the sim - only the load
+  raises it). The other catches are as before Plan K1.
 - Rulings while building:
   - The serve-root tests run `serve._build` for real against the FakeBridge but put the tests' `FakePerception` in
     place of `perception.Perception` (the real one dials the tank's fixed ports 80 / 81; `_build` already has 7
@@ -6246,7 +6249,11 @@ none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missi
   - `run_live` closes the models if building the World raises (they leaked before).
   - The sim's World takes the kit's floor words and ball sizes (was `frozenset()` / `{}`). `World.on_sim` never reads
     them; a `tools/sim/compare.py` round on a quiet laptop is still to do.
-- Tests: 26 new (`tests/test_engine_kit.py` 10, serve 6, cq-drive 4, sim 2, cq-objects 2, `SkillLink` 2). Full
-  engine suite 1640 passed, 1 skipped; the 2 failures in that run
+- Final review (a fresh reviewer, 2026-12-26): OK to merge; one Important finding fixed - the config catches wrapped
+  whole runs and hid a bug's traceback (now `KitError`, tests `test_a_bug_in_the_middle_of_a_sim_keeps_its_traceback`,
+  `test_a_calibration_of_another_size_raises`, `test_an_unknown_drive_key_raises`). Its minors are listed in
+  design-notes §320.
+- Tests: 28 new (`tests/test_engine_kit.py` 12, serve 5, cq-drive 4, sim 3, cq-objects 2, `SkillLink` 2) after the
+  review fix. First full engine suite 1640 passed, 1 skipped; the 2 failures in that run
   were event-loop timing tests (`test_model_process`, `test_tick_gate`) at load average 29. Run alone, branch and main
   each passed them 5 of 5.

@@ -402,10 +402,10 @@ def test_drive_main_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch) -
     import sys
 
     from conqueror_ai.app import drive
-    from conqueror_ai.app.engine_kit import EngineKit
+    from conqueror_ai.app.engine_kit import EngineKit, KitError
 
     def bad(*_: object) -> EngineKit:
-        raise KeyError("words")
+        raise KitError("a config file has no 'words'")
 
     async def never(*_: object) -> None:  # the config is read before any model starts
         raise RuntimeError("the models were started")
@@ -415,4 +415,4 @@ def test_drive_main_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(sys, "argv", ["cq-drive", "wander"])
     with pytest.raises(SystemExit) as e:
         drive.main()
-    assert str(e.value) == str(KeyError("words"))
+    assert str(e.value) == "a config file has no 'words'"

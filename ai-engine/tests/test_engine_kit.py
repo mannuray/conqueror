@@ -10,7 +10,7 @@ import pytest
 from conqueror_ai.adapters.detector_config import load_ball_names, load_balls, load_vocabulary
 from conqueror_ai.adapters.drive_config import load_drive
 from conqueror_ai.adapters.taught_words import pick_words
-from conqueror_ai.app.engine_kit import EngineKit, KitPaths, RunStart, floor_classes
+from conqueror_ai.app.engine_kit import EngineKit, KitError, KitPaths, RunStart, floor_classes
 from conqueror_ai.app.paths import BALLS, DRIVE, MODELS, TAUGHT, VOCABULARY
 from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.room_map import RoomMap
@@ -74,8 +74,25 @@ def test_a_given_model_uses_its_own_vocabulary(tmp_path: Path) -> None:
 
 
 def test_a_missing_calibration_raises(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(KitError, match=r"none\.yaml"):
         EngineKit.load(KitPaths(calibration=tmp_path / "none.yaml"))
+
+
+def test_a_calibration_of_another_size_raises(tmp_path: Path) -> None:
+    """Review Focus 4 with a real file: a calibration made for another picture size."""
+    from conqueror_ai.app.paths import CALIBRATION
+
+    c = tmp_path / "cal.yaml"
+    c.write_text(CALIBRATION.read_text().replace("- 320", "- 400", 1))
+    with pytest.raises(KitError):
+        EngineKit.load(KitPaths(calibration=c))
+
+
+def test_an_unknown_drive_key_raises(tmp_path: Path) -> None:
+    d = tmp_path / "drive.yaml"
+    d.write_text("limits:\n  turbo: 9\n")
+    with pytest.raises(KitError, match="turbo"):
+        EngineKit.load(KitPaths(drive=d))
 
 
 def test_the_test_kit_builds_a_world() -> None:

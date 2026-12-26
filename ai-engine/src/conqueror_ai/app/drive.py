@@ -37,7 +37,7 @@ from conqueror_ai.adapters.session import SessionRecorder
 if TYPE_CHECKING:
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
-from conqueror_ai.app.engine_kit import EngineKit, RunStart, detector_words
+from conqueror_ai.app.engine_kit import EngineKit, KitError, RunStart, detector_words
 from conqueror_ai.app.home import end_home, home_store, start_home
 from conqueror_ai.app.models import Models, start_models
 from conqueror_ai.app.paths import DEFAULT_HOST, DEPTH_MODEL
@@ -342,7 +342,7 @@ def main() -> None:
         ap.error("say what to do: find <thing> | wander [seconds] | explore")
     try:
         words = goal_words(detector_words()[1])
-    except (FileNotFoundError, ValueError, KeyError) as err:
+    except (FileNotFoundError, ValueError) as err:
         raise SystemExit(str(err)) from None
     m = parse_mission(a.what, words, a.area)
     if m.action == "explore" and a.no_depth:
@@ -367,7 +367,9 @@ def main() -> None:
         print(f"result: {asyncio.run(run_drive(a.host, m, rec, not a.no_depth, a.home, view))}")
     except KeyboardInterrupt:
         print("\nstopped (Ctrl-C): the tank was told to stop")
-    except (FileNotFoundError, ValueError, KeyError, RuntimeError) as err:  # a home, a bad config, no models
+    except KitError as err:  # a bad config: one line (a bug later in the run keeps its traceback)
+        raise SystemExit(str(err)) from None
+    except (FileNotFoundError, ValueError, RuntimeError) as err:  # a HomeError, no models: said plainly
         raise SystemExit(str(err)) from None
     finally:
         if rec is not None:

@@ -382,12 +382,17 @@ def main(argv: list[str]) -> None:
     recs: list[SessionRecorder] = []
     a.page_port = PAGE_PORT if a.page_port is None else a.page_port
 
+    from conqueror_ai.app.engine_kit import EngineKit, KitError
+
+    try:
+        kit = EngineKit.load()  # the taught words too, when their model is made (§22.4)
+    except KitError as err:  # a bad config: one line (a bug later keeps its traceback)
+        raise SystemExit(str(err)) from None
+
     async def serve_live() -> None:
         from conqueror_ai.app import models as model_proc
-        from conqueror_ai.app.engine_kit import EngineKit
         from conqueror_ai.app.paths import DEPTH_MODEL
 
-        kit = EngineKit.load()  # the taught words too, when their model is made (§22.4); errors reach main
         print("loading the picture models in their own process ...")
         depth = None if a.no_depth else DEPTH_MODEL
         models = await model_proc.start_models(kit.model, kit.vocab, kit.balls, depth)
@@ -406,12 +411,7 @@ def main(argv: list[str]) -> None:
         raise SystemExit(f"another skill server is connected to the tank ({e})") from None
     except ThingsRefused as e:
         raise SystemExit(f"the tank refused the things list ({e})") from None
-    except (
-        FileNotFoundError,
-        ValueError,
-        KeyError,
-        RuntimeError,
-    ) as err:  # a HomeError, a bad config, no models
+    except (FileNotFoundError, ValueError, RuntimeError) as err:  # a HomeError, no models
         raise SystemExit(str(err)) from None
     finally:
         for rec in recs:
@@ -420,6 +420,7 @@ def main(argv: list[str]) -> None:
 
 def _sim(a: argparse.Namespace) -> None:
     """--sim: the engine on a simulated room (AI engine LLD §31.4); never a real bridge, never a home."""
+    from conqueror_ai.app.engine_kit import KitError
     from conqueror_ai.app.sim_serve import run_sim, sim_host_ok
     from conqueror_ai.domain.sim_world import RoomError
 
@@ -431,7 +432,7 @@ def _sim(a: argparse.Namespace) -> None:
         run_sim(a.sim, a.sim_start, a.sim_thing, a.seed, a.host, a.record, a.page_port or 0)
     except KeyboardInterrupt:
         print("\nstopped (Ctrl-C)")
-    except (RoomError, FileNotFoundError, ValueError, KeyError) as e:  # a bad room or config: one line
+    except (RoomError, KitError) as e:  # a bad room or config: one line
         raise SystemExit(str(e)) from None
 
 

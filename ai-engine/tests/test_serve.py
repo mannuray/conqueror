@@ -24,6 +24,7 @@ from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.adapters.skill_link import SkillBusy, SkillLink, Start, ThingsRefused
 from conqueror_ai.adapters.taught_words import TaughtWords
 from conqueror_ai.app import serve, words
+from conqueror_ai.app.engine_kit import KitError
 from conqueror_ai.app.feed import FeedPublisher
 from conqueror_ai.app.home import HOME_SAVE_S
 from conqueror_ai.app.models import ModelError
@@ -1809,9 +1810,7 @@ async def test_a_teach_after_start_uses_the_new_words_not_the_kit(
         await s.close()
 
 
-@pytest.mark.parametrize(
-    "err", [FileNotFoundError("no calibration at X"), KeyError("words"), ValueError("bad")]
-)
+@pytest.mark.parametrize("err", [KitError("no calibration at X"), KitError("a config file has no 'words'")])
 def test_serve_main_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch, err: Exception) -> None:
     """Review Focus 4: a bad config file ends cq-drive serve with one plain line."""
     from conqueror_ai.app import models

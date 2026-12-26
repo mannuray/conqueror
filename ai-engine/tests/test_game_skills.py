@@ -458,7 +458,7 @@ def test_escape_runs_sideways_when_behind_is_blocked(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(escape, "RoutePlanner", NoWayBack)
     skill = EscapeSkill(LIM, 0.80)
     play(skill, at_bearing(0.6, 0.0), limit_s=8.0)
-    first_try = next(iter(skill._tried))  # pyright: ignore[reportPrivateUsage]
+    first_try = next(iter(skill.runs.tried))
     assert first_try == (0.80, 80.0)  # 80 cm sideways (left first) before any shorter run straight back
 
 
@@ -941,7 +941,7 @@ def test_game_ramp_uses_the_time_between_ticks() -> None:
     for i, t in enumerate((0.0, 0.05, 0.10)):
         b._clock(t, make_input(at=None, snap=None, map_ok=True))  # pyright: ignore[reportPrivateUsage]
         v0 = b.cmd.v_cms
-        b._out(want)  # pyright: ignore[reportPrivateUsage]
+        b.out(want)
         if i > 0:
             assert b.cmd.v_cms - v0 <= game_skills.GAME_RAMP_CMS2 * 0.05 + 1e-6
 

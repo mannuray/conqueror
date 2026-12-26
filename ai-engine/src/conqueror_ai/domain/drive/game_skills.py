@@ -295,7 +295,7 @@ class GameSkill:
         self.cmd = STOP
         self.state: str = "start"  # each skill's own StrEnum (phases.py); the same strings
         self.clock = SkillClock(self.lim)  # the ramp by the real time between ticks (review 2026-12-14 B2)
-        self._pan: float | None = None
+        self.pan: float | None = None
 
     def _clock(self, now_s: float, inp: SkillInput) -> SkillOut | None:
         """The tick's clock and the stale rule (LLD §30.1, review 2026-12-25 P1.3): None - go on; else the
@@ -306,15 +306,15 @@ class GameSkill:
         self.clock.tick(now_s)  # ticks come per picture: ramp by the real time, a stall as MAX_TICK_S ...
         seeing = self.clock.seeing(now_s, inp.map_ok)
         if seeing == Seeing.GIVE_UP:
-            return self._end(Result.STALE)  # the runner says why (the perception state)
+            return self.end(Result.STALE)  # the runner says why (the perception state)
         if seeing == Seeing.STOP:
             for inner in self._inner():
                 inner.tick(now_s, inp)
-            return self._halt()
+            return self.halt()
         self.sight.update(inp, self.clock.gap_s, abs(self.cmd.w_dps) > GATE_DPS)  # ... unseen time all of it
         return None
 
-    def _fresh(self) -> float:
+    def fresh(self) -> float:
         """The skill's timer clock: the time it could see (a stale gap is not waiting, not standing and not
         watching - LLD §36). now_s stays for the inner skills (their own clocks) and the camera's travel."""
         return self.clock.fresh_s
@@ -323,42 +323,42 @@ class GameSkill:
         """The skills this one drives through now (none here)."""
         return []
 
-    def _out(self, want: Command, cam: tuple[float, float] | None = None) -> SkillOut:
+    def out(self, want: Command, cam: tuple[float, float] | None = None) -> SkillOut:
         self.cmd = self.clock.ramp(self.cmd, want)
         return SkillOut(self.cmd, cam)
 
-    def _halt(self, cam: tuple[float, float] | None = None) -> SkillOut:
+    def halt(self, cam: tuple[float, float] | None = None) -> SkillOut:
         self.cmd = STOP
         return SkillOut(STOP, cam)
 
-    def _end(self, result: Result, detail: str = "", cam: tuple[float, float] | None = None) -> SkillOut:
+    def end(self, result: Result, detail: str = "", cam: tuple[float, float] | None = None) -> SkillOut:
         self.state = "done" if result == Result.DONE else "failed"
         self.cmd = STOP
         return SkillOut(STOP, cam, result, detail)
 
-    def _cam_to(
+    def cam_to(
         self, at: XYTh, limit_deg: float, step_deg: float = PERSON_PAN_STEP_DEG
     ) -> tuple[float, float] | None:
         """The camera on the person (pan + = right), sent when it should move more than `step_deg`."""
         pan = max(-limit_deg, min(limit_deg, -self.sight.bearing(at)))
-        if self._pan is not None and abs(pan - self._pan) <= step_deg:
+        if self.pan is not None and abs(pan - self.pan) <= step_deg:
             return None
-        self._pan = pan
+        self.pan = pan
         return (pan, self.lim.drive_tilt_deg)
 
-    def _spin_to(self, at: XYTh, th: float) -> SkillOut | None:
+    def spin_to(self, at: XYTh, th: float) -> SkillOut | None:
         """A turn on the spot toward heading `th`; None when within FACE_DONE_DEG (the tank stops)."""
         err = wrap_deg(math.degrees(th - at[2]))
         if abs(err) <= FACE_DONE_DEG:
             self.cmd = STOP
             return None
-        return self._out(Command(0.0, math.copysign(self.lim.spin_dps, err)))
+        return self.out(Command(0.0, math.copysign(self.lim.spin_dps, err)))
 
     def debug(self) -> dict[str, object]:
         return {"state": self.state, "person": self.sight.xy, "unseen_s": round(self.sight.unseen_s, 2)}
 
     def cancel(self) -> SkillOut:
-        return self._end(Result.CANCELLED)
+        return self.end(Result.CANCELLED)
 
 
 class FaceSkill(GameSkill):
@@ -370,7 +370,7 @@ class FaceSkill(GameSkill):
     def __init__(self, lim: Limits, pan_deg: float | None = None) -> None:
         """pan_deg: where the camera is now (None: not known - the first look sends it)."""
         super().__init__(lim)
-        self._pan = pan_deg
+        self.pan = pan_deg
         self._th: float | None = None
         self._looks = 0
         self._turned_at: int | None = None  # the sighting a turn ended on: decide again on a newer one
@@ -388,28 +388,28 @@ class FaceSkill(GameSkill):
         if (stale := self._clock(now_s, inp)) is not None:
             return stale
         if self._t0 is None:
-            self._t0 = self._fresh()
+            self._t0 = self.fresh()
         at = inp.at
         if at is None or self.sight.xy is None:
             return self._unseen(now_s, inp)
         if self._th is not None:  # turning: by the odometry, toward where they were
-            out = self._spin_to(at, self._th)
+            out = self.spin_to(at, self._th)
             if out is not None:
                 return out
             self._th, self._turned_at, self.state = None, self.sight.t_us, FaceState.LOOK
         if self.sight.lost:
-            return self._end(Result.LOST, "the person is not in view")
+            return self.end(Result.LOST, "the person is not in view")
         if self._turned_at is not None and self.sight.t_us == self._turned_at:
             # a sighting from before the turn ended: the camera where they should be, wait for a new one
-            return self._halt(self._cam_to(at, FACE_PAN_DEG))
+            return self.halt(self.cam_to(at, FACE_PAN_DEG))
         if not self._turns(at):
-            if self._fresh() - self._t0 < FACE_MIN_S - 1e-9:  # facing them already: watch a moment (§251)
+            if self.fresh() - self._t0 < FACE_MIN_S - 1e-9:  # facing them already: watch a moment (§251)
                 self.state = FaceState.WATCH
-                return self._halt(self._cam_to(at, FACE_PAN_DEG))
-            return self._end(Result.DONE, cam=self._cam_to(at, FACE_PAN_DEG))
+                return self.halt(self.cam_to(at, FACE_PAN_DEG))
+            return self.end(Result.DONE, cam=self.cam_to(at, FACE_PAN_DEG))
         self._looks += 1
         self._th, self.state = self.sight.heading(at), FaceState.TURN
-        return self._spin_to(at, self._th) or self._halt()
+        return self.spin_to(at, self._th) or self.halt()
 
     def _unseen(self, now_s: float, inp: SkillInput) -> SkillOut:
         """Nobody in view yet (§248): the camera sweeps - the side last seen first (§237), else ahead first
@@ -418,18 +418,18 @@ class FaceSkill(GameSkill):
         circle at most; else lost (no tank turn)."""
         at, p = inp.at, inp.person
         if at is None:
-            return self._halt()
+            return self.halt()
         if self._sweep is None:
             self._sweep = self._sweep_pans(p)
             return self._sweep_look(now_s, self._sweep[0])
         if self._sweep_i < len(self._sweep):
             if not self._looked(now_s, inp.cam_still):
-                return self._halt()
+                return self.halt()
             self._sweep_i += 1
             if self._sweep_i < len(self._sweep):
                 return self._sweep_look(now_s, self._sweep[self._sweep_i])
             if p is None or p.d_m is None or (p.d_m < BLIND_TURN_M - 1e-9 and p.pics >= CONFIRM_PICS):
-                return self._end(Result.LOST, "the person is not in view")  # a lone close sighting: §273
+                return self.end(Result.LOST, "the person is not in view")  # a lone close sighting: §273
             self._side = -1.0 if p.bearing_deg < 0 else 1.0
             return self._look(0.0)
         return self._step(now_s, at)
@@ -437,18 +437,18 @@ class FaceSkill(GameSkill):
     def _step(self, now_s: float, at: XYTh) -> SkillOut:
         """The blind steps: TURN_STEP_DEG, then FACE_STEP_LOOK_S still; a full circle, then lost."""
         if self._step_th is not None:
-            out = self._spin_to(at, self._step_th)
+            out = self.spin_to(at, self._step_th)
             if out is not None:
                 return out
-            self._step_th, self._steps, self._look_s = None, self._steps + 1, self._fresh()
-            return self._halt()
-        if self._fresh() - self._look_s < FACE_STEP_LOOK_S - 1e-9:
-            return self._halt()
+            self._step_th, self._steps, self._look_s = None, self._steps + 1, self.fresh()
+            return self.halt()
+        if self.fresh() - self._look_s < FACE_STEP_LOOK_S - 1e-9:
+            return self.halt()
         if self._steps * TURN_STEP_DEG >= 360.0 - 1e-9:
-            return self._end(Result.LOST, "the person is not in view")
+            return self.end(Result.LOST, "the person is not in view")
         # FACE_DONE_DEG short of the step is "there": aim past it so each step turns TURN_STEP_DEG
         self._step_th = at[2] + self._side * math.radians(TURN_STEP_DEG + FACE_DONE_DEG)
-        return self._spin_to(at, self._step_th) or self._halt()
+        return self.spin_to(at, self._step_th) or self.halt()
 
     def _sweep_pans(self, p: PersonEst | None) -> list[float]:
         """The side last seen first (beyond FACE_LOOK_FROM_DEG), then ahead, then the other side; else ahead
@@ -460,7 +460,7 @@ class FaceSkill(GameSkill):
 
     def _sweep_look(self, now_s: float, pan: float) -> SkillOut:
         """A sweep's look: the camera there no sooner than its travel at CAM_PAN_DPS (§293)."""
-        travel = 0.0 if self._pan is None else abs(pan - self._pan) / CAM_PAN_DPS
+        travel = 0.0 if self.pan is None else abs(pan - self.pan) / CAM_PAN_DPS
         self._there_s, self._still_s = now_s + travel, None
         return self._look(pan)
 
@@ -471,12 +471,12 @@ class FaceSkill(GameSkill):
             self._still_s = None
             return False
         if self._still_s is None:  # still time in fresh time (deep review 2026-12-25); the travel stays real
-            self._still_s = self._fresh()
-        return self._fresh() - self._still_s >= SWEEP_STILL_S - 1e-9
+            self._still_s = self.fresh()
+        return self.fresh() - self._still_s >= SWEEP_STILL_S - 1e-9
 
     def _look(self, pan: float) -> SkillOut:
-        self._pan = pan
-        return self._halt((pan, self.lim.drive_tilt_deg))
+        self.pan = pan
+        return self.halt((pan, self.lim.drive_tilt_deg))
 
     def _turns(self, at: XYTh) -> bool:
         """Turn the tank: beyond the camera's pan or at the picture's side edge, far enough, looks left."""
@@ -499,7 +499,7 @@ class OrbitSkill(GameSkill):
         if v is None:
             raise Broken("v unset (pass_plan only plans a pass it can drive)")
         self.v = v
-        self._pan = pan
+        self.pan = pan
         self.sight.xy, self.sight.t_us = plan.centre, after_us
         self._after_us = after_us
         self._t0: float | None = None
@@ -515,28 +515,28 @@ class OrbitSkill(GameSkill):
             return stale
         at = inp.at
         if at is None or self.sight.xy is None:
-            return self._halt()
+            return self.halt()
         if self._t0 is None:
-            self._t0 = self._fresh()
-        cam = self._cam_to(at, ESCAPE_PAN_DEG)
+            self._t0 = self.fresh()
+        cam = self.cam_to(at, ESCAPE_PAN_DEG)
         if self._moving_s is None:  # the sighting must be newer than the turn (I4)
             p = inp.person
             fresh = p is not None and p.seen and (self._after_us is None or p.t_us > self._after_us)
             if not fresh:
-                if self._fresh() - self._t0 >= LOST_S - 1e-9:
-                    return self._end(Result.NO_WAY, "the person is not in view", cam)
-                return self._halt(cam)
-            self._moving_s = self._fresh()
+                if self.fresh() - self._t0 >= LOST_S - 1e-9:
+                    return self.end(Result.NO_WAY, "the person is not in view", cam)
+                return self.halt(cam)
+            self._moving_s = self.fresh()
         c = self.sight.xy
         phi = math.atan2(at[1] - c[1], at[0] - c[0])
         if self._phi is not None:
             self._swept += self.plan.side * wrap_deg(math.degrees(phi - self._phi))
         self._phi = phi
         if self._swept >= self.plan.arc_deg - 1e-9:
-            return self._end(Result.DONE, "", cam)
+            return self.end(Result.DONE, "", cam)
         why = self._abort(now_s, at, inp)
         if why:
-            return self._end(Result.NO_WAY, why, cam)
+            return self.end(Result.NO_WAY, why, cam)
         side, r = self.plan.side, self.plan.r
         abeam = wrap_deg(
             math.degrees(self.sight.heading(at) - at[2])
@@ -546,8 +546,8 @@ class OrbitSkill(GameSkill):
         w -= PASS_K_B * (side * 90.0 - abeam)  # them ahead of abeam: turn away
         want = Command(self.v, max(-PASS_W_MAX, min(PASS_W_MAX, w)))
         if not self._room(at, want, inp):
-            return self._end(Result.NO_WAY, "no room on the arc", cam)
-        return self._out(want, cam)
+            return self.end(Result.NO_WAY, "no room on the arc", cam)
+        return self.out(want, cam)
 
     def _room(self, at: XYTh, want: Command, inp: SkillInput) -> bool:
         """The move's roll-out keeps the body rule and misses lethal cells (C1 / I3: the arc driven follows
@@ -563,7 +563,7 @@ class OrbitSkill(GameSkill):
             raise Broken("self._moving_s, self.sight.xy unset")
         if self.sight.lost:
             return "the person is not in view"
-        if self._fresh() - self._moving_s >= PASS_MAX_S - 1e-9:
+        if self.fresh() - self._moving_s >= PASS_MAX_S - 1e-9:
             return "the pass took too long"
         if abs(wrap_deg(math.degrees(self.sight.heading(at) - at[2]))) < PASS_AHEAD_DEG:
             return "the person moved ahead"
@@ -618,25 +618,25 @@ class FollowSkill(GameSkill):
         if (stale := self._clock(now_s, inp)) is not None:
             return stale
         if self._t0 is None:
-            self._t0 = self._fresh()
-        if self._fresh() - self._t0 >= self.seconds - 1e-9:
-            return self._end(Result.DONE)
+            self._t0 = self.fresh()
+        if self.fresh() - self._t0 >= self.seconds - 1e-9:
+            return self.end(Result.DONE)
         if self.sight.lost:
-            return self._end(Result.LOST, "the person is not in view")
+            return self.end(Result.LOST, "the person is not in view")
         at = inp.at
         if at is None or self.sight.xy is None:
-            return self._halt()
-        cam = self._cam_to(at, FOLLOW_PAN_DEG)
+            return self.halt()
+        cam = self.cam_to(at, FOLLOW_PAN_DEG)
         if self.sight.dist(at) <= self.stop_m:
             self._route, self.state = None, FollowState.NEAR
-            return self._halt(cam)
+            return self.halt(cam)
         goal = self._goal_for(at)
         if self._planner.inside_turn(at, goal) and abs(self.sight.bearing(at)) <= FOLLOW_PAN_DEG:
             self._route, self.state = (
                 None,
                 FollowState.WATCH,
             )  # no curve reaches the spot: hold, the camera on them (§250)
-            return self._halt(cam)
+            return self.halt(cam)
         if self._route is None:
             area_m, centre = area_of(inp)
             self._route = RouteFollower(
@@ -658,7 +658,7 @@ class FollowSkill(GameSkill):
         out = self._route.tick(now_s, inp)
         if out.result is not None:  # there, or no way for now: wait facing them and plan again
             self._route = None
-            return self._halt(cam)
+            return self.halt(cam)
         self.cmd = out.cmd
         return SkillOut(out.cmd, cam)
 

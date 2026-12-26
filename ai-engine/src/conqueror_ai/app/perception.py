@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -22,7 +21,7 @@ from numpy.typing import NDArray
 
 from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.app.models import Models, ModelsDown
-from conqueror_ai.app.tick_gate import tick_gate
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.depth import Seen
@@ -107,25 +106,25 @@ class Perception:
         self.last_seen: Seen | None = None
         self._listeners: list[Callable[[], None]] = []
         self.picture_errors = 0  # pictures that failed in the loop
-        self._lock: threading.Lock | None = None
+        self._gate = TickGate()  # guard() gives the skill's; this one no tick ever holds (cq-map, cq-objects)
         self._done = 0  # pictures the loop finished (decoded: used or skipped) ...
         self._read = 0  # ... of them the reader has had
         self._newest: CameraModel | str | Exception | None = None  # the newest one's camera, why it was
         # skipped, or why it failed
         self._new = asyncio.Event()  # a picture finished
 
-    def guard(self, lock: threading.Lock) -> None:
-        """Each picture goes into the World (the gate, the map, the run's memory) under `lock` - the skill's
-        tick lock in cq-drive serve, so no picture changes the World while a skill ticks in its thread
+    def guard(self, gate: TickGate) -> None:
+        """Each picture goes into the World (the gate, the map, the run's memory) inside `gate` - the skill's
+        tick gate in cq-drive serve, so no picture changes the World while a skill ticks in its thread
         (review S-E6; telemetry still updates the pose and sonar unguarded, as before - skills read copies).
         Held on the event loop for the few ms of the World's own work, never while detecting or seeing;
         while a tick holds it the picture waits without blocking the event loop (the drive frames,
         telemetry)."""
-        self._lock = lock
+        self._gate = gate
 
     def _guarded(self) -> contextlib.AbstractAsyncContextManager[None]:
-        """The guard for a piece of code that does not await: the tick gate on the World's lock (LLD §36)."""
-        return tick_gate(self._lock)
+        """The guard for a piece of code that does not await: between the skill's ticks (LLD §36)."""
+        return self._gate.between()
 
     def listen(self, fn: Callable[[], None]) -> None:
         """fn() right after each picture went into the World, before seeing (the game's person stream sends a

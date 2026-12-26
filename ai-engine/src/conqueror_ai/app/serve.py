@@ -17,7 +17,6 @@ import argparse
 import asyncio
 import contextlib
 import datetime
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -51,6 +50,7 @@ from conqueror_ai.app.seeing_pass import SeeingPass
 from conqueror_ai.app.talk import Reply as TalkReply
 from conqueror_ai.app.talk import Talk
 from conqueror_ai.app.teach import Teacher, run_export
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.word_session import Gates, WordSession
 from conqueror_ai.app.words import SkillMaker, make_word_skill
 from conqueror_ai.app.world import World
@@ -97,7 +97,7 @@ class ServePerception(Protocol):
 
     def listen(self, fn: Callable[[], None]) -> None: ...
 
-    def guard(self, lock: threading.Lock) -> None: ...
+    def guard(self, gate: TickGate) -> None: ...
 
 
 class ServeApp:
@@ -135,15 +135,15 @@ class ServeApp:
         # held while a word's skill ticks in its thread: the questions copy or change the run's memory
         # between ticks (final review I1), and Perception's loop puts each picture into the World between
         # them (review S-E6)
-        tick_lock = threading.Lock()
-        perception.guard(tick_lock)
+        gate = TickGate()
+        perception.guard(gate)
         self.pages = PageHub(link, world, names, perception, feed)
-        self.homes = HomeKeeper(home, store, world, tick_lock, lambda: self._connected_once)
+        self.homes = HomeKeeper(home, store, world, gate, lambda: self._connected_once)
         self.notes = Notes(record)
         self.stream = PersonStream(world, self._send_person, perception.bridge_now_s)
         perception.listen(self.stream.poke)  # a new picture: a new person estimate goes out at once
         self.asker = Asker(
-            link, world, lambda: self.pages.names, perception, tick_lock, self.notes, self.homes.save_soon
+            link, world, lambda: self.pages.names, perception, gate, self.notes, self.homes.save_soon
         )
         self.words = WordSession(
             link,
@@ -154,7 +154,7 @@ class ServeApp:
             Gates(self.pages.learning, lambda: self.stream.on, lambda: self._closing),
             skills=skills,
             places=self._place_spot,
-            tick_lock=tick_lock,
+            gate=gate,
             publisher=self.pages.publisher,
             view=view,
             record=record,

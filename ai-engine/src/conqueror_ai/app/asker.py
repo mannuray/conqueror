@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import threading
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -18,7 +17,7 @@ from conqueror_ai.app import word_questions as wq
 from conqueror_ai.app.game_serve import back_ok, is_person, person_answer
 from conqueror_ai.app.questions import Questions
 from conqueror_ai.app.run_book import RunBook
-from conqueror_ai.app.tick_gate import tick_gate
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.names import Names
 
@@ -77,15 +76,15 @@ class Asker:
         world: World,
         names: Callable[[], Names],
         clock: Clock,
-        tick_lock: threading.Lock,
+        gate: TickGate,
         notes: Notes,
         on_run_end: Callable[[], None],
     ) -> None:
-        """names: the names now (a taught word changes them). tick_lock: held while a word's skill ticks -
+        """names: the names now (a taught word changes them). gate: held while a word's skill ticks -
         RULEOUT / MISSED and the questions' copy of the run's memory go between ticks (final review I1).
         on_run_end: a new `skill_run` while one was on - the home keeps what the run learned (§29.3)."""
         self.link, self.world, self.names, self.clock = link, world, names, clock
-        self.tick_lock, self.notes, self.on_run_end = tick_lock, notes, on_run_end
+        self.gate, self.notes, self.on_run_end = gate, notes, on_run_end
         self.questions = Questions()
 
     @property
@@ -191,7 +190,7 @@ class Asker:
             return
         if ev.q in ("ruleout", "missed"):
             spot = frame.to_map(ev.at or (0.0, 0.0))
-            async with tick_gate(self.tick_lock):  # between the skill's ticks (final review I1; LLD §36)
+            async with self.gate.between():  # between the skill's ticks (final review I1; LLD §36)
                 same_run = self.book.ready(ev.run)  # a new run may have started meanwhile (deep review)
                 if same_run and ev.q == "ruleout":
                     wq.rule_out(self.book, self.world.memory, spot)
@@ -201,6 +200,6 @@ class Asker:
             return
         now = self.clock.bridge_now_s()
         snap = wq.snapshot_of(self.world, now, time.monotonic() - self.clock.t0)
-        book = await wq.copy_book(self.book, self.tick_lock)
+        book = await wq.copy_book(self.book, self.gate)
         value = await asyncio.to_thread(wq.answer, ev.q, arg, snap, book)
         await self._answer(ev, value)

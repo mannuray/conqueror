@@ -23,7 +23,6 @@ import asyncio
 import datetime
 import random
 import sys
-import threading
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -33,6 +32,7 @@ from conqueror_ai.adapters.decisions import replay
 from conqueror_ai.adapters.drive_link import DriveLink
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.adapters.session import SessionRecorder
+from conqueror_ai.app.tick_gate import TickGate
 
 if TYPE_CHECKING:
     from conqueror_ai.adapters.bridge_ws import BridgeLink
@@ -220,8 +220,8 @@ async def _session(
     skill = make_skill(m, kit.engine.lim, kit.engine.cfg.cost, world.memory, seed)
     stop = asyncio.Event()
     p = Perception(link, cam, world, kit.models, kit.rec)
-    tick_lock = threading.Lock()  # each picture goes into the World between the skill's ticks (S-E6)
-    p.guard(tick_lock)
+    gate = TickGate()  # each picture goes into the World between the skill's ticks (S-E6)
+    p.guard(gate)
     p.start(stop, drive.run(stop))
     for _ in range(100):  # both links up before the first move
         if link.connected and drive.connected and p.last_telem_s > 0:
@@ -248,7 +248,7 @@ async def _session(
     if kit.rec is not None:  # every decision beside the recording (LLD §19.6), one head with serve's words
         call = mission_call(m.action, m.thing, m.seconds, m.area_m)
         log = word_log(kit.rec.folder, call, seed, kit.engine.lim, kit.engine.cfg.cost, world.memory)
-    runner = SkillRunner(world, p, drive, log, status, view=kit.view, tick_lock=tick_lock)
+    runner = SkillRunner(world, p, drive, log, status, view=kit.view, gate=gate)
     try:
         result, detail = await runner.run(skill)
     finally:

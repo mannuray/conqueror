@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-import threading
 from typing import Any, cast
 
 import pytest
 
 from conqueror_ai.app.home import HomeKeeper
+from conqueror_ai.app.tick_gate import TickGate
 
 
 async def test_a_failed_save_in_flight_is_printed(capsys: pytest.CaptureFixture[str]) -> None:
     async def broken() -> None:
         raise RuntimeError("disk said no")
 
-    k = HomeKeeper("room", None, cast(Any, None), threading.Lock(), lambda: False)
+    k = HomeKeeper("room", None, cast(Any, None), TickGate(), lambda: False)
     k._task = asyncio.get_running_loop().create_task(broken())  # pyright: ignore[reportPrivateUsage]
     await k.finish()
     assert "disk said no" in capsys.readouterr().out

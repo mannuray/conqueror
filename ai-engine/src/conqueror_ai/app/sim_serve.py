@@ -9,7 +9,6 @@ import asyncio
 import contextlib
 import json
 import random
-import threading
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
@@ -24,7 +23,7 @@ from conqueror_ai.app.asker import quietly
 from conqueror_ai.app.perception import task_failure
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
-from conqueror_ai.app.tick_gate import tick_gate
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.word_questions import answer, snapshot_of
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
@@ -136,21 +135,21 @@ class SimPerception:
         self.sim, self.world, self.link, self.clock = sim, world, link, clock
         self.t0 = clock.t0
         self.tasks: list[asyncio.Task[None]] = []
-        self._lock: threading.Lock | None = None
+        self._gate = TickGate()
         self._listeners: list[Callable[[], None]] = []
         self._done = 0
         self._read = 0
         self._newest: CameraModel | str | None = None
         self._new = asyncio.Event()
 
-    def guard(self, lock: threading.Lock) -> None:
-        self._lock = lock
+    def guard(self, gate: TickGate) -> None:
+        self._gate = gate
 
     def listen(self, fn: Callable[[], None]) -> None:
         self._listeners.append(fn)
 
     def _guarded(self) -> contextlib.AbstractAsyncContextManager[None]:
-        return tick_gate(self._lock)  # as Perception: never block the event loop
+        return self._gate.between()  # as Perception: never block the event loop
 
     def start(self, stop: asyncio.Event) -> None:
         self.tasks = [asyncio.create_task(self._ticks(stop))]

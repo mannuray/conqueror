@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import random
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from conqueror_ai.app.asker import quietly
 from conqueror_ai.app.feed import FeedPublisher, TickFan
 from conqueror_ai.app.home import HomeKeeper
 from conqueror_ai.app.runner import Pictures, SkillRunner, TickView
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.words import (
     WORDS,
     PlaceSpot,
@@ -73,18 +73,18 @@ class WordSession:
         *,
         skills: SkillMaker,
         places: PlaceSpot,
-        tick_lock: threading.Lock,
+        gate: TickGate,
         publisher: FeedPublisher | None = None,
         view: TickView | None = None,
         record: Path | None = None,
     ) -> None:
         """pictures: Perception (its loop puts each picture into the World; the runner waits for each).
         skills: builds a word's skill (tests script one). places: a name on the map -> its GO THERE spot.
-        tick_lock: held while the skill ticks. record: each word's decisions in
+        gate: held while the skill ticks. record: each word's decisions in
         record/word-<seq>-<id>/decisions.jsonl."""
         self.link, self.world, self.names, self.pictures = link, world, names, pictures
         self.homes, self.gates, self.skills, self.places = homes, gates, skills, places
-        self.tick_lock, self.publisher, self.view, self.record = tick_lock, publisher, view, record
+        self.gate, self.publisher, self.view, self.record = gate, publisher, view, record
         self.last_result: Result | None = None  # the last word's ending (CAUGHT when the bridge caught it)
         self._word: _Word | None = None
         self._seq = 0  # words in this session (the decisions folders)
@@ -206,7 +206,7 @@ class WordSession:
                 w.driver,
                 log,
                 view=TickFan(views) if views else None,
-                tick_lock=self.tick_lock,
+                gate=self.gate,
             )
             result, detail = await runner.run(skill)
             if detail:

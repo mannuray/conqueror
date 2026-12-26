@@ -31,6 +31,7 @@ from conqueror_ai.app.models import ModelError
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
 from conqueror_ai.app.teach import Reply, Teacher
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.words import SkillCall, skill_call
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.curves import STOP, Command
@@ -118,8 +119,8 @@ class FakePerception:
     def listen(self, fn: Callable[[], None]) -> None:
         self.listeners.append(fn)
 
-    def guard(self, lock: threading.Lock) -> None:
-        self.guarded = lock
+    def guard(self, gate: TickGate) -> None:
+        self.guarded = gate
 
 
 class Scripted:
@@ -344,7 +345,7 @@ async def test_find_drives_then_done(bridge: FakeBridge, monkeypatch: pytest.Mon
         assert len(msgs(bridge, "skill_drive")) == n  # nothing after the word
         assert s.app.state == "idle" and w.goal is None
         assert s.p.overlaps == 0 and s.p.pulls > 0  # one reader of pictures: the word's runner
-        assert s.p.guarded is s.app.words.tick_lock  # pictures go into the World between ticks (S-E6)
+        assert s.p.guarded is s.app.words.gate  # pictures go into the World between ticks (S-E6)
     finally:
         await s.close()
 
@@ -739,7 +740,6 @@ async def test_home_saved_after_each_word(bridge: FakeBridge, tmp_path: Path) ->
 async def test_home_saved_off_the_event_loop(bridge: FakeBridge, tmp_path: Path) -> None:
     """Review 2026-12-14 E-E3: the save (compress + fsync, 7-35 ms) runs in a worker thread, so telemetry, the
     lease frames and the person stream keep going; the home on disk is the newest."""
-    import threading
 
     store = stored_home(tmp_path)
     threads: list[int] = []
@@ -1713,7 +1713,6 @@ async def test_drive_frames_keep_coming_with_real_pictures(monkeypatch: pytest.M
 async def test_a_second_cancel_still_saves_the_home(monkeypatch: Any) -> None:
     """Review 2026-12-15: a second Ctrl-C while the last save waited for a write in flight skipped the final
     save (main's was synchronous). The final save still happens; the cancel goes on after it."""
-    import threading
     from types import SimpleNamespace
 
     import conqueror_ai.app.home as home_mod
@@ -1721,7 +1720,7 @@ async def test_a_second_cancel_still_saves_the_home(monkeypatch: Any) -> None:
     saved: list[str] = []
     monkeypatch.setattr(home_mod, "end_home", lambda *a, **k: saved.append("end") or "saved")  # pyright: ignore[reportUnknownLambdaType]
     world = SimpleNamespace(map_run=SimpleNamespace(room=None), memory=None, run_id="r1")
-    keeper = home_mod.HomeKeeper("h", object(), world, threading.Lock(), lambda: True)  # type: ignore[arg-type]
+    keeper = home_mod.HomeKeeper("h", object(), world, TickGate(), lambda: True)  # type: ignore[arg-type]
     keeper._task = asyncio.get_running_loop().create_task(asyncio.sleep(10))  # pyright: ignore[reportPrivateUsage]
     finishing = asyncio.create_task(keeper.finish())
     await asyncio.sleep(0.05)

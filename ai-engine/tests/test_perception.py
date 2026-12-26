@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import threading
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -16,6 +15,7 @@ from conqueror_ai.adapters.bridge_ws import BridgeLink
 from conqueror_ai.adapters.mjpeg_source import MjpegSource
 from conqueror_ai.app.models import LocalModels, ModelOut, Models, ModelsDown
 from conqueror_ai.app.perception import FrameHook, Perception
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.drive.limits import Limits
@@ -23,6 +23,7 @@ from conqueror_ai.domain.see import depth_due
 from conqueror_ai.domain.types import Detection, Frame
 from conqueror_ai.domain.vocabulary import Vocabulary
 from tests.fake_bridge import FakeBridge
+from tests.gates import held, let_go, take
 from tests.test_map_app import CFG
 from tests.test_objects import CAL
 from tests.test_objects_app import GREY_JPEG
@@ -298,20 +299,20 @@ async def test_pictures_go_into_the_world_with_no_reader() -> None:
 
 
 async def test_a_picture_never_goes_into_the_world_while_the_guard_is_held() -> None:
-    """The World changes only under the guard (serve: the skill's tick lock): a 'tick' holding it in its
+    """The World changes only under the guard (serve: the skill's tick gate): a 'tick' holding it in its
     thread keeps every picture out until it lets go (review S-E6 requirement 1)."""
     bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
     await bridge.start()
     stop = asyncio.Event()
     w = world()
-    lock = threading.Lock()
+    gate = TickGate()
     calls: list[tuple[float, bool]] = []  # when on_picture ran, and whether the guard was held then
     real = w.on_picture
 
     def spy(
         f: Frame, rgb: NDArray[np.uint8], dets: list[Detection], cam: CameraModel | str | None = None
     ) -> CameraModel | str:
-        calls.append((time.monotonic(), lock.locked()))
+        calls.append((time.monotonic(), held(gate)))
         return real(f, rgb, dets, cam)
 
     w.on_picture = spy  # type: ignore[method-assign]
@@ -322,14 +323,14 @@ async def test_a_picture_never_goes_into_the_world_while_the_guard_is_held() -> 
         LocalModels(None, None),
         None,
     )
-    p.guard(lock)
-    held: list[float] = []
+    p.guard(gate)
+    holds: list[float] = []
 
     def tick() -> None:  # a skill's tick in its worker thread
-        with lock:
-            held.append(time.monotonic())
+        with gate.ticking():
+            holds.append(time.monotonic())
             time.sleep(0.4)
-            held.append(time.monotonic())
+            holds.append(time.monotonic())
 
     try:
         p.start(stop)
@@ -337,7 +338,7 @@ async def test_a_picture_never_goes_into_the_world_while_the_guard_is_held() -> 
         await asyncio.to_thread(tick)
         await p.next_picture(1.0)
         assert calls and all(locked for _, locked in calls)  # each under the guard (the loop held it)
-        assert not [t for t, _ in calls if held[0] < t < held[1]]  # none while the tick held it
+        assert not [t for t, _ in calls if holds[0] < t < holds[1]]  # none while the tick held it
     finally:
         stop.set()
         await p.close()
@@ -349,7 +350,7 @@ async def test_closing_while_waiting_for_the_guard_leaves_it_free() -> None:
     bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
     await bridge.start()
     stop = asyncio.Event()
-    lock = threading.Lock()
+    gate = TickGate()
     p = Perception(
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
@@ -357,8 +358,8 @@ async def test_closing_while_waiting_for_the_guard_leaves_it_free() -> None:
         LocalModels(None, None),
         None,
     )
-    p.guard(lock)
-    lock.acquire()  # a long tick
+    p.guard(gate)
+    take(gate)  # a long tick
     try:
         p.start(stop)
         await asyncio.sleep(0.5)  # a picture is waiting for the guard
@@ -366,20 +367,20 @@ async def test_closing_while_waiting_for_the_guard_leaves_it_free() -> None:
         stop.set()
         await p.close()
     finally:
-        lock.release()
+        let_go(gate)
         await bridge.stop()
-    assert lock.acquire(timeout=1.0)  # the waiting thread took it and let it go
-    lock.release()
+    assert take(gate, 1.0)  # the waiting thread took it and let it go
+    let_go(gate)
 
 
 async def test_a_question_taking_the_guard_on_the_loop_never_hangs() -> None:
     """The guard is only ever held by a thread that lets go by itself or by code on the event loop that
     doesn't await: a picture waiting for a tick must not take it in a thread that needs the loop to let go,
-    or a question's copy of the run's memory (`with tick_lock` on the loop) would hang the engine."""
+    or a question's copy of the run's memory (a blocking take on the loop) would hang the engine."""
     bridge = FakeBridge(jpeg=GREY_JPEG, pan_tilt=(90.0, 90.0))
     await bridge.start()
     stop = asyncio.Event()
-    lock = threading.Lock()
+    gate = TickGate()
     p = Perception(
         BridgeLink("127.0.0.1", bridge.ws_port),
         MjpegSource("127.0.0.1", bridge.stream_port),
@@ -387,10 +388,10 @@ async def test_a_question_taking_the_guard_on_the_loop_never_hangs() -> None:
         LocalModels(None, None),
         None,
     )
-    p.guard(lock)
+    p.guard(gate)
 
     def tick() -> None:
-        with lock:
+        with gate.ticking():
             time.sleep(0.3)
 
     try:
@@ -399,9 +400,9 @@ async def test_a_question_taking_the_guard_on_the_loop_never_hangs() -> None:
         ticking = asyncio.create_task(asyncio.to_thread(tick))
         await asyncio.sleep(0.1)  # a picture now waits for the tick
         time.sleep(0.4)  # the loop busy (a question) while the tick lets go
-        got = lock.acquire(timeout=0.5)  # as `with tick_lock:` on the loop
+        got = take(gate, 0.5)  # a blocking take on the loop
         if got:
-            lock.release()
+            let_go(gate)
         assert got
         await ticking
     finally:

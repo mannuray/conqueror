@@ -6,14 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import math
-import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.app import paths
-from conqueror_ai.app.tick_gate import tick_gate
+from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.domain.depth import MapSettings
 from conqueror_ai.domain.home import KEEP_PER_WORD, Home
 from conqueror_ai.domain.memory import ThingMemory
@@ -86,12 +85,12 @@ class HomeKeeper:
         home: str | None,
         store: HomeStore | None,
         world: World,
-        tick_lock: threading.Lock,
+        gate: TickGate,
         connected: Callable[[], bool],
     ) -> None:
         """home: its name (None: no --home). connected: the session ever reached the tank (one that never
         did learned nothing, so nothing is saved)."""
-        self.home, self.world, self.tick_lock, self.connected = home, world, tick_lock, connected
+        self.home, self.world, self.gate, self.connected = home, world, gate, connected
         self._store = store
         self.places = Places()  # the names on the map (LLD §23.3); a home's come back in load()
         self._earlier: Home | None = None
@@ -145,7 +144,7 @@ class HomeKeeper:
             self._want = False
             self._at_gate = True
             try:
-                async with tick_gate(self.tick_lock):
+                async with self.gate.between():
                     memory = self.world.memory
                     memory.keep_only(memory.kept(None, KEEP_PER_WORD))
             finally:

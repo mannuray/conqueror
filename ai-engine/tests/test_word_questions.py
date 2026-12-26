@@ -289,25 +289,27 @@ async def test_copy_book_waits_for_the_tick() -> None:
     a question's copy is taken under the same lock as the tick, so it never sees a dict change size."""
     import threading
 
-    book, lock, done = RunBook(), threading.Lock(), threading.Event()
+    from conqueror_ai.app.tick_gate import TickGate
+
+    book, gate, done = RunBook(), TickGate(), threading.Event()
     book.start(1)
 
     def writer() -> None:
         i = 0
         while not done.is_set():
-            with lock:  # as SkillRunner's tick
+            with gate.ticking():  # as SkillRunner's tick
                 if len(book.visited.visits) > 2000:
                     book.visited.visits.clear()
                 for _ in range(50):
                     book.visited.visits[(i, i)] = float(i)
                     i += 1
-            time.sleep(0.0005)  # between ticks the lock is free (a real tick comes ~10 times a second)
+            time.sleep(0.0005)  # between ticks the gate is free (a real tick comes ~10 times a second)
 
     t = threading.Thread(target=writer)
     t.start()
     try:
         for _ in range(300):
-            await wq.copy_book(book, lock)
+            await wq.copy_book(book, gate)
     finally:
         done.set()
         t.join()

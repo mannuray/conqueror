@@ -6246,7 +6246,7 @@ none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missi
   - `run_live` closes the models if building the World raises (they leaked before).
   - The sim's World takes the kit's floor words and ball sizes (was `frozenset()` / `{}`). `World.on_sim` never reads
     them; a `tools/sim/compare.py` round on a quiet laptop is still to do.
-- Tests: 25 new (`tests/test_engine_kit.py` 10, serve 6, cq-drive 4, sim 2, cq-objects 2, `SkillLink` 2 - less the
-  `make_kit` check counted with the kit file). Full engine suite 1640 passed, 1 skipped; the 2 failures in that run
+- Tests: 26 new (`tests/test_engine_kit.py` 10, serve 6, cq-drive 4, sim 2, cq-objects 2, `SkillLink` 2). Full
+  engine suite 1640 passed, 1 skipped; the 2 failures in that run
   were event-loop timing tests (`test_model_process`, `test_tick_gate`) at load average 29. Run alone, branch and main
   each passed them 5 of 5.

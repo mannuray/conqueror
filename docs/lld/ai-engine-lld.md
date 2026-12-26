@@ -6480,3 +6480,151 @@ Built as designed, on `plan-k2-pictures-and-tick`. Where it differs from §38.2 
   before seeing (a gap from before K2); the writer holds `world.book` (correct while the book is never replaced);
   a broken gate invariant in `camera_turning` now skips that picture's after-gate work; the tick-gate book-copy
   test flaked twice in eight runs at load 15 (its 30 ms bound, the copy on the loop - unchanged by K2).
+
+## 39. ESCAPE in phases (Spec 14 item 3; design-notes §322 — draft for the owner; Plan K3)
+
+### 39.1 Why, and what changes
+
+Review engine-domain A2: `EscapeSkill` (`domain/drive/game_skills.py:633-976`) is a string state machine with
+about 25 fields, each valid in one phase; seven `raise Broken("... unset")` guards show it. ESCAPE is the game
+word that drives the tank away from a person, so it is the one most worth being easy to read and check.
+
+| Today | Plan K3 |
+|---|---|
+| `self.state` a raw string (`"start"`, `"watch"`, `"back"`, `"turn"`, `"run"`, `"pass"`, `"search"`) and an `if` ladder in `tick` | An `EscapePhase` StrEnum in `phases.py` (**the same strings**: the logs, `decisions.jsonl`, the replay and the tests read them) and one phase object at a time: `tick` asks it |
+| ~25 fields on the skill, most `None` outside one phase | Each phase owns its fields (`Watch`, `Back`, `RunTry`, `Pass`, `Search`); what lasts across phases is one `Runs` record |
+| The Broken guards for unset fields | Gone: a phase's fields exist from its construction |
+| ESCAPE in the 1053-line `game_skills.py` | `domain/drive/escape.py` (`EscapeSkill`, its phases, `Runs`); `game_skills.py` keeps `_Base`, FACE, ORBIT, FOLLOW, `pass_plan` and the constants |
+| FACE / ORBIT / FOLLOW states raw strings | `FaceState`, `OrbitState`, `FollowState` StrEnums in `phases.py`, the same strings (item 4's sentences key on them) |
+
+**No behaviour change.** Every decision, its order, every number and every command stay; a same-tick chain
+today (backed far enough → the next run try → its first turn command, all in one tick) stays one tick.
+
+**Not in K3 (correction to Spec 14's row):** `RoamSkill`'s mode string (review A5). The review itself advises
+against splitting it now: AI engine LLD §31.5 deletes find / wander / explore once the Logo library is
+accepted, and SETXY then gets its own small class. Splitting first would be a rewrite for style (Spec 14 §1).
+
+### 39.2 Classes
+
+```mermaid
+classDiagram
+    class EscapePhase {
+        <<StrEnum, phases.py>>
+        START WATCH BACK TURN RUN PASS SEARCH DONE FAILED
+    }
+    class EscapeSkill {
+        +run_m: float
+        +runs: Runs
+        +phase: Step
+        +state: EscapePhase|str
+        +tick(now_s, inp) SkillOut
+        +go(step, now_s, at, inp) SkillOut  «enter a phase and tick it now»
+        +near(inp) bool
+        +to_back(at) SkillOut
+        +start_run(now_s, at, inp) SkillOut
+        +to_search(at) SkillOut
+        +run_spot(at, inp) option|None
+        +pass_plan(at, inp) PassPlan|None
+        +behind(at) bool
+    }
+    class Runs {
+        <<dataclass>>
+        tried: set
+        tries: int
+        ran: bool
+        fwd_used_s: float
+        run_prev_s: float|None
+        passed: bool
+        pass_failed: bool
+    }
+    class Step {
+        <<Protocol>>
+        name: EscapePhase
+        tick(esc, now_s, at, inp) SkillOut
+        inner() list~Ticks~
+    }
+    class Start { start_s: float|None }
+    class Watch { face: FaceSkill|None }
+    class Back { origin: XYTh }
+    class RunTry {
+        spot: XY
+        cam: tuple|None  «the first turn's camera, sent once»
+        run: RouteFollower|None  «None while turning»
+        try_from: XYTh|None
+        try_t0, try_s: float
+        try_fwd: bool
+    }
+    class Pass {
+        plan: PassPlan
+        pass_th: float|None
+        orbit: OrbitSkill|None
+    }
+    class Search {
+        th: float|None
+        face: FaceSkill|None
+    }
+    EscapeSkill --|> _Base
+    EscapeSkill --> Runs
+    EscapeSkill --> Step
+    Start ..|> Step
+    Watch ..|> Step
+    Back ..|> Step
+    RunTry ..|> Step
+    Pass ..|> Step
+    Search ..|> Step
+    Step ..> EscapePhase
+```
+
+- **`Step`**: `tick(esc, now_s, at, inp)` holds the code of today's `_watching`, `_back`, `_turning` +
+  `_running`, `_passing`, `_search`; `inner()` lists the skill it drives through now (FACE, the route, the
+  orbit), so a stale map still reaches it (`_Base._clock`) exactly as today's `_inner`.
+- **`RunTry`** is both TURN and RUN: `name` is TURN until its turn is done and its `RouteFollower` made, then
+  RUN (the logged state changes when it does today). `_dropped` becomes `RunTry.dropped(esc)`.
+- **`EscapeSkill`** keeps the decisions that span phases (near, the next run try, the pass plan, the run spots,
+  the "never towards them" check, behind) and the per-tick progress watch. `state` is kept in step with the
+  phase (`go` sets both) and set to done / failed by `_Base._end` as today.
+- **Four parameters**: today's `_turning(..., cam)` and `_running(..., cam)` have five; the first turn's camera
+  becomes `RunTry.cam`, sent with the first command and cleared.
+
+### 39.3 The phases
+
+```mermaid
+stateDiagram-v2
+    [*] --> START
+    START --> WATCH: fresh sighting, farther than ESCAPE_FROM_M
+    START --> BACK: fresh sighting, near
+    START --> FAILED: none within START_WAIT_S (no_way)
+    WATCH --> BACK: near
+    WATCH --> FAILED: lost / could not turn
+    BACK --> TURN: BACK_OFF_M or a wall (start_run)
+    TURN --> RUN: turned to the try's spot
+    TURN --> TURN: held (the next option)
+    RUN --> TURN: dropped before it counted (the next option)
+    RUN --> SEARCH: counted and ended / recovering / late, or forward with them ahead after it counted
+    TURN --> PASS: no run opens, pass planned (once, before a run counted)
+    TURN --> SEARCH: no run opens, no pass
+    PASS --> TURN: round them (tries reset)
+    PASS --> SEARCH: aborted (no way past)
+    SEARCH --> DONE: faced them after a run
+    SEARCH --> FAILED: no run (no_way) / lost
+```
+
+(`start_run` decides TURN / PASS / SEARCH; it is reached from BACK, TURN, RUN and PASS as today.)
+
+### 39.4 Errors
+
+None new. `Broken` stays only where it guards something other than a phase's own field (`sight.xy` unset in
+the "never towards them" check).
+
+### 39.5 Tests
+
+- **Written first, passing on the base commit:** `tests/test_escape_pin.py` - a trace pin of ESCAPE: for each
+  of the existing `test_game_skills.py` scenarios (backing over unknown floor, near, a wall behind, a shorter
+  run, three tries then no way, the run's forward time over tries, cornered → the pass, a pass aborted, lost),
+  `play()`'s states, commands, cameras, result and detail per tick, as a digest plus the readable phase groups
+  and result. The same trace after every task.
+- The existing ESCAPE, ORBIT and pass tests (`tests/test_game_skills.py`, 60 of them) run unchanged, bar
+  imports and one private read (`skill._tried` → `skill.runs.tried`).
+- New: a stale map in each phase reaches the inner skill (`Step.inner()`); every phase cancelled ends with STOP;
+  `EscapePhase` / `FaceState` / `OrbitState` / `FollowState` values equal today's strings;
+  `escape.py` holds no `raise Broken(".* unset")` for a phase field.

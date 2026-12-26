@@ -5415,3 +5415,17 @@ Branch `dev-2`, each with a test seen failing first.
   every task. Two allow-list entries went (`world.py:_into_book`, `word_session.py:start`); none added.
 - Final review: ready to merge; one fix (the sim person test could not fail - rewritten, RED against a mutated adapter); minors deferred (LLD §38.6).
 - Plan K2 merged into main 2026-12-26 (owner: "yes"). Pending: the `tools/sim/compare.py` round on a quiet laptop (K1 and K2).
+
+## 322. Plan K3: ESCAPE in phases (Spec 14 item 3) - designed 2026-12-26, waiting for the owner
+
+- **Design:** AI engine LLD §39 (draft); plan `docs/superpowers/plans/2026-12-26-plan-k3-escape-phases.md`.
+- **What:** `EscapeSkill` hands each tick to one phase object (`Watch`, `Back`, `RunTry` for TURN and RUN,
+  `Pass`, `Search`) that owns its fields; what lasts across phases (options tried, forward time, the pass once)
+  is one `Runs` record; the seven "field unset" guards go. ESCAPE moves to `domain/drive/escape.py`. The four
+  game skills' state words become StrEnums with today's strings (the logs, the replay and the tests read them;
+  item 4's sentences will key on them).
+- **A guard written first:** a trace pin of ESCAPE - every tick's state, command, camera and result over 19 of
+  the existing scenarios - unchanged after every task. Pure refactor: no decision, number or command changes.
+- **Correction to Spec 14's row (my recommendation):** `RoamSkill`'s mode string is left as it is. The review
+  (A5) advises waiting: find / wander / explore are deleted once the Logo library is accepted (LLD §31.5), and
+  SETXY then gets its own small class.

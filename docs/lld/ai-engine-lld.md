@@ -6257,3 +6257,195 @@ all three one line, `serve` and `cq-drive` missed `KeyError`, and `serve --sim` 
   review fix. First full engine suite 1640 passed, 1 skipped; the 2 failures in that run
   were event-loop timing tests (`test_model_process`, `test_tick_gate`) at load average 29. Run alone, branch and main
   each passed them 5 of 5.
+
+## 38. Pictures and the tick: `TickGate`, `PictureBoard`, one gated picture (Spec 14 item 2; design-notes §321 — draft for the owner; Plan K2)
+
+### 38.1 Why, and what is already done
+
+Spec 14 item 2 (review engine-app F5, F6; system F6): `Perception` and `World` each have several jobs, and the sim
+copies their insides. Checked on main (2026-12-26) before designing:
+
+| Finding | State on main | Plan K2 |
+|---|---|---|
+| F6: code on the loop blocks on `tick_lock` | **Done** (§36.3): every loop-side user waits through `tick_gate()` | The lock becomes private to a `TickGate` object, so a plain `with` on the loop cannot be written again |
+| F6: the book copied on the loop (`copy_book`, ~5 ms, 24 ms oversized) | Copy stays on the loop on purpose (§36.3: loop code writes the book unlocked) | **Out of scope** (a runner-published snapshot is its own change) |
+| F5: `SimPerception` copies `_guarded` and the `_done/_read/_newest/_new` handshake | Copied line for line | One `PictureBoard`, one `TickGate`, used by both |
+| F5: teach passes through Perception (`prepare/switch/discard` only forward to `Models`) | `PageHub.detecting` is the Perception | `PageHub` gets the `Models` port; the sim gives a no-op |
+| F5: `ServePerception` has 13 members | `SkillRunner` already reads a narrow `Pictures`; `Asker` a narrow `Clock` | `ServePerception` = `Pictures` + `Clock` + `start/close/listen/guard`; `Clock` is the one place item 6 injects a virtual clock |
+| System F6: `on_sim` repeats `on_picture`'s steps | Mostly done: both call `_after_gate` (Plan S1) | One `World.after_gate(GatedPicture)` entry; the sim's map writes move to the sim adapter; `world.py` no longer imports `sim_world` |
+| System F6: run-book writes inside `World` | `_into_book`, `_visit`, the looked-floor mark | A `RunBookWriter`; `World` keeps `start_word / end_word / goal / area / input` as its face |
+
+Not in K2: the virtual clock (item 6), PageHub's two-step construction (F9), splitting the goal / cost cache /
+person watch out of `World`, and `ObjectPipeline.on_sim` (the pipeline keeps its sim entry - the sim is not wholly
+out of the domain). Name clash avoided: "gate" alone is the picture gate (`map_run.gate`); the tick's is always
+`TickGate`, and the bridge's clock stays `BridgeClock` (`adapters/bridge_ws.py`).
+
+### 38.2 Classes
+
+```mermaid
+classDiagram
+    class TickGate {
+        -_lock: threading.Lock
+        +between() AsyncContextManager  «loop code: polls, never blocks»
+        +ticking() ContextManager  «the skill's worker thread»
+    }
+    class PictureBoard {
+        -_done: int
+        -_read: int
+        -_newest: CameraModel|str|Exception|None
+        -_new: asyncio.Event
+        -_listeners: list
+        +listen(fn)
+        +went_in()  «listeners: right after the World took it, before seeing»
+        +post(used)  «the reader's picture: after seeing»
+        +begin()
+        +next_picture(timeout_s) CameraModel|str|None
+        +done: int
+    }
+    class Pictures {
+        <<Protocol, runner.py>>
+        t0
+        begin()
+        next_picture(timeout_s)
+        state(now)
+        failure()
+    }
+    class Clock {
+        <<Protocol, moved asker.py -> runner.py>>
+        t0
+        bridge_now_s()
+    }
+    class ServePerception {
+        <<Protocol>>
+        start(stop)
+        close()
+        listen(fn)
+        guard(gate: TickGate)
+    }
+    class Perception {
+        board: PictureBoard
+        gate: TickGate
+    }
+    class SimPerception {
+        board: PictureBoard
+        gate: TickGate
+    }
+    class GatedPicture {
+        <<frozen>>
+        t_us: int
+        used: CameraModel|str
+        pan_left_deg: float|None
+        person: PersonSight|None  «None: no person update»
+        sized: list~Detection~  «[]: no size positions»
+    }
+    class PersonSight {
+        <<frozen>>
+        boxes: list~tuple~  «x1, y1, x2, y2»
+        cam: CameraModel|tuple~CameraModel,CameraModel~  «a sweep: its two ends»
+        taken: XYTh
+    }
+    class RunBookWriter {
+        -book: RunBook
+        -lim: Limits
+        -_visit_s: float
+        +into_book(word, goal, p, now)
+        +visit(at, now)
+        +looked(taken, pan_left_deg)
+    }
+    class World {
+        +after_gate(g: GatedPicture)
+        +on_picture(f, rgb, dets, cam, inv, with_depth)  «builds a GatedPicture»
+        +start_word() end_word() goal area input()
+    }
+    ServePerception --|> Pictures
+    ServePerception --|> Clock
+    Perception ..|> ServePerception
+    SimPerception ..|> ServePerception
+    Perception --> PictureBoard
+    SimPerception --> PictureBoard
+    Perception --> TickGate
+    SimPerception --> TickGate
+    World --> RunBookWriter
+    World ..> GatedPicture
+    GatedPicture --> PersonSight
+    SimPerception ..> GatedPicture : sim_picture_in(world, pic)
+```
+
+- **`TickGate`** (`app/tick_gate.py`): owns the lock. `between()` is today's `tick_gate()` (poll every
+  `GUARD_POLL_S`, never block the loop); `ticking()` is the runner thread's plain `with`. Every holder of a raw
+  `threading.Lock` today (`ServeApp`, `drive._session`, `SkillRunner`, `WordSession`, `Asker`, `HomeKeeper`,
+  `copy_book`, `Perception.guard`, `SimPerception.guard`) takes a `TickGate`. Perception without `guard` keeps a
+  private gate of its own (no one ticks: never waits) - the `None` case goes.
+- **`PictureBoard`** (`app/picture_board.py`): the reader handshake both loops copy today. Two events stay two
+  calls: `went_in()` (the game's person stream sends at once, before seeing - review 2026-12-14 E-E9) and `post(used)`
+  (the reader's picture, after seeing). `begin()` keeps its rule (an error before a word is not its error);
+  `next_picture` raises a posted error once. The sim never posts an error, so its behaviour is today's.
+- **Teach:** `PageHub(..., detecting: Detecting)` gets the `Models` (serve, which `Models` already satisfies) or a
+  `NoTeach` no-op (the sim). `prepare / switch / discard` leave `Perception`, `SimPerception` and `ServePerception`;
+  `ServeApp` takes `models: Detecting` (keyword) and hands it to `PageHub`.
+- **`ServePerception`** composes `Pictures` and `Clock` (both already narrow ports) plus `start / close / listen /
+  guard`. `SimPerception.state` stays "waiting until the first picture, then fresh" (no staleness rule in the sim).
+- **`GatedPicture` / `PersonSight`** (`app/world.py`): one entry, `World.after_gate(g)`: `_after_gate`'s work, then
+  `_by_size` (`size_positions(g.sized, ...)` when used, else `{}`), then the person update when `g.person` is not
+  None. `on_picture` builds it from the real gate (turning: the gyro's rough camera; camera moving: the sweep's two
+  ends, taken from the second; used: the picture's camera). The sim adapter `sim_picture_in(world, pic)` (`app/sim_serve.py`) does the sim's map
+  writes (`p.on_sim`, `pan_servo_deg`, sonar, body, marks, `book.on_pose`, counters) exactly as `on_sim` does today,
+  then `world.after_gate(GatedPicture(pic.t_us, used, pic.pan_left_deg, person, []))` with `person` only for a used
+  picture (today the sim updates the person only then, with no boxes).
+- **`RunBookWriter`** (`app/book_writer.py`): `_into_book`, `_visit` (and its `_visit_s`) and the looked-floor mark,
+  called from `World._after_gate`. It holds the `RunBook` (never replaced: `RunBook.start` resets it) and the
+  limits; the pipeline, the goal, the time and the pose are passed per call (`World.around` swaps `map_run`,
+  `skill_clock` is set later). The two clock fallbacks stay: no clock - `visit` skips; `into_book` uses 0.0.
+
+### 38.3 A picture, real and simulated
+
+```mermaid
+sequenceDiagram
+    participant Loop as Perception._picture / SimPerception._ticks
+    participant G as TickGate
+    participant W as World
+    participant B as PictureBoard
+    participant R as SkillRunner (worker thread)
+    R->>G: ticking() - skill.tick()
+    Loop->>G: between() (polls while R ticks)
+    alt real picture
+        Loop->>W: on_picture(f, rgb, dets, cam) - map_run.gate, then after_gate(GatedPicture)
+    else simulated picture
+        Loop->>W: sim_picture_in(world, pic) - the sim's map writes, then after_gate(GatedPicture)
+    end
+    Loop->>G: release
+    Loop->>B: went_in() - listeners (the person stream)
+    opt real, used, depth ran
+        Loop->>Loop: see off the loop, then between(): apply
+    end
+    Loop->>B: post(used)
+    R->>B: next_picture(tick_s)
+```
+
+### 38.4 Errors
+
+No new error paths. `PictureBoard.next_picture` raises a posted picture error once, as `Perception` does today. A
+`TickGate.between()` waiting on a hung tick keeps today's behaviour (the home's last save does not wait for it -
+`test_the_last_save_does_not_wait_for_a_hung_tick`).
+
+### 38.5 Tests
+
+- **Written first, passing on the base commit:** a pin of the sim path (`tests/test_sim_pin.py`): a scripted
+  `SimWorld` run (`set_cmd` / `set_cam` at given times, `step(t)` with explicit times - `SimWorld` reads no clock)
+  into a `World`, covering used, turning and camera-moving pictures, between words and during a word. It records the
+  run book (maybes, glimpses, visits, looked cells, outside), the recent sightings, the room's low / high / seen
+  sums, `_person_us`, the person estimate and `input()`'s fix. The same numbers must hold after every task: the
+  merge gate for "the sim's results are unchanged", independent of laptop load.
+- `TickGate`: `ticking()` in a thread holds `between()` off without blocking the loop; the existing
+  `tests/test_tick_gate.py` cases move to the class.
+- `PictureBoard`: one reader; a picture finished since the last call counts; `begin` drops an earlier error; an error
+  raises once; `went_in` calls listeners without waking the reader.
+- Teach: `PageHub` prepares, switches and discards on the `Models` it was given; the sim's teach completes with the
+  no-op.
+- `after_gate`: a sim picture that is turning or camera moving leaves the person estimate untouched; a real turning
+  picture with a person box updates it from the gyro's camera.
+- `RunBookWriter`: between words a glimpse and a maybe go into the book, during a word not; a visit once every
+  `VISIT_EVERY_S`, none without a clock; a looked cell only for a still, used picture.
+- One-place checks: no file under `src/conqueror_ai/app/` but `tick_gate.py` creates a `threading.Lock` (today
+  `serve.py` and `drive.py` do; `domain/camera.py`'s own lock is not the tick's); `world.py` does not import
+  `domain.sim_world`.

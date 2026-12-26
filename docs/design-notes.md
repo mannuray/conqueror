@@ -5389,3 +5389,22 @@ Branch `dev-2`, each with a test seen failing first.
 - Plan K1 merged into main 2026-12-26 (owner: "yes"). Pending: a `tools/sim/compare.py` round on a quiet laptop
   (load under 2) to confirm the sim's results; no tank check needed. Next: Spec 14 item 2 (split Perception and
   World), its own plan first.
+
+## 321. Plan K2: pictures and the tick (Spec 14 item 2) - designed 2026-12-26, waiting for the owner
+
+- **Design:** AI engine LLD §38 (draft); plan `docs/superpowers/plans/2026-12-26-plan-k2-pictures-and-tick.md`.
+- **What:** a `TickGate` owns the tick lock (no raw lock passed round; loop code can only wait through it); one
+  `PictureBoard` for the reader handshake both picture loops copy today; a teach goes to the `Models` (the sim a
+  no-op), so `Perception` keeps only the picture loop; `ServePerception` composes the runner's `Pictures` and the
+  questions' `Clock`; one `World.after_gate(GatedPicture)` entry, with the sim's map writes in the sim adapter
+  (`world.py` stops importing the sim); the run-book writes in a `RunBookWriter`.
+- **Correction to Spec 14's row:** part of item 2 is already built - code on the loop already waits through
+  `tick_gate()` (LLD §36.3, review F6's blocking), and the real and sim pictures already share `_after_gate`
+  (Plan S1). K2 is the rest.
+- **A guard written first:** a pin of the sim path's numbers (`tests/test_sim_pin.py`), passing on the base commit and
+  unchanged after every task. `SimWorld` reads no clock, so the pin holds on a busy laptop, unlike `compare.py`.
+- **Out:** the virtual clock (item 6 - `Clock` is where it will plug in), a runner-published book snapshot (F6's
+  second half), PageHub's two-step construction (F9), splitting the goal / cost cache / person watch out of `World`,
+  `ObjectPipeline.on_sim`.
+- **K1's pending `compare.py` round** runs on main in K2's Task 0 if the laptop is quiet, so a later change in the
+  sim's results can be traced to K1 or K2.

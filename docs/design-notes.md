@@ -5368,4 +5368,4 @@ Branch `dev-2`, each with a test seen failing first.
   changes no sim result; `_no_depth` (the stand-in that hid P1.1) goes, the sim uses `has_depth` like the tank.
 - **New guards:** each root built for real in a test (none built the serve root, which is how P1.1 shipped); a check
   that `World(` appears only in `app/engine_kit.py`.
-- **Kept:** `SeeingPass(...)` exactly as is (the games' lock); `cq-map`, `cq-person-test`, `cq-calibrate` (no World).
+- **Kept:** the seeing lock keyed on `MODEL.name` (the games' lock); every root now catches a bad config as one line; `cq-map`, `cq-person-test`, `cq-calibrate` (no World).

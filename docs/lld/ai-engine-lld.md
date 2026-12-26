@@ -6083,7 +6083,8 @@ none, feed or none).
 Checked before designing (2026-12-26): `config/drive.yaml` gives the same `Limits` as `Limits()` and the same table as
 `SPEED_TABLE`, so moving `cq-objects` onto the kit and handing the loaded table to the words changes no number today;
 the sim's pictures go through `ObjectPipeline.on_sim` and `World.on_sim`, which read neither the floor words nor the
-ball sizes, so the sim taking the kit's values changes no sim result.
+ball sizes, so the sim taking the kit's values changes no sim result; `cq-objects` gaining the ball sizes changes
+nothing it shows (sizes only feed a find's goal, and the live view has none).
 
 **Correction to Spec 14's wording:** `EngineKit.load(paths, models)` cannot work as written - the picture models are
 started from the kit's model path and words, so the kit exists before them. The design is two steps:
@@ -6118,7 +6119,7 @@ classDiagram
         +balls: Path
         +load(paths: KitPaths)$ EngineKit
         +names() Names
-        +world(has_depth: bool, start: RunStart | None, depth: DepthFn | None) World
+        +world(has_depth: bool, start: RunStart | None) World
     }
     class RunStart {
         <<frozen dataclass>>
@@ -6158,11 +6159,14 @@ classDiagram
   through `PageHub.apply_words` as today, and ServeApp keeps reading its live names - the kit is not updated.
 - **`names()`** builds `Names(vocab, ball_names)` each call (a method, so a kit made with `dataclasses.replace(...,
   vocab=...)` never carries stale names).
-- **`world(has_depth, start=None, depth=None)`** is the one `World(...)` in `src/`:
-  - live roots: `world(models.has_depth, start)` - depth in the model process (`depth_elsewhere`, §32);
+- **`world(has_depth, start=None)`** is the one `World(...)` in `src/`, always with depth outside the World
+  (`depth=None, depth_elsewhere=has_depth`):
+  - live roots: `world(models.has_depth, start)` - depth in the model process (§32);
   - the sim: `world(True)` - the sim's marks come from the room and FIND / EXPLORE go through the same `has_depth`
     check as on the tank. `_no_depth` is deleted.
-  - `depth` (a local depth function) is kept only for the tests that run a fake depth model in process.
+  - Unit tests that need a local depth function keep building `World` directly from fixtures.
+- **`floor_classes` and `detector_words`** move from `app/objects.py` into `app/engine_kit.py` (`objects.py` imports
+  them from there), so `engine_kit` never imports `objects` and there is one word-picking function.
 - **`RunStart`**: what one `cq-drive` run adds (the thing a find seeks, the home's map and memory, `--area`, the run
   id). `serve` and the sim pass none.
 - **`SkillLink.table`**: the speed table the words' drive frames use, set before connect like `people`
@@ -6171,7 +6175,7 @@ classDiagram
 - **`DriveKit`** (renamed from `drive.Kit`): an `EngineKit` plus what belongs to one run (the models, the recorder,
   the home, the viewer).
 
-Not changed: `SeeingPass(PASS_FILE, MODEL.name, cal.date)` stays exactly as it is (the games' lock, §28.6); `cq-map`,
+Not changed: the seeing lock keeps `MODEL.name` (`SeeingPass(PASS_FILE, MODEL.name, kit.cal.date)`, §28.6); `cq-map`,
 `cq-person-test` and `cq-calibrate` load a calibration or map settings but build no `World` and stay as they are;
 `World`'s own constructor and every unit test that builds a `World` from fixtures stay.
 
@@ -6204,16 +6208,18 @@ sequenceDiagram
 
 ### 37.4 Errors
 
-`EngineKit.load` raises what the loaders raise today (`FileNotFoundError`, `ValueError`, `KeyError`); each root
-already turns those into one plain line (`SystemExit(str(err))`). A missing optional file keeps today's meaning
+`EngineKit.load` raises what the loaders raise today (`FileNotFoundError`, `ValueError`, `KeyError`). Today
+`cq-objects` turns all three into one plain line, `serve` and `cq-drive` miss `KeyError`, and `serve --sim` catches
+none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missing optional file keeps today's meaning
 (no `drive.yaml`: the defaults; no map settings: the defaults).
 
 ### 37.5 Tests
 
 - `tests/test_engine_kit.py`: the kit from the real config equals what the loaders give one by one; `world()`'s three
   depth cases; `RunStart` reaches the `World`; `names()` follows `vocab`; a missing calibration raises.
-- Each root built for real with no network and a fake `Models` (`LocalModels`): serve, the sim, `cq-drive`'s session,
-  `cq-objects`' live view - the World's `has_depth`, `lim` and the link's table come from the kit.
+- Each root built for real against the `FakeBridge` with a fake `Models` (`LocalModels`): serve (FIND refused `stale`
+  without depth), the sim, `cq-drive`'s `run_drive` and session, `cq-objects`' live view - the World's `has_depth`,
+  `lim` and the link's table come from the kit; a teach after start uses the new words; a bad config is one line.
 - `SkillLink.table`: a non-default table changes the `skill_drive` speed.
 - One source check: in `src/`, `World(` is called only in `app/engine_kit.py` (not `YoloWorld`, `SimWorld`,
   `RoomWorld`).

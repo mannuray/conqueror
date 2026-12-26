@@ -10,13 +10,14 @@ import json
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Protocol, TextIO
+from typing import Any, TextIO
 
 from conqueror_ai.adapters.skill_link import AnswerValue, Area, Ask, Look, Run, SkillLink
 from conqueror_ai.app import word_questions as wq
 from conqueror_ai.app.game_serve import back_ok, is_person, person_answer
 from conqueror_ai.app.questions import Questions
 from conqueror_ai.app.run_book import RunBook
+from conqueror_ai.app.runner import Clock
 from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.names import Names
@@ -32,14 +33,6 @@ FRAME_WAIT_S = (
     0.5  # a question of the run just started waits this long for its first pose (the bridge waits 1 s)
 )
 FRAME_POLL_S = 0.02
-
-
-class Clock(Protocol):
-    """Perception's clocks as the questions use them."""
-
-    t0: float
-
-    def bridge_now_s(self) -> float | None: ...
 
 
 def _ask_note(ev: Ask) -> dict[str, Any]:

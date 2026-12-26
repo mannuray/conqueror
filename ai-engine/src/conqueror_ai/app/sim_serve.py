@@ -186,8 +186,13 @@ class SimPerception:
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.gather(*self.tasks, return_exceptions=True)
 
+
+class NoTeach:
+    """The sim's picture models for a teach (Plan K2): there is no detector - the sightings come from the
+    room - so a taught word's model is never loaded; the names and floor words still change."""
+
     async def prepare(self, model: Path, vocab: Vocabulary) -> None:
-        return None  # no detector in the sim: the sightings come from the room
+        return None
 
     async def switch(self) -> None:
         return None
@@ -254,7 +259,7 @@ def build_sim(
     link.table = kit.table  # the words drive with drive.yaml's table, as on the tank (review F3)
     feed = make_feed(page_port, names.page_list) if page_port else None
     perception = SimPerception(sim, world, link, clock)
-    app = ServeApp(link, perception, world, names, None, record, feed=feed)
+    app = ServeApp(link, perception, world, names, None, record, feed=feed, models=NoTeach())
     return Sim(app, sim, link, world, clock)
 
 

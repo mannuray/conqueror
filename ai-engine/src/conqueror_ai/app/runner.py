@@ -36,6 +36,16 @@ class Pictures(Protocol):
     def failure(self) -> str | None: ...
 
 
+class Clock(Protocol):
+    """Perception's clocks (the questions, the person stream): where Spec 14 item 6's virtual clock will
+    plug in."""
+
+    @property
+    def t0(self) -> float: ...
+
+    def bridge_now_s(self) -> float | None: ...
+
+
 class Inputs(Protocol):
     def input(self, now_s: float, wall_s: float, map_ok: bool) -> SkillInput: ...
 

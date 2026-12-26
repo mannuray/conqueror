@@ -13,7 +13,6 @@ import asyncio
 import contextlib
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -29,7 +28,6 @@ from conqueror_ai.domain.depth import Seen
 from conqueror_ai.domain.person_guard import clear
 from conqueror_ai.domain.see import camera_of
 from conqueror_ai.domain.types import Detection, TelemSample
-from conqueror_ai.domain.vocabulary import Vocabulary
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine
@@ -231,17 +229,6 @@ class Perception:
             self.hook_errors += 1
             if self.hook_errors == 1:
                 print(f"the AI feed's picture failed: {type(e).__name__}: {e}")
-
-    async def prepare(self, model: Path, vocab: Vocabulary) -> None:
-        """A taught word's detector loaded beside the current one (§22.4, LLD §32.4); ModelError: not."""
-        await self.models.prepare(model, vocab)
-
-    async def switch(self) -> None:
-        """The prepared detector from the next picture on (a picture never sees half of it)."""
-        await self.models.switch()
-
-    async def discard(self) -> None:
-        await self.models.discard()
 
     def state(self, now: float) -> str | None:
         """None when pictures and telemetry are fresh; "waiting" before the first picture; else why not."""

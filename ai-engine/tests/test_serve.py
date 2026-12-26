@@ -72,9 +72,6 @@ class FakePerception:
         self.started = self.closed = False
         self._pulling = False
         self.listeners: list[Callable[[], None]] = []
-        self.prepared: list[tuple[Path, list[str]]] = []  # the teach's three steps (LLD §32.4)
-        self.switched = self.discarded = 0
-        self.prepare_error: Exception | None = None
 
     def start(self, stop: asyncio.Event) -> None:
         self.t0 = time.monotonic()
@@ -104,17 +101,6 @@ class FakePerception:
 
     async def close(self) -> None:
         self.closed = True
-
-    async def prepare(self, model: Path, vocab: Vocabulary) -> None:
-        if self.prepare_error is not None:
-            raise self.prepare_error
-        self.prepared.append((model, [x.word for x in vocab.words]))
-
-    async def switch(self) -> None:
-        self.switched += 1
-
-    async def discard(self) -> None:
-        self.discarded += 1
 
     def listen(self, fn: Callable[[], None]) -> None:
         self.listeners.append(fn)
@@ -179,6 +165,7 @@ class Serving:
         self, app: ServeApp, task: asyncio.Task[None], stop: asyncio.Event, p: FakePerception
     ) -> None:
         self.app, self.task, self.stop, self.p = app, task, stop, p
+        self.m = FakeModels()  # the picture models a teach goes to (Plan K2); serving() hands its own
 
     async def close(self) -> None:
         self.stop.set()
@@ -195,15 +182,17 @@ async def serving(
     feed: tuple[FeedServer, FeedPublisher] | None = None,
     record: Path | None = None,
 ) -> Serving:
-    p = FakePerception()
+    p, m = FakePerception(), FakeModels()
     link = SkillLink(f"ws://127.0.0.1:{b.ws_port}/ws", NAMES.wire())
     app = ServeApp(
-        link, p, w or world(), NAMES, home, record, store=store, skills=maker or Maker(), feed=feed
+        link, p, w or world(), NAMES, home, record, store=store, skills=maker or Maker(), feed=feed, models=m
     )
     stop = asyncio.Event()
     task = asyncio.create_task(app.run(stop))
     await until(lambda: app.state == "idle")
-    return Serving(app, task, stop, p)
+    s = Serving(app, task, stop, p)
+    s.m = m  # the ServeApp's own
+    return s
 
 
 # ---- the skill call: the words and places (pure)
@@ -384,6 +373,40 @@ async def test_start_while_learning_fails_learning(bridge: FakeBridge) -> None:
         await s.close()
 
 
+class FakeModels:
+    """The picture models as a teach uses them (LLD §32.4): what was prepared, switched and discarded."""
+
+    def __init__(self) -> None:
+        self.prepared: list[tuple[Path, list[str]]] = []
+        self.switched = self.discarded = 0
+        self.prepare_error: Exception | None = None
+
+    async def prepare(self, model: Path, vocab: Vocabulary) -> None:
+        if self.prepare_error is not None:
+            raise self.prepare_error
+        self.prepared.append((model, [x.word for x in vocab.words]))
+
+    async def switch(self) -> None:
+        self.switched += 1
+
+    async def discard(self) -> None:
+        self.discarded += 1
+
+
+async def test_a_teach_prepares_on_the_models_not_the_perception(bridge: FakeBridge) -> None:
+    """Plan K2 Task 4: a teach goes straight to the picture models; the perception has no teach left."""
+    s = await serving(bridge)
+    s.app.floor_of = lambda v: frozenset({"toy", "cup"})
+    try:
+        vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, measured=False)))
+        await s.app.apply_words(vocab, Path("/taught/model"))
+        assert s.m.prepared == [(Path("/taught/model"), [x.word for x in vocab.words])]
+        assert (s.m.switched, s.m.discarded) == (1, 0)
+        assert not hasattr(s.p, "prepare")
+    finally:
+        await s.close()
+
+
 async def test_apply_words_updates_names_floor_things_and_pages(bridge: FakeBridge) -> None:
     w = world()
     server = FeedServer("127.0.0.1", 0)
@@ -393,9 +416,9 @@ async def test_apply_words_updates_names_floor_things_and_pages(bridge: FakeBrid
     try:
         vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, names=("mug",), measured=False)))
         await s.app.apply_words(vocab, Path("/taught/model"))
-        fp = s.p
-        assert fp.prepared == [(Path("/taught/model"), [x.word for x in vocab.words])]
-        assert (fp.switched, fp.discarded) == (1, 0)
+        fm = s.m
+        assert fm.prepared == [(Path("/taught/model"), [x.word for x in vocab.words])]
+        assert (fm.switched, fm.discarded) == (1, 0)
         assert s.app.names.resolve("mug") == "cup"
         assert w.map_run.p.floor_classes() == frozenset({"toy", "cup"})
         assert {"word": "cup", "names": ["mug"]} in s.app.link.things
@@ -514,8 +537,8 @@ async def test_a_refused_things_list_fails_the_teach(bridge: FakeBridge) -> None
         vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, measured=False)))
         with pytest.raises(ThingsRefused):
             await s.app.apply_words(vocab, Path("/taught/model"))
-        fp = s.p
-        assert (fp.switched, fp.discarded) == (0, 1) and s.app.names.resolve("cup") is None
+        fm = s.m
+        assert (fm.switched, fm.discarded) == (0, 1) and s.app.names.resolve("cup") is None
         assert {"word": "cup", "names": []} not in s.app.link.things
     finally:
         bridge.things_nack = None
@@ -527,15 +550,15 @@ async def test_a_model_that_does_not_load_fails_the_teach_and_changes_nothing(br
     w = world()
     s = await serving(bridge, w=w)
     s.app.floor_of = lambda v: frozenset({"toy", "cup"})
-    fp = s.p
-    fp.prepare_error = ModelError("no 'cup'")
+    fm = s.m
+    fm.prepare_error = ModelError("no 'cup'")
     floor_before = w.map_run.p.floor_classes()
     try:
         vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, measured=False)))
         with pytest.raises(ModelError):
             await s.app.apply_words(vocab, Path("/taught/model"))
         await asyncio.sleep(0.1)
-        assert (fp.switched, fp.discarded) == (0, 0) and s.app.names.resolve("cup") is None
+        assert (fm.switched, fm.discarded) == (0, 0) and s.app.names.resolve("cup") is None
         assert w.map_run.p.floor_classes() == floor_before
         assert not any(t["word"] == "cup" for m in msgs(bridge, "skill_things") for t in m["things"])
     finally:
@@ -795,7 +818,13 @@ async def test_another_server_is_a_plain_error(bridge: FakeBridge) -> None:
     try:
         p = FakePerception()
         other = ServeApp(
-            SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", NAMES.wire()), p, world(), NAMES, None, None
+            SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", NAMES.wire()),
+            p,
+            world(),
+            NAMES,
+            None,
+            None,
+            models=FakeModels(),
         )
         with pytest.raises(SkillBusy):
             await asyncio.wait_for(other.run(asyncio.Event()), 3)
@@ -917,7 +946,7 @@ async def test_decisions_folders_never_overwrite(bridge: FakeBridge, tmp_path: P
     """Review minor 5: a bridge restart reuses skill ids; each word's folder has the session's own number."""
     p = FakePerception()
     link = SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", NAMES.wire())
-    app = ServeApp(link, p, world(), NAMES, None, tmp_path, skills=Maker())
+    app = ServeApp(link, p, world(), NAMES, None, tmp_path, skills=Maker(), models=FakeModels())
     stop = asyncio.Event()
     task = asyncio.create_task(app.run(stop))
     try:
@@ -1686,7 +1715,7 @@ async def test_drive_frames_keep_coming_with_real_pictures(monkeypatch: pytest.M
         None,
     )
     link = SkillLink(f"ws://127.0.0.1:{b.ws_port}/ws", NAMES.wire())
-    app = ServeApp(link, p, w, NAMES, None, None, skills=Maker(lambda: Planning(None)))
+    app = ServeApp(link, p, w, NAMES, None, None, skills=Maker(lambda: Planning(None)), models=FakeModels())
     stop = asyncio.Event()
     task = asyncio.create_task(app.run(stop))
     try:
@@ -1795,11 +1824,14 @@ async def test_a_teach_after_start_uses_the_new_words_not_the_kit(
     from conqueror_ai.app.models import LocalModels
     from conqueror_ai.app.paths import BALLS
 
-    s, fp = await _serve_root(bridge, monkeypatch, LocalModels(None, _depth))  # type: ignore[arg-type]
+    models, taught = LocalModels(None, _depth), FakeModels()  # type: ignore[arg-type]
+    for step in ("prepare", "switch", "discard"):  # the real models would load the taught file
+        monkeypatch.setattr(models, step, getattr(taught, step))
+    s, _ = await _serve_root(bridge, monkeypatch, models)
     try:
         vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, names=("mug",), measured=False)))
         await s.app.apply_words(vocab, Path("/taught/model"))
-        assert fp.prepared == [(Path("/taught/model"), [x.word for x in vocab.words])]
+        assert taught.prepared == [(Path("/taught/model"), [x.word for x in vocab.words])]
         assert {"word": "cup", "names": ["mug"]} in s.app.pages.names.wire()
         assert s.app.world.map_run.p.floor_classes() == floor_classes(vocab, BALLS)
         await until(

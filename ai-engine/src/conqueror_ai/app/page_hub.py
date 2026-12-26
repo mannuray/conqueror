@@ -26,7 +26,7 @@ FloorOf = Callable[[Vocabulary], frozenset[str]]  # a word list -> the classes t
 
 
 class Detecting(Protocol):
-    """Perception as a new word list uses it."""
+    """The picture models as a new word list uses them (LLD §32.4; the sim's do nothing)."""
 
     async def prepare(self, model: Path, vocab: Vocabulary) -> None: ...
 

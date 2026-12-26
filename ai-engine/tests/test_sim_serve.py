@@ -126,3 +126,42 @@ def test_sim_result_json(tmp_path: Path) -> None:
     sim_serve.write_result(tmp_path, {"word": 2, "skill": "wander", "result": "done"})
     got = json.loads((tmp_path / "sim_result.json").read_text())
     assert [r["word"] for r in got] == [1, 2]
+
+
+# ---- the sim from the EngineKit (Spec 14 item 1, LLD §37)
+def test_the_sim_takes_the_kits_table_and_limits() -> None:
+    from conqueror_ai.app.engine_kit import EngineKit
+
+    kit = EngineKit.load()
+    sim = build_sim(ROOMS / "open.yaml", 0, 0, 0, "127.0.0.1:9", None, 0)
+    assert sim.link.table == kit.table
+    assert sim.engine.lim == kit.lim
+    assert sim.engine.map_run.depth is None and sim.engine.map_run.has_depth
+
+
+def test_the_sim_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review Focus 4: a bad config file ends the sim with one plain line, not a traceback."""
+    from conqueror_ai.app.engine_kit import EngineKit, KitError
+
+    def bad(*_: object) -> EngineKit:
+        raise KitError("x")
+
+    async def never(sim: object) -> None:  # the config is read before the sim runs
+        raise RuntimeError("the sim ran")
+
+    monkeypatch.setattr(EngineKit, "load", bad)
+    monkeypatch.setattr(sim_serve, "_with_totals", never)
+    with pytest.raises(SystemExit) as e:
+        serve.main(["--sim", "open", "--host", "127.0.0.1:1"])
+    assert str(e.value) == "x"
+
+
+def test_a_bug_in_the_middle_of_a_sim_keeps_its_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review I1: only a bad config is one plain line; a KeyError while the sim runs is not hidden."""
+
+    async def bug(sim: object) -> None:
+        raise KeyError("cell")
+
+    monkeypatch.setattr(sim_serve, "_with_totals", bug)
+    with pytest.raises(KeyError):
+        serve.main(["--sim", "open", "--host", "127.0.0.1:1"])

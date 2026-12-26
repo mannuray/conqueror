@@ -6208,9 +6208,11 @@ sequenceDiagram
 
 ### 37.4 Errors
 
-`EngineKit.load` raises what the loaders raise today (`FileNotFoundError`, `ValueError`, `KeyError`). Today
-`cq-objects` turns all three into one plain line, `serve` and `cq-drive` miss `KeyError`, and `serve --sim` catches
-none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missing optional file keeps today's meaning
+`EngineKit.load` turns what the loaders raise (`FileNotFoundError`, `ValueError`, `KeyError`) into one `KitError`
+that names the file or the missing key, and each root ends a `KitError` with that one line (`SystemExit(str(err))`).
+Only the kit's loading raises it, so a `KeyError` or `ValueError` from a bug later in a run still shows its traceback
+(final review I1; the first build caught the three raw errors round the whole run). Before Plan K1, `cq-objects` made
+all three one line, `serve` and `cq-drive` missed `KeyError`, and `serve --sim` caught none. A missing optional file keeps today's meaning
 (no `drive.yaml`: the defaults; no map settings: the defaults).
 
 ### 37.5 Tests
@@ -6223,3 +6225,35 @@ none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missi
 - `SkillLink.table`: a non-default table changes the `skill_drive` speed.
 - One source check: in `src/`, `World(` is called only in `app/engine_kit.py` (not `YoloWorld`, `SimWorld`,
   `RoomWorld`).
+
+### 37.6 As built (Plan K1, 2026-12-26)
+
+- `app/engine_kit.py`: `KitPaths`, `EngineKit` (`load`, `names`, `world`), `RunStart`, and `detector_words` /
+  `floor_classes` (moved from `app/objects.py`, which re-exports them). `SpeedTable` lives in `adapters/drive_link.py`;
+  `SkillLink.table` (default `SPEED_TABLE`) feeds `skill_drive` - serve and the sim set it from the kit (F3).
+- `drive.Kit` became `DriveKit(engine, models, rec, home, view)`; `objects.run_live(host, kit, depth_model)` (was 7
+  parameters - its size-check exception is gone). `sim_serve._no_depth` is deleted: the sim's World is
+  `kit.world(True)`.
+- Every root reads the config first and ends a bad one with one line: `EngineKit.load` raises `KitError` (§37.4) and
+  each root catches only that, round the load (serve, cq-objects) or the run (cq-drive, the sim - only the load
+  raises it). The other catches are as before Plan K1.
+- Rulings while building:
+  - The serve-root tests run `serve._build` for real against the FakeBridge but put the tests' `FakePerception` in
+    place of `perception.Perception` (the real one dials the tank's fixed ports 80 / 81; `_build` already has 7
+    parameters). So the line that wires `Perception` itself is not run by these tests.
+  - The bad-config tests also make the model start (serve, cq-drive) or the sim run raise. Without that, the run
+    before the change loads the real models or runs the sim for ever instead of failing.
+  - cq-objects' replay mode also reads from the kit (one load for both modes). Its live World now takes
+    `drive.yaml`'s limits and the balls' sizes instead of `Limits()` / `{}`: equal today, and the sizes feed only a
+    goal, which cq-objects has none of.
+  - `run_live` closes the models if building the World raises (they leaked before).
+  - The sim's World takes the kit's floor words and ball sizes (was `frozenset()` / `{}`). `World.on_sim` never reads
+    them; a `tools/sim/compare.py` round on a quiet laptop is still to do.
+- Final review (a fresh reviewer, 2026-12-26): OK to merge; one Important finding fixed - the config catches wrapped
+  whole runs and hid a bug's traceback (now `KitError`, tests `test_a_bug_in_the_middle_of_a_sim_keeps_its_traceback`,
+  `test_a_calibration_of_another_size_raises`, `test_an_unknown_drive_key_raises`). Its minors are listed in
+  design-notes §320.
+- Tests: 28 new (`tests/test_engine_kit.py` 12, serve 5, cq-drive 4, sim 3, cq-objects 2, `SkillLink` 2) after the
+  review fix. First full engine suite 1640 passed, 1 skipped; the 2 failures in that run
+  were event-loop timing tests (`test_model_process`, `test_tick_gate`) at load average 29. Run alone, branch and main
+  each passed them 5 of 5.

@@ -27,13 +27,14 @@ from conqueror_ai.domain.drive.curves import Command
 
 # cm/s -> drive_rate v % (design-notes §69-§71: the Uno's dead-band lift makes it non-linear); measured
 # again in the floor checks and kept in config/drive.yaml
-SPEED_TABLE: tuple[tuple[float, float], ...] = ((0.0, 0.0), (17.7, 15.0), (22.0, 40.0), (33.5, 100.0))
+SpeedTable = tuple[tuple[float, float], ...]  # (cm/s, drive_rate %) points, rising
+SPEED_TABLE: SpeedTable = ((0.0, 0.0), (17.7, 15.0), (22.0, 40.0), (33.5, 100.0))
 REFRESH_S = 0.2  # a fresh moving command repeated this often (under the bridge's 0.3 s deadman)
 PING_S = 1.0  # the bridge drops a client silent for 3 s
 CAM_ENDS = ("NOT_OWNER", "STOPPED")  # a refused camera move ends the run only for these (not BUSY)
 
 
-def to_percent(v_cms: float, table: tuple[tuple[float, float], ...] = SPEED_TABLE) -> int:
+def to_percent(v_cms: float, table: SpeedTable = SPEED_TABLE) -> int:
     """The drive_rate speed for a speed in cm/s, linear between the table's points, -100..100 (backward the
     same table, design-notes §165)."""
     if v_cms < 0:
@@ -46,14 +47,12 @@ def to_percent(v_cms: float, table: tuple[tuple[float, float], ...] = SPEED_TABL
     return 100
 
 
-def drive_msg(cmd: Command, table: tuple[tuple[float, float], ...] = SPEED_TABLE) -> dict[str, Any]:
+def drive_msg(cmd: Command, table: SpeedTable = SPEED_TABLE) -> dict[str, Any]:
     return {"t": "drive_rate", "v": to_percent(cmd.v_cms, table), "yaw_rate": round(cmd.w_dps, 1)}
 
 
 class DriveLink:
-    def __init__(
-        self, host: str, port: int = 80, table: tuple[tuple[float, float], ...] = SPEED_TABLE
-    ) -> None:
+    def __init__(self, host: str, port: int = 80, table: SpeedTable = SPEED_TABLE) -> None:
         self.url = f"ws://{host}:{port}/ws"
         self.table = table
         self.refused: str | None = None  # the bridge refused driving: the run must end

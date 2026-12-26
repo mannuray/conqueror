@@ -24,11 +24,10 @@ from pathlib import Path
 
 import numpy as np
 
-from conqueror_ai.adapters import calibration_store
 from conqueror_ai.adapters.jpeg import decode
-from conqueror_ai.adapters.map_config import load_map_config
 from conqueror_ai.adapters.model_process import Loaded, ModelSpec
 from conqueror_ai.adapters.session import replay
+from conqueror_ai.app.engine_kit import EngineKit, KitError, KitPaths, detector_words, floor_classes
 from conqueror_ai.app.paths import (
     BALLS,
     CALIBRATION,
@@ -58,12 +57,15 @@ __all__ = [  # kept here for the tools and tests that import them from cq-object
     "DEPTH_MODEL",
     "MAP_CONFIG",
     "MODEL",
+    "MODELS",
     "TAUGHT",
     "VGA",
     "DepthFn",
     "camera_of",
     "decode",
     "depth_due",
+    "detector_words",
+    "floor_classes",
     "see",
 ]
 
@@ -199,30 +201,23 @@ def report(res: ReplayResult) -> str:
     return "\n".join(lines)
 
 
-async def run_live(
-    host: str,
-    cal: Calibration,
-    model: Path,
-    vocab: Vocabulary,
-    balls: Path,
-    depth_model: Path | None = None,
-    cfg: MapConfig | None = None,
-) -> None:
+async def run_live(host: str, kit: EngineKit, depth_model: Path | None) -> None:
     """The tank through Perception (LLD §19.5): telemetry and the newest picture; the detector and the depth
     model in their own process (LLD §32; latest picture wins); boxes, depth, marks, the angle and the plan to
-    the view."""
+    the view. The World from the EngineKit (LLD §37)."""
+    from conqueror_ai.adapters import rerun_view
     from conqueror_ai.adapters.bridge_ws import BridgeLink
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
-    from conqueror_ai.adapters.rerun_view import RerunView
-    from conqueror_ai.app.models import start_models
+    from conqueror_ai.app import models as model_proc
     from conqueror_ai.app.perception import Perception
-    from conqueror_ai.app.world import World
-    from conqueror_ai.domain.drive.limits import Limits
 
-    view = RerunView(spawn=True)
-    models = await start_models(model, vocab, balls, depth_model)
-    floor = floor_classes(vocab, balls)
-    world = World(cal, cfg or MapConfig(), None, floor, {}, Limits(), None, depth_elsewhere=models.has_depth)
+    view = rerun_view.RerunView(spawn=True)
+    models = await model_proc.start_models(kit.model, kit.vocab, kit.balls, depth_model)
+    try:
+        world = kit.world(models.has_depth)
+    except BaseException:
+        await models.close()
+        raise
     p = Perception(BridgeLink(host), MjpegSource(host), world, models, None)
     stop = asyncio.Event()
     p.start(stop)
@@ -250,14 +245,6 @@ async def run_live(
         await models.close()
 
 
-def detector_words() -> tuple[Path, Vocabulary]:
-    """The detector model and its vocabulary - the measured words, and the taught ones when the taught model
-    was made with exactly them (§22.4). One choice for cq-drive and cq-drive serve."""
-    from conqueror_ai.adapters.taught_words import pick_words
-
-    return pick_words(VOCABULARY, MODELS, TAUGHT)
-
-
 def detectors(model: Path, vocab: Vocabulary, balls_path: Path) -> tuple[Detector, frozenset[str]]:
     """YOLO-World and the colour ball finder as one detector, and the classes the floor trick places (§16)."""
     from conqueror_ai.adapters.detector_config import load_balls
@@ -267,14 +254,6 @@ def detectors(model: Path, vocab: Vocabulary, balls_path: Path) -> tuple[Detecto
     balls: list[BallColour] = load_balls(balls_path)
     multi = MultiDetector([world.detect, lambda rgb, cam: find_balls(rgb, balls, cam)])
     return multi, floor_classes(vocab, balls_path)
-
-
-def floor_classes(vocab: Vocabulary, balls_path: Path) -> frozenset[str]:
-    """The classes the floor trick places (§16): the vocabulary's floor words and every ball colour - no model
-    loaded (the teach computes them in the engine while the child loads the model, LLD §32.4)."""
-    from conqueror_ai.adapters.detector_config import load_balls
-
-    return vocab.floor_classes | frozenset(f"ball:{b.name}" for b in load_balls(balls_path))
 
 
 def load_models(spec: ModelSpec) -> Loaded:
@@ -310,28 +289,24 @@ def main() -> None:
     if a.live == (a.folder is not None):
         raise SystemExit("give a recording folder, or --live")
     try:
-        cal = calibration_store.load(a.calibration, VGA)
-        from conqueror_ai.adapters.detector_config import load_vocabulary
-
-        vocab = load_vocabulary(a.vocabulary)
-        cfg = load_map_config(MAP_CONFIG)
-    except (FileNotFoundError, ValueError, KeyError) as err:
+        kit = EngineKit.load(
+            KitPaths(calibration=a.calibration, vocabulary=a.vocabulary, balls=a.balls, model=a.model)
+        )
+    except KitError as err:
         raise SystemExit(str(err)) from None
     if a.live:  # the models in their own process (LLD §32)
         try:
             with contextlib.suppress(KeyboardInterrupt):
-                asyncio.run(
-                    run_live(a.host, cal, a.model, vocab, a.balls, None if a.no_depth else a.depth_model, cfg)
-                )
+                asyncio.run(run_live(a.host, kit, None if a.no_depth else a.depth_model))
         except RuntimeError as err:  # models that won't load: said plainly
             raise SystemExit(str(err)) from None
         return
     try:
-        det, floor = detectors(a.model, vocab, a.balls)
+        det, floor = detectors(kit.model, kit.vocab, kit.balls)
     except (FileNotFoundError, ValueError, KeyError) as err:
         raise SystemExit(str(err)) from None
     depth = None if a.no_depth else load_depth(a.depth_model)
-    print(report(run_replay(a.folder, cal, det, floor, depth, cfg)))
+    print(report(run_replay(a.folder, kit.cal, det, floor, depth, kit.cfg)))
 
 
 if __name__ == "__main__":

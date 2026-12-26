@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import yaml
 
-from conqueror_ai.adapters.drive_link import SPEED_TABLE
+from conqueror_ai.adapters.drive_link import SPEED_TABLE, SpeedTable
 from conqueror_ai.domain.drive.limits import Limits
 
 # The measured limits (spec 8 §2) and slice 1's cap: the file may make driving more careful, never less
@@ -27,7 +27,7 @@ AT_LEAST = (
 )
 
 
-def load_drive(path: Path) -> tuple[Limits, tuple[tuple[float, float], ...]]:
+def load_drive(path: Path) -> tuple[Limits, SpeedTable]:
     """The limits and the speed table. A missing file or key keeps the defaults; an unknown key, or a limit
     less careful than the measured one, is an error."""
     if not path.exists():

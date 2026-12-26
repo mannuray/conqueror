@@ -20,7 +20,7 @@ from typing import Any, cast
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
-from conqueror_ai.adapters.drive_link import drive_msg
+from conqueror_ai.adapters.drive_link import SPEED_TABLE, SpeedTable, drive_msg
 from conqueror_ai.adapters.page_proto import PROTO as PAGE_PROTO
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.generated.bridge_limits import SKILL_THING_BYTES, SKILL_THINGS_PARTS, WS_MESSAGE_BYTES
@@ -277,6 +277,7 @@ class SkillLink:
         """page_port: where this engine serves the /ai pages' AI feed (§22.1); the hello tells the bridge."""
         self.url = url
         self.page_port = page_port
+        self.table: SpeedTable = SPEED_TABLE  # the words' cm/s -> drive_rate %, from drive.yaml (review F3)
         self.people = False  # the hello's `people`: the seeing test passed (LLD §28.6), set before connect
         self.things = things
         self.last_nack: str | None = None  # the reason of the bridge's latest nack (TOO_BIG, BAD_FIELD...)
@@ -412,7 +413,7 @@ class SkillLink:
         await self._send(msg)
 
     async def drive(self, id: int, cmd: Command) -> None:
-        m = drive_msg(cmd)
+        m = drive_msg(cmd, self.table)
         await self._send({"t": "skill_drive", "id": id, "v": m["v"], "yaw_rate": m["yaw_rate"]})
 
     async def cam(self, pan_deg: float, tilt_deg: float) -> None:

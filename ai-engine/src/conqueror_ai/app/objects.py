@@ -29,6 +29,7 @@ from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.adapters.map_config import load_map_config
 from conqueror_ai.adapters.model_process import Loaded, ModelSpec
 from conqueror_ai.adapters.session import replay
+from conqueror_ai.app.engine_kit import detector_words, floor_classes
 from conqueror_ai.app.paths import (
     BALLS,
     CALIBRATION,
@@ -58,12 +59,15 @@ __all__ = [  # kept here for the tools and tests that import them from cq-object
     "DEPTH_MODEL",
     "MAP_CONFIG",
     "MODEL",
+    "MODELS",
     "TAUGHT",
     "VGA",
     "DepthFn",
     "camera_of",
     "decode",
     "depth_due",
+    "detector_words",
+    "floor_classes",
     "see",
 ]
 
@@ -250,14 +254,6 @@ async def run_live(
         await models.close()
 
 
-def detector_words() -> tuple[Path, Vocabulary]:
-    """The detector model and its vocabulary - the measured words, and the taught ones when the taught model
-    was made with exactly them (§22.4). One choice for cq-drive and cq-drive serve."""
-    from conqueror_ai.adapters.taught_words import pick_words
-
-    return pick_words(VOCABULARY, MODELS, TAUGHT)
-
-
 def detectors(model: Path, vocab: Vocabulary, balls_path: Path) -> tuple[Detector, frozenset[str]]:
     """YOLO-World and the colour ball finder as one detector, and the classes the floor trick places (§16)."""
     from conqueror_ai.adapters.detector_config import load_balls
@@ -267,14 +263,6 @@ def detectors(model: Path, vocab: Vocabulary, balls_path: Path) -> tuple[Detecto
     balls: list[BallColour] = load_balls(balls_path)
     multi = MultiDetector([world.detect, lambda rgb, cam: find_balls(rgb, balls, cam)])
     return multi, floor_classes(vocab, balls_path)
-
-
-def floor_classes(vocab: Vocabulary, balls_path: Path) -> frozenset[str]:
-    """The classes the floor trick places (§16): the vocabulary's floor words and every ball colour - no model
-    loaded (the teach computes them in the engine while the child loads the model, LLD §32.4)."""
-    from conqueror_ai.adapters.detector_config import load_balls
-
-    return vocab.floor_classes | frozenset(f"ball:{b.name}" for b in load_balls(balls_path))
 
 
 def load_models(spec: ModelSpec) -> Loaded:

@@ -21,6 +21,7 @@ from websockets.uri import parse_uri
 from conqueror_ai.adapters.skill_link import End, SimCam, SkillEvent, SkillLink, Start
 from conqueror_ai.app.asker import quietly
 from conqueror_ai.app.perception import task_failure
+from conqueror_ai.app.picture_board import PictureBoard
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
 from conqueror_ai.app.tick_gate import TickGate
@@ -136,17 +137,13 @@ class SimPerception:
         self.t0 = clock.t0
         self.tasks: list[asyncio.Task[None]] = []
         self._gate = TickGate()
-        self._listeners: list[Callable[[], None]] = []
-        self._done = 0
-        self._read = 0
-        self._newest: CameraModel | str | None = None
-        self._new = asyncio.Event()
+        self.board = PictureBoard()  # as Perception's (Plan K2)
 
     def guard(self, gate: TickGate) -> None:
         self._gate = gate
 
     def listen(self, fn: Callable[[], None]) -> None:
-        self._listeners.append(fn)
+        self.board.listen(fn)
 
     def _guarded(self) -> contextlib.AbstractAsyncContextManager[None]:
         return self._gate.between()  # as Perception: never block the event loop
@@ -163,29 +160,19 @@ class SimPerception:
             pic = self.sim.step(now)
             async with self._guarded():
                 self.world.on_sim(pic)
-            for fn in self._listeners:
-                fn()
+            self.board.went_in()
             cam = self.world.map_run.p.last_camera
-            self._newest = cam if pic.kind == "used" and cam is not None else pic.kind
-            self._done += 1
-            self._new.set()
+            self.board.post(cam if pic.kind == "used" and cam is not None else pic.kind)
             await quietly(self.link.sim_telem(self.sim.telem()))
 
     def begin(self) -> None:
-        return None
+        self.board.begin()  # the sim posts no errors: nothing to drop
 
     async def next_picture(self, timeout_s: float) -> CameraModel | str | None:
-        if self._done == self._read:
-            self._new.clear()
-            try:
-                await asyncio.wait_for(self._new.wait(), timeout_s)
-            except TimeoutError:
-                return None
-        self._read = self._done
-        return self._newest
+        return await self.board.next_picture(timeout_s)
 
     def state(self, now: float) -> str | None:
-        return "waiting" if self._done == 0 else None
+        return "waiting" if self.board.done == 0 else None
 
     def failure(self) -> str | None:
         return task_failure(self.tasks)

@@ -21,6 +21,7 @@ from numpy.typing import NDArray
 
 from conqueror_ai.adapters.jpeg import decode
 from conqueror_ai.app.models import Models, ModelsDown
+from conqueror_ai.app.picture_board import PictureBoard
 from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.camera import CameraModel
@@ -104,14 +105,9 @@ class Perception:
         self.last_telem_s = 0.0
         self.last_dets: list[Detection] = []
         self.last_seen: Seen | None = None
-        self._listeners: list[Callable[[], None]] = []
         self.picture_errors = 0  # pictures that failed in the loop
         self._gate = TickGate()  # guard() gives the skill's; this one no tick ever holds (cq-map, cq-objects)
-        self._done = 0  # pictures the loop finished (decoded: used or skipped) ...
-        self._read = 0  # ... of them the reader has had
-        self._newest: CameraModel | str | Exception | None = None  # the newest one's camera, why it was
-        # skipped, or why it failed
-        self._new = asyncio.Event()  # a picture finished
+        self.board = PictureBoard()  # the pictures to the one reader (Plan K2)
 
     def guard(self, gate: TickGate) -> None:
         """Each picture goes into the World (the gate, the map, the run's memory) inside `gate` - the skill's
@@ -127,9 +123,8 @@ class Perception:
         return self._gate.between()
 
     def listen(self, fn: Callable[[], None]) -> None:
-        """fn() right after each picture went into the World, before seeing (the game's person stream sends a
-        new estimate at once, review 2026-12-14 E-E9). Called on the event loop; it must not block."""
-        self._listeners.append(fn)
+        """fn() right after each picture went into the World, before seeing (PictureBoard.listen)."""
+        self.board.listen(fn)
 
     def start(self, stop: asyncio.Event, *more: Coroutine[Any, Any, None]) -> None:
         """The link, the stream and the telemetry tasks (and any more, e.g. the drive link) until `stop`."""
@@ -160,16 +155,14 @@ class Perception:
                 print(f"picture failed: {type(e).__name__}: {e}")
                 used = e
             if used is not None:
-                self._done, self._newest = self._done + 1, used
-                self._new.set()
+                self.board.post(used)
             if isinstance(used, Exception):
                 await asyncio.sleep(PICTURE_WAIT_S)  # the next one may not fail
 
     def begin(self) -> None:
         """A reader (a word) starts: an error from a picture before it is not its error (it was said; main's
         pump said it and went on - review 2026-12-15). A picture since still counts for its first call."""
-        if isinstance(self._newest, Exception):
-            self._read = self._done
+        self.board.begin()
 
     async def next_picture(self, timeout_s: float) -> CameraModel | str | None:
         """The loop's next picture, in the World already (one reader: a picture finished since its last call
@@ -177,16 +170,7 @@ class Perception:
         `timeout_s` (a picture that didn't decode is none - not the last one again: Z7 final review minor
         4); a picture that failed raises its error. The detections and seeing of it are `last_dets` /
         `last_seen` until the loop's next picture."""
-        if self._done == self._read:
-            self._new.clear()
-            try:
-                await asyncio.wait_for(self._new.wait(), timeout_s)
-            except TimeoutError:
-                return None
-        self._read, newest = self._done, self._newest
-        if isinstance(newest, Exception):
-            raise newest
-        return newest
+        return await self.board.next_picture(timeout_s)
 
     async def _picture(self, timeout_s: float) -> CameraModel | str | None:
         """One new picture through the detector, the depth model (when due), the gate and seeing: its camera
@@ -215,8 +199,7 @@ class Perception:
         dets = clear(dets)  # never a box over a person, before the tracker (LLD §21.4)
         async with self._guarded():  # the map and the pose stay on the event loop; never while a skill ticks
             used = self.world.on_picture(f, rgb, dets, cam_f)
-        for fn in self._listeners:
-            fn()
+        self.board.went_in()
         self.last_dets, self.last_seen = dets, None
         if picture_counts(used):
             self.last_picture_s = time.monotonic()

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from conqueror_ai.app.sim_serve import sim_picture_in
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.sim import Box
@@ -47,7 +48,7 @@ def run() -> World:
             w.book.area = (0.0, 0.0, 1.0)  # the ball is outside it from now
         elif k == 30:
             w.start_word("ball")  # during a word
-        w.on_sim(s.step(t))
+        sim_picture_in(w, s.step(t))
     return w
 
 

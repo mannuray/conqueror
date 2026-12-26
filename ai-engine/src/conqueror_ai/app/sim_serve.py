@@ -26,10 +26,11 @@ from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
 from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.word_questions import answer, snapshot_of
-from conqueror_ai.app.world import World
+from conqueror_ai.app.world import GatedPicture, PersonSight, World, taken_at
 from conqueror_ai.domain.camera import CameraModel
 from conqueror_ai.domain.drive.curves import STOP, Command
-from conqueror_ai.domain.sim_world import ROOMS, SimWorld, load_room
+from conqueror_ai.domain.sim_world import ROOMS, SimPicture, SimWorld, load_room
+from conqueror_ai.domain.types import Pose
 from conqueror_ai.domain.vocabulary import Vocabulary
 
 TICK_S = 0.1  # one sim tick: a picture and a telemetry line
@@ -127,6 +128,31 @@ class SimLink(SkillLink):
             yield ev
 
 
+def sim_picture_in(world: World, pic: SimPicture) -> None:
+    """A simulated picture into the World (AI engine LLD §31.4, §38.2): the sonar, the body's floor and the
+    marks onto the map and the pose - the sim's own map writes, in this order - then the World's one
+    gated-picture entry. No person in the sim: a used picture updates the estimate with no boxes."""
+    x, y, th = pic.at
+    pose = Pose(pic.t_us, x, y, th, 0.0, 0.0)
+    run = world.map_run
+    used = run.p.on_sim(pose, pic.kind, pic.sure, pic.unsure, pic.glimpses, -pic.pan_left_deg, pic.tilt_deg)
+    run.pan_servo_deg = 90.0 + pic.pan_left_deg  # from_servo's inverse: right = 90 - servo
+    if run.sonar.update(run.room, pose, pic.sonar_m, pic.t_us):
+        run.echoes += 1
+    lim = world.lim
+    run.room.body_over(pose, lim.body_front_m, lim.body_rear_m, lim.body_half_w_m, pic.t_us)
+    world.sonar_m = pic.sonar_m
+    world.book.on_pose(pose)
+    person = None
+    if not isinstance(used, str):
+        run.used += 1
+        if pic.marks is not None:
+            run.room.update_picture(pic.marks, pic.t_us, (x, y))
+            run.marked += 1
+        person = PersonSight([], used, taken_at(used))
+    world.after_gate(GatedPicture(pic.t_us, used, pic.pan_left_deg, person, []))
+
+
 class SimPerception:
     """A ServePerception: a picture every TICK_S from the SimWorld into the World, the runner's telemetry
     after it. next_picture as Perception's: the newest picture's camera when used, its kind when skipped,
@@ -159,7 +185,7 @@ class SimPerception:
             now = self.clock()
             pic = self.sim.step(now)
             async with self._guarded():
-                self.world.on_sim(pic)
+                sim_picture_in(self.world, pic)
             self.board.went_in()
             cam = self.world.map_run.p.last_camera
             self.board.post(cam if pic.kind == "used" and cam is not None else pic.kind)

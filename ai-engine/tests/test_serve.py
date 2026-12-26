@@ -1729,3 +1729,102 @@ async def test_a_second_cancel_still_saves_the_home(monkeypatch: Any) -> None:
         await finishing
     assert saved == ["end"]
     keeper._task.cancel()  # pyright: ignore[reportPrivateUsage]
+
+
+# ---- the serve root from the EngineKit (Spec 14 item 1, LLD §37)
+def _depth(rgb: object) -> object:
+    return None
+
+
+def test_the_serve_root_takes_everything_from_the_kit() -> None:
+    from conqueror_ai.app.models import LocalModels
+    from tests.kit import make_kit
+
+    kit = make_kit(table=((0.0, 0.0), (10.0, 50.0), (20.0, 100.0)), ball_names=["football"])
+    app, rec = serve._build("127.0.0.1:9", None, None, False, 0, kit, LocalModels(None, _depth))  # type: ignore[arg-type]
+    assert app.world.map_run.has_depth and app.world.map_run.depth is None
+    assert app.world.lim is kit.lim and app.world.sizes == kit.sizes
+    assert app.link.table == kit.table
+    assert app.pages.ball_names == ["football"]
+    assert app.names.wire() == kit.names().wire()
+    assert rec is None
+
+
+async def _serve_root(
+    b: FakeBridge, monkeypatch: pytest.MonkeyPatch, models: object
+) -> tuple[Serving, FakePerception]:
+    """serve._build as `cq-drive serve` runs it, against the FakeBridge: only the camera and telemetry link is
+    the tests' FakePerception (the real one dials the tank's fixed ports)."""
+    from conqueror_ai.app import perception
+    from tests.kit import make_kit
+
+    fp = FakePerception()
+    monkeypatch.setattr(perception, "Perception", lambda *a, **k: fp)  # type: ignore[misc]
+    kit = make_kit(vocab=NAMES_VOCAB, ball_names=["football"])
+    app, _ = serve._build(f"127.0.0.1:{b.ws_port}", None, None, False, 0, kit, models)  # type: ignore[arg-type]
+    monkeypatch.setattr(app.world.map_run.p, "pose", lambda: FACING_X)
+    stop = asyncio.Event()
+    task = asyncio.create_task(app.run(stop))
+    await until(lambda: app.state == "idle")
+    return Serving(app, task, stop, fp), fp
+
+
+async def test_the_serve_root_without_depth_refuses_find(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review Focus 2: `serve --no-depth` - FIND and EXPLORE refused stale, WANDER still runs."""
+    from conqueror_ai.app.models import LocalModels
+
+    s, _ = await _serve_root(bridge, monkeypatch, LocalModels(None, None))
+    try:
+        await bridge.to_skill_server({"t": "skill_start", "id": 1, "skill": "find", "thing": "toy"})
+        await until(lambda: len(msgs(bridge, "skill_failed")) == 1)
+        assert msgs(bridge, "skill_failed")[0]["reason"] == "stale"
+        await bridge.to_skill_server({"t": "skill_start", "id": 2, "skill": "wander", "s": 0.2})
+        await until(lambda: len(msgs(bridge, "skill_done")) + len(msgs(bridge, "skill_failed")) == 2, 6.0)
+        assert len(msgs(bridge, "skill_failed")) == 1
+    finally:
+        await s.close()
+
+
+async def test_a_teach_after_start_uses_the_new_words_not_the_kit(
+    bridge: FakeBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review Focus 1: the kit holds start values; a teach changes the live names, floor words and model."""
+    from conqueror_ai.app.engine_kit import floor_classes
+    from conqueror_ai.app.models import LocalModels
+    from conqueror_ai.app.paths import BALLS
+
+    s, fp = await _serve_root(bridge, monkeypatch, LocalModels(None, _depth))  # type: ignore[arg-type]
+    try:
+        vocab = Vocabulary.of((*NAMES_VOCAB.words, Word("cup", True, names=("mug",), measured=False)))
+        await s.app.apply_words(vocab, Path("/taught/model"))
+        assert fp.prepared == [(Path("/taught/model"), [x.word for x in vocab.words])]
+        assert {"word": "cup", "names": ["mug"]} in s.app.pages.names.wire()
+        assert s.app.world.map_run.p.floor_classes() == floor_classes(vocab, BALLS)
+        await until(
+            lambda: any(t["word"] == "cup" for m in msgs(bridge, "skill_things") for t in m["things"])
+        )
+    finally:
+        await s.close()
+
+
+@pytest.mark.parametrize(
+    "err", [FileNotFoundError("no calibration at X"), KeyError("words"), ValueError("bad")]
+)
+def test_serve_main_says_a_bad_config_plainly(monkeypatch: pytest.MonkeyPatch, err: Exception) -> None:
+    """Review Focus 4: a bad config file ends cq-drive serve with one plain line."""
+    from conqueror_ai.app import models
+    from conqueror_ai.app.engine_kit import EngineKit
+
+    def bad(*_: object) -> EngineKit:
+        raise err
+
+    async def never(*_: object) -> None:  # the config is read before any model starts
+        raise RuntimeError("the models were started")
+
+    monkeypatch.setattr(EngineKit, "load", bad)
+    monkeypatch.setattr(models, "start_models", never)
+    with pytest.raises(SystemExit) as e:
+        serve.main(["--page-port", "0"])
+    assert str(e.value) == str(err)

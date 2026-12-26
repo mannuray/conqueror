@@ -62,6 +62,7 @@ from conqueror_ai.domain.vocabulary import Vocabulary
 
 if TYPE_CHECKING:
     from conqueror_ai.adapters.session import SessionRecorder
+    from conqueror_ai.app.engine_kit import EngineKit
     from conqueror_ai.app.models import Models
     from conqueror_ai.domain.camera import CameraModel
 
@@ -382,15 +383,16 @@ def main(argv: list[str]) -> None:
     a.page_port = PAGE_PORT if a.page_port is None else a.page_port
 
     async def serve_live() -> None:
-        from conqueror_ai.app.models import start_models
-        from conqueror_ai.app.objects import detector_words
-        from conqueror_ai.app.paths import BALLS, DEPTH_MODEL
+        from conqueror_ai.app import models as model_proc
+        from conqueror_ai.app.engine_kit import EngineKit
+        from conqueror_ai.app.paths import DEPTH_MODEL
 
-        model, vocab = detector_words()  # the taught words too, when their model is made (§22.4)
+        kit = EngineKit.load()  # the taught words too, when their model is made (§22.4); errors reach main
         print("loading the picture models in their own process ...")
-        models = await start_models(model, vocab, BALLS, None if a.no_depth else DEPTH_MODEL)
+        depth = None if a.no_depth else DEPTH_MODEL
+        models = await model_proc.start_models(kit.model, kit.vocab, kit.balls, depth)
         try:
-            app, rec = _build(a.host, a.home, a.record, a.view, a.page_port, vocab, models)
+            app, rec = _build(a.host, a.home, a.record, a.view, a.page_port, kit, models)
             recs.extend([rec] if rec is not None else [])
             await app.run(asyncio.Event())
         finally:
@@ -404,7 +406,12 @@ def main(argv: list[str]) -> None:
         raise SystemExit(f"another skill server is connected to the tank ({e})") from None
     except ThingsRefused as e:
         raise SystemExit(f"the tank refused the things list ({e})") from None
-    except (FileNotFoundError, ValueError, RuntimeError) as err:  # a HomeError, a bad config, no models
+    except (
+        FileNotFoundError,
+        ValueError,
+        KeyError,
+        RuntimeError,
+    ) as err:  # a HomeError, a bad config, no models
         raise SystemExit(str(err)) from None
     finally:
         for rec in recs:
@@ -434,38 +441,29 @@ def _build(
     record: Path | None,
     view: bool,
     page_port: int,
-    vocab: Vocabulary,
+    kit: EngineKit,
     models: Models,
 ) -> tuple[ServeApp, SessionRecorder | None]:
-    """The session round its picture models (started by the caller, in their own process - LLD §32)."""
-    from conqueror_ai.adapters import calibration_store
+    """The session round its picture models (started by the caller, in their own process - LLD §32), from
+    what the EngineKit loaded (LLD §37)."""
     from conqueror_ai.adapters.bridge_ws import BridgeLink
-    from conqueror_ai.adapters.detector_config import load_ball_names, load_balls
-    from conqueror_ai.adapters.drive_config import load_drive
-    from conqueror_ai.adapters.map_config import load_map_config
     from conqueror_ai.adapters.mjpeg_source import MjpegSource
     from conqueror_ai.adapters.rerun_view import RerunView, SkillView
     from conqueror_ai.adapters.session import SessionRecorder
-    from conqueror_ai.app.objects import detector_words, floor_classes
-    from conqueror_ai.app.paths import BALLS, CALIBRATION, DRIVE, MAP_CONFIG, MODEL, TAUGHT, VGA
-    from conqueror_ai.app.perception import Perception
+    from conqueror_ai.app import perception as perception_mod
+    from conqueror_ai.app.engine_kit import detector_words, floor_classes
+    from conqueror_ai.app.paths import MODEL, TAUGHT
     from conqueror_ai.app.seeing_pass import PASS_FILE
 
-    names = Names(vocab, load_ball_names(BALLS))
-    cal = calibration_store.load(CALIBRATION, VGA)
-    floor = floor_classes(vocab, BALLS)
-    sizes = {f"ball:{b.name}": b.size_cm for b in load_balls(BALLS) if b.size_cm is not None}
-    lim, _ = load_drive(DRIVE)
-    world = World(
-        cal, load_map_config(MAP_CONFIG), None, floor, sizes, lim, None, depth_elsewhere=models.has_depth
-    )
+    names = kit.names()
+    world = kit.world(models.has_depth)
     rec = None
     if record is not None:
         when = datetime.datetime.now().isoformat(timespec="seconds")
         rec = SessionRecorder(record, {"host": host, "what": "cq-drive serve", "date": when})
     feed = make_feed(page_port, names.page_list)  # the /ai pages (§22); 0: off
     on_frame = feed[1].on_frame if feed is not None else None
-    perception = Perception(BridgeLink(host), MjpegSource(host), world, models, rec, on_frame)
+    perception = perception_mod.Perception(BridgeLink(host), MjpegSource(host), world, models, rec, on_frame)
     tick_view = None
     if view:
         try:
@@ -473,10 +471,11 @@ def _build(
         except Exception as e:  # a viewer that won't start never stops the session
             print(f"the viewer did not start ({e}); serving without it")
     link = SkillLink(f"ws://{host}/ws", names.wire(), page_port=page_port or None)
-    seeing = SeeingPass(PASS_FILE, MODEL.name, cal.date)  # games only after the seeing test (§28.6)
+    link.table = kit.table  # the words drive with drive.yaml's table (review F3)
+    seeing = SeeingPass(PASS_FILE, MODEL.name, kit.cal.date)  # games only after the seeing test (§28.6)
     app = ServeApp(link, perception, world, names, home, record, view=tick_view, feed=feed, seeing=seeing)
-    app.pages.ball_names = load_ball_names(BALLS)
-    app.floor_of = lambda v: floor_classes(v, BALLS)
+    app.pages.ball_names = kit.ball_names
+    app.floor_of = lambda v: floor_classes(v, kit.balls)
 
     async def installed() -> None:  # the new model is in taught/: the same choice as at start (§22.4)
         m, v = detector_words()

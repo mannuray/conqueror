@@ -5416,7 +5416,7 @@ Branch `dev-2`, each with a test seen failing first.
 - Final review: ready to merge; one fix (the sim person test could not fail - rewritten, RED against a mutated adapter); minors deferred (LLD §38.6).
 - Plan K2 merged into main 2026-12-26 (owner: "yes"). Pending: the `tools/sim/compare.py` round on a quiet laptop (K1 and K2).
 
-## 322. Plan K3: ESCAPE in phases (Spec 14 item 3) - designed 2026-12-26, waiting for the owner
+## 322. Plan K3: ESCAPE in phases (Spec 14 item 3) - approved 2026-12-26 (owner: "yes", incl. RoamSkill left out)
 
 - **Design:** AI engine LLD §39 (draft); plan `docs/superpowers/plans/2026-12-26-plan-k3-escape-phases.md`.
 - **What:** `EscapeSkill` hands each tick to one phase object (`Watch`, `Back`, `RunTry` for TURN and RUN,

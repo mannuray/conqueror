@@ -6481,7 +6481,7 @@ Built as designed, on `plan-k2-pictures-and-tick`. Where it differs from §38.2 
   a broken gate invariant in `camera_turning` now skips that picture's after-gate work; the tick-gate book-copy
   test flaked twice in eight runs at load 15 (its 30 ms bound, the copy on the loop - unchanged by K2).
 
-## 39. ESCAPE in phases (Spec 14 item 3; design-notes §322 — draft for the owner; Plan K3)
+## 39. ESCAPE in phases (Spec 14 item 3; design-notes §322 — approved 2026-12-26; Plan K3)
 
 ### 39.1 Why, and what changes
 

@@ -5414,3 +5414,4 @@ Branch `dev-2`, each with a test seen failing first.
   (`app/sim_serve.py`), `RunBookWriter` (`app/book_writer.py`). The pin of the sim path held unchanged through
   every task. Two allow-list entries went (`world.py:_into_book`, `word_session.py:start`); none added.
 - Final review: ready to merge; one fix (the sim person test could not fail - rewritten, RED against a mutated adapter); minors deferred (LLD §38.6).
+- Plan K2 merged into main 2026-12-26 (owner: "yes"). Pending: the `tools/sim/compare.py` round on a quiet laptop (K1 and K2).

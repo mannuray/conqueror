@@ -5353,9 +5353,9 @@ Branch `dev-2`, each with a test seen failing first.
 - **The Mega Full profile is skipped:** no work on it; the code stays and builds as today, until our own base board
   exists. (Not dropped from the builds: "skip" taken as leave it alone.)
 
-## 320. Plan K1: one assembly, `EngineKit` (Spec 14 item 1) - designed 2026-12-26, waiting for the owner
+## 320. Plan K1: one assembly, `EngineKit` (Spec 14 item 1) - designed and approved 2026-12-26
 
-- **Design:** AI engine LLD §37 (draft); plan `docs/superpowers/plans/2026-12-26-plan-k1-engine-kit.md`.
+- **Design:** AI engine LLD §37 (approved by the owner 2026-12-26, "yes"); plan `docs/superpowers/plans/2026-12-26-plan-k1-engine-kit.md`.
 - **What:** `EngineKit.load(KitPaths)` reads calibration, map settings, limits, the speed table, the words, the ball
   list once; `kit.world(has_depth, RunStart)` is the one `World(...)` in `src/`. serve, the sim, `cq-drive` and
   `cq-objects --live` differ only in their links.

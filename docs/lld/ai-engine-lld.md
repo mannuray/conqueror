@@ -6061,7 +6061,7 @@ classDiagram
   old run's spot (answered `stale`).
 - **FACE's sweep look** counts its still time (`SWEEP_STILL_S`) in fresh time too; the camera's travel stays real.
 
-## 37. One assembly: `EngineKit` (Spec 14 item 1; design-notes §320 — draft for the owner; Plan K1)
+## 37. One assembly: `EngineKit` (Spec 14 item 1; design-notes §320 — approved 2026-12-26; Plan K1)
 
 ### 37.1 Why
 

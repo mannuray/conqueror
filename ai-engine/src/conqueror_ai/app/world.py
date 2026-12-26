@@ -5,14 +5,14 @@ objects; World adds the goal, the memory of things, the play area and the per-pi
 from __future__ import annotations
 
 import json
-import math
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
+from conqueror_ai.app.book_writer import RunBookWriter, maybes_of
 from conqueror_ai.app.run_book import Area, RunBook
 from conqueror_ai.domain.camera import Calibration, CameraModel, FloatArray, from_servo
 from conqueror_ai.domain.depth import MapConfig, Seeing, Seen
@@ -31,12 +31,6 @@ from conqueror_ai.domain.telemetry import parse_td
 from conqueror_ai.domain.types import Detection, Frame, ObjectEstimate, Pose, TelemSample
 
 SIGHTINGS_KEEP_US = 500_000  # SEE? / HOWFAR count a single sighting this long (AI engine LLD §25.9)
-VISIT_EVERY_S = 1.0  # between words, where the tank is recorded this often (WANDERSPOT, Plan S2)
-
-
-def maybes_of(maybes: Sequence[Located], kind: Callable[[str], bool]) -> list[tuple[float, float]]:
-    """The newest picture's sightings of the thing sought, sure or not: find's candidates (§179, §189)."""
-    return [(m.x, m.y) for m in maybes if kind(m.cls)]
 
 
 class MapRun:
@@ -209,7 +203,7 @@ class World:
         self.memory = memory if memory is not None else ThingMemory()
         self.book = RunBook()  # the run's memory (LLD §29.3); `skill_run` starts a new one
         self.skill_clock: Callable[[], float] | None = None  # the skills' clock (the serve sets it)
-        self._visit_s = -math.inf
+        self._writer = RunBookWriter(self.book, lim)  # the book between words (Plan K2)
         # a word's skill writes the book from its own (logged) inputs - one writer, so a replay sees it all;
         # between words the World writes it (LLD §29.6)
         self.word_running = False
@@ -392,47 +386,18 @@ class World:
         between = self.book.run is not None and not self.word_running
         if goal is not None and not between:  # between a run's words they go to the book only (review)
             self._glimpses += [g for g in p.glimpses() if goal.kind(g.cls)]
+        clock = self.skill_clock  # read each picture: the serve sets it after the World is built
         if between and goal is not None and self.book.look_for is not None:
-            self._into_book(self.book.look_for, goal)
+            self._writer.into_book(self.book.look_for, goal, p, 0.0 if clock is None else clock())
         if between:
-            self._visit()
+            at = self.pose_at()
+            self._writer.visit(None if at is None else at[:2], None if clock is None else clock())
         self._cam_still = used != "camera moving"
         if isinstance(used, str):
             return
         self._used = True
         if between and self._cam_still:  # a still picture: the floor it looked at (LLD §29.6)
-            left = pan_left_deg
-            self.book.looked.mark(taken_at(used), 0.0 if left is None else -left, self.lim.cam_x_m)
-
-    def _visit(self) -> None:
-        """Between words: where the tank is, once every VISIT_EVERY_S on the skills' clock (a word's move
-        records its own, AI engine LLD §31.2)."""
-        clock, at = self.skill_clock, self.pose_at()
-        if clock is None or at is None:
-            return
-        now = clock()
-        if now - self._visit_s >= VISIT_EVERY_S - 1e-9:
-            self._visit_s = now
-            self.book.visited.visit(at[:2], now)
-
-    def _into_book(self, word: str, goal: Goal) -> None:
-        """Between words: this picture's glimpses of the thing sought, its maybes inside the play area (as a
-        find's own sightings, RoamSkill._sighting), and a sighting outside it (OUTSIDE?)."""
-        p = self.map_run.p
-        self.book.glimpses_of(word).add([g for g in p.glimpses() if goal.kind(g.cls)])
-        a = self.book.area
-        now = 0.0 if self.skill_clock is None else self.skill_clock()
-        if p.fresh():
-            for spot in maybes_of(p.maybes(), goal.kind):
-                if a is None or math.dist(spot, a[:2]) <= a[2]:
-                    self.book.maybes_of(word).add(spot)
-                else:
-                    self.book.saw_outside(word, now)  # OUTSIDE? (AI engine LLD §31.2)
-        if a is not None and any(
-            o.state == "seen" and goal.kind(o.cls) and math.dist((o.x_m, o.y_m), a[:2]) > a[2]
-            for o in self.objects()
-        ):
-            self.book.saw_outside(word, now)
+            self._writer.looked(taken_at(used), pan_left_deg)
 
     def recent_sightings(self, now_us: int) -> list[Located]:
         """Every class's single sightings captured in the 0.5 s before `now_us` (SEE? / HOWFAR, §25.9)."""

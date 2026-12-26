@@ -248,3 +248,59 @@ def test_replay_never_lists_a_toy_over_a_person(tmp_path: Path) -> None:
     res = app.run_replay(tmp_path / "s", CAL, PersonWithToy(), frozenset({"toy", "person"}))
     assert "toy" not in {t.cls for t in res.things.values()}
     assert "person" in {t.cls for t in res.things.values()}
+
+
+# ---- cq-objects' live view from the EngineKit (Spec 14 item 1, LLD §37)
+def test_the_live_view_uses_the_given_model_and_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review Focus 3: --model M --vocabulary V - the live view uses M with V's words, not the taught ones."""
+    import sys
+
+    from conqueror_ai.adapters.detector_config import load_vocabulary
+    from conqueror_ai.app.engine_kit import EngineKit
+
+    v = tmp_path / "v.yaml"
+    v.write_text("words:\n  - word: dragon\n    names: [toy dragon]\n")
+    m = tmp_path / "m.mlpackage"
+    got: list[EngineKit] = []
+
+    async def live(host: str, kit: EngineKit, depth_model: Path | None) -> None:
+        got.append(kit)
+
+    monkeypatch.setattr(app, "run_live", live)
+    monkeypatch.setattr(sys, "argv", ["cq-objects", "--live", "--model", str(m), "--vocabulary", str(v)])
+    app.main()
+    [kit] = got
+    assert kit.model == m
+    assert kit.vocab == load_vocabulary(v)
+
+
+async def test_the_live_view_world_comes_from_the_kit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from conqueror_ai.adapters import rerun_view
+    from conqueror_ai.app import models
+    from conqueror_ai.app.engine_kit import EngineKit, RunStart
+    from conqueror_ai.app.world import World
+    from tests.kit import make_kit
+
+    class Built(Exception):
+        pass
+
+    calls: list[tuple[bool, RunStart | None]] = []
+
+    def world(self: EngineKit, has_depth: bool, start: RunStart | None = None) -> World:
+        calls.append((has_depth, start))
+        raise Built  # the World is all this test needs: no bridge, no camera
+
+    async def start(*_: object) -> models.LocalModels:
+        return models.LocalModels(None, None)
+
+    def no_viewer(**_: object) -> object:
+        return object()
+
+    monkeypatch.setattr(rerun_view, "RerunView", no_viewer)
+    monkeypatch.setattr(models, "start_models", start)
+    monkeypatch.setattr(EngineKit, "world", world)
+    with pytest.raises(Built):
+        await app.run_live("127.0.0.1:9", make_kit(), None)
+    assert calls == [(False, None)]

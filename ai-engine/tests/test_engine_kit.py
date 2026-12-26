@@ -84,3 +84,12 @@ def test_the_test_kit_builds_a_world() -> None:
 
     assert make_kit().world(True).map_run.has_depth
     assert make_kit(lim=Limits(v_cap_cms=10.0)).world(False).lim.v_cap_cms == 10.0
+
+
+def test_world_is_built_only_in_the_kit() -> None:
+    """Spec 14 item 1: one place builds the engine's World."""
+    import re
+
+    src = Path(__file__).resolve().parents[1] / "src" / "conqueror_ai"
+    hits = [p for p in src.rglob("*.py") if re.search(r"(?<![A-Za-z_])World\(", p.read_text())]
+    assert [p.relative_to(src).as_posix() for p in hits] == ["app/engine_kit.py"]

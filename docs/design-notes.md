@@ -5386,3 +5386,6 @@ Branch `dev-2`, each with a test seen failing first.
   - `cq-objects --live`: the viewer, and the models if `Perception` fails to start, are still not closed on an
     error (as before Plan K1).
   - A calibration that is not valid YAML still shows a traceback (as before).
+- Plan K1 merged into main 2026-12-26 (owner: "yes"). Pending: a `tools/sim/compare.py` round on a quiet laptop
+  (load under 2) to confirm the sim's results; no tank check needed. Next: Spec 14 item 2 (split Perception and
+  World), its own plan first.

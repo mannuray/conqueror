@@ -234,8 +234,6 @@ ai-engine/src/conqueror_ai/domain/drive/footprint.py:highest_cost@params  # base
 ai-engine/src/conqueror_ai/domain/drive/footprint.py:turn_ok@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/escape.py  # moved from game_skills.py (Plan K3); baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/escape.py:_pass_plan  # moved from game_skills.py (Plan K3); baseline 2026-12-24
-ai-engine/src/conqueror_ai/domain/drive/escape.py:_running  # moved from game_skills.py (Plan K3); baseline 2026-12-24
-ai-engine/src/conqueror_ai/domain/drive/escape.py:_start  # moved from game_skills.py (Plan K3); baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/game_skills.py  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/game_skills.py:_abort  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/game_skills.py:_unseen  # baseline 2026-12-24

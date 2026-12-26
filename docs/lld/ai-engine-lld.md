@@ -6628,3 +6628,25 @@ the "never towards them" check).
 - New: a stale map in each phase reaches the inner skill (`Step.inner()`); every phase cancelled ends with STOP;
   `EscapePhase` / `FaceState` / `OrbitState` / `FollowState` values equal today's strings;
   `escape.py` holds no `raise Broken(".* unset")` for a phase field.
+
+### 39.6 As built (Plan K3, branch `plan-k3-escape-phases`)
+
+- `domain/drive/escape.py`: `Progress` (moved), `Runs` (dataclass), `Step` (an ABC holding the phase's
+  `Progress` and a default `inner()`), `Start`, `Watch`, `Back`, **`Turn` and `Run`** (two classes, not one
+  `RunTry`: `Run` takes over its `Turn`'s `Progress`, so a try's wall rule spans its turn and its drive as
+  before; the try's first camera goes to `Run` when the turn is done at once), `Pass` (`pass_th` always set;
+  `orbit is None` marks its first turn), `Search`, `EscapeSkill` (`runs`, `phase`, `go`, `near`, `to_back`,
+  `start_run`, `pass_aborted`, `behind`, `to_search`).
+- `GameSkill` (was `_Base`), `Ticks`, `wrap_deg` (was `_wrap`) are public: `escape.py` imports them. Its
+  helpers the phases call are public too: `halt`, `out`, `end`, `cam_to`, `spin_to`, `fresh`, `pan` (a
+  mechanical rename in FACE / ORBIT / FOLLOW).
+- Each phase owns its `Progress`: every phase entry used to reset the skill's one, so a fresh one per phase
+  object is the same. `Step.inner()` gives only the current phase's skill; before, a stale tick also reached
+  skills left over from earlier phases (their outputs were dropped and they were never used again).
+- `phases.py`: `EscapePhase`, `FaceState`, `OrbitState`, `FollowState` (FOLLOW also holds with `"watch"`).
+- The trace pin (`tests/test_escape_pin.py`, 19 scenarios, every tick's state, command, camera pan and the
+  sent cameras) passed unchanged after every task; a 1 cm change to `BACK_OFF_M` breaks it. Six ESCAPE tests'
+  monkeypatches moved from `game_skills` to `escape`.
+- Size check: `escape.py` carries the whole-file entry (503 lines) and `_pass_plan` that came with the code
+  from `game_skills.py` (still 672 lines, keeps its own); `_start`, `_running`, `tick` (escape) went - no new
+  function entries.

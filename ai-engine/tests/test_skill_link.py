@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from websockets.exceptions import ConnectionClosedOK
 
+from conqueror_ai.adapters.drive_link import SPEED_TABLE
 from conqueror_ai.adapters.skill_link import (
     FRAME_MAX,
     Area,
@@ -486,5 +487,23 @@ async def test_answer_fits_190_bytes(bridge: FakeBridge) -> None:
         assert b["value"] == glimpses[:5]  # 6 glimpses at ±1000 / ±180 lose one
         for m in (a, b):
             assert len(json.dumps(m, separators=(",", ":")).encode()) <= 190
+    finally:
+        await link.close()
+
+
+def test_the_default_table_is_speed_table() -> None:
+    assert SkillLink("ws://127.0.0.1:9/ws", THINGS).table == SPEED_TABLE
+
+
+async def test_drive_frames_use_the_links_speed_table(bridge: FakeBridge) -> None:
+    """Review F3: the table loaded from drive.yaml reaches the words' frames."""
+    link = SkillLink(f"ws://127.0.0.1:{bridge.ws_port}/ws", THINGS)
+    link.table = ((0.0, 0.0), (10.0, 50.0), (20.0, 100.0))
+    await link.connect()
+    try:
+        await link.drive(7, Command(10.0, 0.0))
+        await until(lambda: len(skill_msgs(bridge, "skill_drive")) == 1)
+        last = skill_msgs(bridge, "skill_drive")[-1]
+        assert last == {"t": "skill_drive", "id": 7, "v": 50, "yaw_rate": 0.0}
     finally:
         await link.close()

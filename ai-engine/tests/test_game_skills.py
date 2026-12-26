@@ -14,10 +14,11 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pytest
 
-from conqueror_ai.domain.drive import game_skills
+from conqueror_ai.domain.drive import escape, game_skills
 from conqueror_ai.domain.drive.clock import STALE_GIVE_UP_S
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
+from conqueror_ai.domain.drive.escape import EscapeSkill, Progress
 from conqueror_ai.domain.drive.game_skills import (
     BACK_OFF_M,
     CAM_PAN_DPS,
@@ -39,15 +40,13 @@ from conqueror_ai.domain.drive.game_skills import (
     RUN_TURN_MAX_S,
     START_WAIT_S,
     SWEEP_STILL_S,
-    EscapeSkill,
     FaceSkill,
     FollowSkill,
     OrbitSkill,
     PassPlan,
-    Progress,
-    _wrap,  # pyright: ignore[reportPrivateUsage]
     game_limits,
     pass_plan,
+    wrap_deg,
 )
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.route import XY
@@ -456,7 +455,7 @@ def test_escape_runs_sideways_when_behind_is_blocked(monkeypatch: pytest.MonkeyP
         ) -> list[XY] | None:
             return None if goal[0] < -0.7 and abs(goal[1]) < 0.5 else [start, goal]
 
-    monkeypatch.setattr(game_skills, "RoutePlanner", NoWayBack)
+    monkeypatch.setattr(escape, "RoutePlanner", NoWayBack)
     skill = EscapeSkill(LIM, 0.80)
     play(skill, at_bearing(0.6, 0.0), limit_s=8.0)
     first_try = next(iter(skill._tried))  # pyright: ignore[reportPrivateUsage]
@@ -736,7 +735,7 @@ def _roams(
         made.append(("still" if isinstance(r, _Still) else "real", r))
         return r
 
-    monkeypatch.setattr(game_skills, "RouteFollower", make)
+    monkeypatch.setattr(escape, "RouteFollower", make)
     return made
 
 
@@ -896,7 +895,7 @@ def test_escape_runs_at_the_cap_over_unknown_floor_and_untrusted_seeing(
             made.append(dict(k))
             super().__init__(*a, **k)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(game_skills, "RouteFollower", Seen)
+    monkeypatch.setattr(escape, "RouteFollower", Seen)
     p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=40.0)
     assert max(c.v_cms for c, s in zip(p.cmds, p.states, strict=True) if s == "run") == pytest.approx(
         GAME_V_CAP_CMS
@@ -913,7 +912,7 @@ def test_escape_run_never_backs_in_its_route_recovery(monkeypatch: pytest.Monkey
         tries.append(_RanThenRecovers(fwd_ticks=round(1.0 / LIM.dt_s)))
         return tries[-1]
 
-    monkeypatch.setattr(game_skills, "RouteFollower", make)
+    monkeypatch.setattr(escape, "RouteFollower", make)
     p = play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=20.0)
     run = [k for k, st in enumerate(p.states) if st == "run"]
     assert run and any(p.cmds[k].v_cms > 0 for k in run)  # it ran
@@ -937,7 +936,7 @@ def test_follow_replan_keeps_its_speed() -> None:
 
 def test_game_ramp_uses_the_time_between_ticks() -> None:
     """B2: ticks 50 ms apart ramp half as much per tick as 100 ms apart (25 cm/s per s, owner §263)."""
-    b = game_skills._Base(LIM)  # pyright: ignore[reportPrivateUsage]
+    b = game_skills.GameSkill(LIM)
     want = Command(30.0, 0.0)
     for i, t in enumerate((0.0, 0.05, 0.10)):
         b._clock(t, make_input(at=None, snap=None, map_ok=True))  # pyright: ignore[reportPrivateUsage]
@@ -983,7 +982,7 @@ def open_beyond(deg: float, centre: XY) -> Callable[[XYTh], bool]:
 
     def run_open(pose: XYTh) -> bool:
         phi = math.degrees(math.atan2(pose[1] - centre[1], pose[0] - centre[0]))
-        return abs(_wrap(phi - 180.0)) >= deg - 1e-6
+        return abs(wrap_deg(phi - 180.0)) >= deg - 1e-6
 
     return run_open
 
@@ -1028,7 +1027,7 @@ def test_pass_plan_counter_clockwise_first() -> None:
     )  # counter-clockwise round the person from their west: the tank goes south (its right)
     assert phi_of(p, p.exit) == pytest.approx(math.radians(-120.0), abs=1e-6)
     away = math.atan2(p.exit[1] - c[1], p.exit[0] - c[0])
-    assert _wrap(math.degrees(p.exit[2] - away)) == pytest.approx(0.0, abs=1e-6)  # the exit faces away
+    assert wrap_deg(math.degrees(p.exit[2] - away)) == pytest.approx(0.0, abs=1e-6)  # the exit faces away
 
 
 def test_pass_plan_goes_the_other_way_when_one_side_is_blocked() -> None:
@@ -1064,7 +1063,7 @@ AHEAD_06 = at_bearing(0.6, 0.0)
 def straight_away_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """Runs straight away only: with the wall behind no run opens from the start, so the pass is what moves
     it (the pass itself does not depend on how many run directions there are)."""
-    monkeypatch.setattr(game_skills, "RUN_TURNS_DEG", (0.0,))
+    monkeypatch.setattr(escape, "RUN_TURNS_DEG", (0.0,))
 
 
 def groups(states: list[str]) -> list[str]:
@@ -1337,7 +1336,7 @@ def test_escape_passes_a_long_way_round(monkeypatch: pytest.MonkeyPatch) -> None
     start, end = p.at[passing[0]], p.at[passing[-1]]
     a0 = math.atan2(start[1] - AHEAD_06[1], start[0] - AHEAD_06[0])
     a1 = math.atan2(end[1] - AHEAD_06[1], end[0] - AHEAD_06[0])
-    assert abs(_wrap(math.degrees(a1 - a0))) >= 55.0  # well past the old straight line's ~45
+    assert abs(wrap_deg(math.degrees(a1 - a0))) >= 55.0  # well past the old straight line's ~45
     assert min(p.gaps[k] for k in passing) >= PASS_M - 0.05
 
 
@@ -1345,7 +1344,7 @@ def test_pass_plan_exit_without_room_for_the_margin_step_stays() -> None:
     c = (0.7, 0.0)
 
     def only_45(pose: XYTh) -> bool:
-        return abs(_wrap(math.degrees(math.atan2(pose[1], pose[0] - 0.7)) - 180.0)) == pytest.approx(45.0)
+        return abs(wrap_deg(math.degrees(math.atan2(pose[1], pose[0] - 0.7)) - 180.0)) == pytest.approx(45.0)
 
     p = pass_plan(LIM, (0.0, 0.0, 0.0), c, None, costs_with(), only_45)
     assert p is not None and p.arc_deg == pytest.approx(45.0)
@@ -1534,7 +1533,7 @@ def test_escape_run_try_interrupted_by_a_stale_gap_is_not_dropped(monkeypatch: p
         made.append(_TurnsAndResumes())
         return made[-1]
 
-    monkeypatch.setattr(game_skills, "RouteFollower", make)
+    monkeypatch.setattr(escape, "RouteFollower", make)
     i = first(play(EscapeSkill(LIM, 0.80), at_bearing(0.6, 0.0), limit_s=10.0), "run")
     made.clear()
     gap = (i + 3, i + 3 + GAP_TICKS)

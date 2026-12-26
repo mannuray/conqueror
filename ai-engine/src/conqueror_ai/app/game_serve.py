@@ -16,7 +16,8 @@ from typing import Any
 
 from conqueror_ai.app.questions import SEEN_S
 from conqueror_ai.app.world import World
-from conqueror_ai.domain.drive.game_skills import BLIND_TURN_M, EscapeSkill, FaceSkill, FollowSkill
+from conqueror_ai.domain.drive.escape import EscapeSkill
+from conqueror_ai.domain.drive.game_skills import BLIND_TURN_M, FaceSkill, FollowSkill
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.skill import Skill
 from conqueror_ai.domain.drive.trusted import TrustedFloor

@@ -5390,7 +5390,7 @@ Branch `dev-2`, each with a test seen failing first.
   (load under 2) to confirm the sim's results; no tank check needed. Next: Spec 14 item 2 (split Perception and
   World), its own plan first.
 
-## 321. Plan K2: pictures and the tick (Spec 14 item 2) - designed 2026-12-26, waiting for the owner
+## 321. Plan K2: pictures and the tick (Spec 14 item 2) - approved 2026-12-26 (owner: "yes")
 
 - **Design:** AI engine LLD §38 (draft); plan `docs/superpowers/plans/2026-12-26-plan-k2-pictures-and-tick.md`.
 - **What:** a `TickGate` owns the tick lock (no raw lock passed round; loop code can only wait through it); one

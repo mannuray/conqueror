@@ -6258,7 +6258,7 @@ all three one line, `serve` and `cq-drive` missed `KeyError`, and `serve --sim` 
   were event-loop timing tests (`test_model_process`, `test_tick_gate`) at load average 29. Run alone, branch and main
   each passed them 5 of 5.
 
-## 38. Pictures and the tick: `TickGate`, `PictureBoard`, one gated picture (Spec 14 item 2; design-notes §321 — draft for the owner; Plan K2)
+## 38. Pictures and the tick: `TickGate`, `PictureBoard`, one gated picture (Spec 14 item 2; design-notes §321 — approved 2026-12-26; Plan K2)
 
 ### 38.1 Why, and what is already done
 

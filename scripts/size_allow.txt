@@ -172,7 +172,6 @@ ai-engine/src/conqueror_ai/app/map.py:home_run_map@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/map.py:main  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/map.py:run_live  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/map.py:run_replay@params  # baseline 2026-12-24
-ai-engine/src/conqueror_ai/app/objects.py:run_live  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/objects.py:run_replay  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/objects.py:see_off_loop@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/page_hub.py:__init__@params  # baseline 2026-12-24

@@ -5369,3 +5369,7 @@ Branch `dev-2`, each with a test seen failing first.
 - **New guards:** each root built for real in a test (none built the serve root, which is how P1.1 shipped); a check
   that `World(` appears only in `app/engine_kit.py`.
 - **Kept:** the seeing lock keyed on `MODEL.name` (the games' lock); every root now catches a bad config as one line; `cq-map`, `cq-person-test`, `cq-calibrate` (no World).
+- **As built 2026-12-26** on `plan-k1-engine-kit` (AI engine LLD §37.6): all eight tasks; `cq-objects`' `run_live`
+  now fits the size limits, so its allow-list exception is gone. Engine suite 1640 passed, 1 skipped; 2 event-loop
+  timing tests failed at load average 29 and pass alone on both branch and main. Pending: a `tools/sim/compare.py`
+  round on a quiet laptop (load under 2).

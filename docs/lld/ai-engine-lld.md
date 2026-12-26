@@ -6223,3 +6223,30 @@ none; Plan K1 makes every root catch the three (`SystemExit(str(err))`). A missi
 - `SkillLink.table`: a non-default table changes the `skill_drive` speed.
 - One source check: in `src/`, `World(` is called only in `app/engine_kit.py` (not `YoloWorld`, `SimWorld`,
   `RoomWorld`).
+
+### 37.6 As built (Plan K1, 2026-12-26)
+
+- `app/engine_kit.py`: `KitPaths`, `EngineKit` (`load`, `names`, `world`), `RunStart`, and `detector_words` /
+  `floor_classes` (moved from `app/objects.py`, which re-exports them). `SpeedTable` lives in `adapters/drive_link.py`;
+  `SkillLink.table` (default `SPEED_TABLE`) feeds `skill_drive` - serve and the sim set it from the kit (F3).
+- `drive.Kit` became `DriveKit(engine, models, rec, home, view)`; `objects.run_live(host, kit, depth_model)` (was 7
+  parameters - its size-check exception is gone). `sim_serve._no_depth` is deleted: the sim's World is
+  `kit.world(True)`.
+- Every root reads the config first and ends a bad one with one line: serve and cq-drive now also catch `KeyError`,
+  the sim catches `FileNotFoundError` / `ValueError` / `KeyError` beside `RoomError`.
+- Rulings while building:
+  - The serve-root tests run `serve._build` for real against the FakeBridge but put the tests' `FakePerception` in
+    place of `perception.Perception` (the real one dials the tank's fixed ports 80 / 81; `_build` already has 7
+    parameters). So the line that wires `Perception` itself is not run by these tests.
+  - The bad-config tests also make the model start (serve, cq-drive) or the sim run raise. Without that, the run
+    before the change loads the real models or runs the sim for ever instead of failing.
+  - cq-objects' replay mode also reads from the kit (one load for both modes). Its live World now takes
+    `drive.yaml`'s limits and the balls' sizes instead of `Limits()` / `{}`: equal today, and the sizes feed only a
+    goal, which cq-objects has none of.
+  - `run_live` closes the models if building the World raises (they leaked before).
+  - The sim's World takes the kit's floor words and ball sizes (was `frozenset()` / `{}`). `World.on_sim` never reads
+    them; a `tools/sim/compare.py` round on a quiet laptop is still to do.
+- Tests: 25 new (`tests/test_engine_kit.py` 10, serve 6, cq-drive 4, sim 2, cq-objects 2, `SkillLink` 2 - less the
+  `make_kit` check counted with the kit file). Full engine suite 1640 passed, 1 skipped; the 2 failures in that run
+  were event-loop timing tests (`test_model_process`, `test_tick_gate`) at load average 29. Run alone, branch and main
+  each passed them 5 of 5.

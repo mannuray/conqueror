@@ -76,3 +76,11 @@ def test_a_given_model_uses_its_own_vocabulary(tmp_path: Path) -> None:
 def test_a_missing_calibration_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         EngineKit.load(KitPaths(calibration=tmp_path / "none.yaml"))
+
+
+def test_the_test_kit_builds_a_world() -> None:
+    from conqueror_ai.domain.drive.limits import Limits
+    from tests.kit import make_kit
+
+    assert make_kit().world(True).map_run.has_depth
+    assert make_kit(lim=Limits(v_cap_cms=10.0)).world(False).lim.v_cap_cms == 10.0

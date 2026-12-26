@@ -5408,3 +5408,8 @@ Branch `dev-2`, each with a test seen failing first.
   `ObjectPipeline.on_sim`.
 - **K1's pending `compare.py` round** runs on main in K2's Task 0 if the laptop is quiet, so a later change in the
   sim's results can be traced to K1 or K2.
+- **Built 2026-12-26** on `plan-k2-pictures-and-tick` (LLD §38.6): `TickGate` (`app/tick_gate.py`),
+  `PictureBoard` (`app/picture_board.py`), a teach to the `Models` (the sim's `NoTeach`), `ServePerception` from
+  `Pictures` + `Clock`, `World.after_gate(GatedPicture)` with the sim's map writes in `sim_picture_in`
+  (`app/sim_serve.py`), `RunBookWriter` (`app/book_writer.py`). The pin of the sim path held unchanged through
+  every task. Two allow-list entries went (`world.py:_into_book`, `word_session.py:start`); none added.

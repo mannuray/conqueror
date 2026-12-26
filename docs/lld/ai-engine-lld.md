@@ -6449,3 +6449,27 @@ No new error paths. `PictureBoard.next_picture` raises a posted picture error on
 - One-place checks: no file under `src/conqueror_ai/app/` but `tick_gate.py` creates a `threading.Lock` (today
   `serve.py` and `drive.py` do; `domain/camera.py`'s own lock is not the tick's); `world.py` does not import
   `domain.sim_world`.
+
+### 38.6 As built (Plan K2, 2026-12-26)
+
+Built as designed, on `plan-k2-pictures-and-tick`. Where it differs from §38.2 / the plan:
+
+- **`TickGate`**: tests look inside it through `tests/gates.py` (`held`, `take`, `let_go` on the private lock)
+  rather than a `held()` method on the class - no test-only code in the engine. `SkillRunner` without a gate
+  makes its own (no `None` case left).
+- **`PictureBoard`**: as designed; a sixth test pins Perception's rule that a picture since `begin` still
+  counts for the reader's first call.
+- **Teach**: `ServeApp`'s `models` is a **required** keyword - a forgotten one would make the tank's teach a
+  silent no-op. `Clock` (moved to `app/runner.py`) has `t0` as a read-only property, like `Pictures`, so
+  `ServePerception` can extend both. The sim's teach test passed before the change (the sim's teach was
+  already a no-op) and is kept as the guard.
+- **`after_gate`**: `on_picture` works out the person's camera (`_person_sight`) before the after-gate work
+  instead of after it; the after-gate work reads no state the gate's turning / sweep cameras depend on, and
+  `tests/test_person_world.py` (turning, sweeping, the pose at capture) runs unchanged - so no new real
+  turning-picture test was added.
+- **`RunBookWriter`** reads the pipeline through a narrow `Sightings` port (fresh, maybes, glimpses, objects).
+  `maybes_of` and `VISIT_EVERY_S` moved into `app/book_writer.py` (no import cycle; `world.maybes_of` still
+  works). `into_book` is split (`_tracked_outside`) to stay under complexity 10, so world.py's `_into_book`
+  allow-list entry went with it.
+- **The pin** (`tests/test_sim_pin.py`): 29 used, 8 camera-moving and 3 turning pictures; AREA set at step 20 so
+  the run covers maybes inside it and a sighting outside. Its numbers are unchanged after every task.

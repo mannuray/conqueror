@@ -213,7 +213,6 @@ ai-engine/src/conqueror_ai/app/word_questions.py:_maybes  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/word_session.py:__init__@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/word_session.py:_drive  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/word_session.py:_run  # baseline 2026-12-24
-ai-engine/src/conqueror_ai/app/word_session.py:start  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/words.py:_point_of  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/words.py:remember_found@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/app/words.py:skill_call  # baseline 2026-12-24

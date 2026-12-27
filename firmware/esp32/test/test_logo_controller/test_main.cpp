@@ -62,6 +62,9 @@ int g_game_ends = 0;
 int16_t g_game_backing = 0;
 int g_game_escaping = -1;  // R34.16: the last escaping hook (-1 never called)
 uint8_t (*g_game_cap_fn)() = nullptr;
+// Plan K7 pins: the order of every hook a lease's start and end calls (S start_skill, E<why>/<skill_ends sent>
+// end_skill, X escaping, T stop_tank, R release, G game_end).
+std::string g_trace;
 
 void unoSends(const uint8_t* f, size_t n, uint32_t now) { link->onUartBytes(f, n, now); }
 
@@ -97,10 +100,14 @@ LogoController::Hooks allHooks() {
     return g_motion_ok;
   };
   h.stop_tank = [](bool owns, uint32_t) {
+    g_trace += owns ? "T1 " : "T0 ";
     ++g_stops;
     g_stop_owned = owns;
   };
-  h.release = [](int, uint32_t) { ++g_releases; };
+  h.release = [](int, uint32_t) {
+    g_trace += "R ";
+    ++g_releases;
+  };
   h.uno_request = [](const core::AckedOp& op) {
     if (g_queue_ok) g_ops.push_back(op);
     return g_queue_ok;
@@ -108,6 +115,7 @@ LogoController::Hooks allHooks() {
   h.cpm = [] { return static_cast<uint16_t>(7514); };
   h.keep_go = [](uint32_t) { ++g_go_keeps; };
   h.start_skill = [](int fd, int32_t id, uint32_t, core::BridgeReason& why) {
+    g_trace += "S ";
     ++g_skill_starts;
     g_skill_fd = fd;
     g_skill_id = id;
@@ -115,6 +123,8 @@ LogoController::Hooks allHooks() {
     return g_skill_ok;
   };
   h.end_skill = [](core::EndReason why, uint32_t now) {  // as the motion layer: the skill's end comes back at once
+    g_trace += "E" + std::to_string(static_cast<int>(why)) + "/" +
+               std::to_string(fakes::countTo(kServer, "\"t\":\"skill_end\"")) + " ";
     ++g_skill_ends;
     g_skill_end_why = why;
     core::PrimitiveEnd e;
@@ -129,9 +139,15 @@ LogoController::Hooks allHooks() {
   };
   h.game_ready = [] { return g_game_ready; };
   h.game_caught = [] { return g_game_caught; };
-  h.game_end = [](uint32_t) { ++g_game_ends; };
+  h.game_end = [](uint32_t) {
+    g_trace += "G ";
+    ++g_game_ends;
+  };
   h.game_backing = [](int16_t cm) { g_game_backing = cm; };
-  h.game_escaping = [](bool on) { g_game_escaping = on ? 1 : 0; };
+  h.game_escaping = [](bool on) {
+    g_trace += on ? "X1 " : "X0 ";
+    g_game_escaping = on ? 1 : 0;
+  };
   h.game_cap = [] { return g_game_cap_fn != nullptr ? g_game_cap_fn() : static_cast<uint8_t>(0); };
   return h;
 }
@@ -240,6 +256,7 @@ void setUp() {
   g_game_backing = 0;
   g_game_escaping = -1;
   g_game_cap_fn = nullptr;
+  g_trace.clear();
 }
 void tearDown() {}
 
@@ -1173,6 +1190,81 @@ void test_a_huge_list_number_is_clamped() {
   TEST_ASSERT_TRUE(sent(3, "\"text\":\"1000000 -1000000\""));
 }
 
+// Plan K7 Task 1: pins on today's code - every way a lease ends gives these hooks in this order, these skill_end
+// whys to the server, and this end for the program. The lease session must keep them.
+namespace {
+struct LeasePin {
+  const char* name;
+  void (*cause)();
+  const char* want;  // "<hooks from the skill's start> | <skill_end whys> | <the program's end>"
+};
+std::string whysTo(int fd) {
+  std::string w;
+  for (const fakes::Sent& x : fakes::world().sent) {
+    if (x.fd != fd || x.json.find("\"t\":\"skill_end\"") == std::string::npos) continue;
+    const size_t at = x.json.find("\"why\":\"");
+    w += x.json.substr(at + 7, x.json.find('"', at + 7) - at - 7) + " ";
+  }
+  return w;
+}
+std::string endOf() {  // the program's logo_ended reason, or "running"
+  for (const fakes::Sent& x : fakes::world().sent) {
+    if (x.fd != 4 || x.json.find("logo_ended") == std::string::npos) continue;
+    const size_t at = x.json.find("\"reason\":");
+    return at == std::string::npos ? "ended" : x.json.substr(at + 9, 4);
+  }
+  return lc->running() ? "running" : "?";
+}
+void causeDone() { lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kDone, g_now); }
+void causeFailed() { lc->onSkillEnd(kServer, g_skill_id, logo::SkillEnd::kNotFound, g_now); }
+void causeDeadman() { ticks(153); }
+void causeClose() { lc->onClientClose(kServer, g_now); }
+void causeStop() {
+  lc->onPrimitiveEnd(skillEnd(core::EndReason::kStop), g_now);
+  lc->onMotionEvent(core::MotionEvent::kStop, g_now);
+}
+void causeLogoStop() { lc->onStop(4, 9, g_now); }
+void causeOwner() {
+  lc->onPrimitiveEnd(skillEnd(core::EndReason::kCancelled), g_now);
+  lc->onMotionEvent(core::MotionEvent::kOwnerCommand, g_now);
+}
+void causeStall() { lc->onPrimitiveEnd(skillEnd(core::EndReason::kStalled), g_now); }
+void causeBrake() { lc->onPrimitiveEnd(skillEnd(core::EndReason::kBlocked), g_now); }
+void causeCaught() { lc->onCaught(g_now); }
+void causeKeptAway() { lc->onKeptAway(g_now); }
+void causeHeld() { lc->endWith(7066, g_now); }
+void causeBattery() { lc->onUnoAlarm(logo::RunEvent::kBatteryLow, g_now); }
+}  // namespace
+
+void test_k7_lease_end_pins() {
+  static const LeasePin kPins[] = {
+      {"done", causeDone, "S X1 X0 E0/0 | | running"},
+      {"failed", causeFailed, "S X1 X0 E1/0 T1 R G | | 7050"},
+      {"deadman", causeDeadman, "S X1 X0 E7/1 T1 R G | deadman | 7052"},
+      {"close", causeClose, "S X1 X0 E1/0 T1 R G | | 7052"},
+      {"stop", causeStop, "S X1 X0 E1/1 T1 R G | stop | 7040"},
+      {"logo stop", causeLogoStop, "S X1 X0 E2/1 T1 R G | stop | 7040"},
+      {"owner", causeOwner, "S X1 X0 E1/1 T1 R G | owner | 7045"},
+      {"stall", causeStall, "S X1 X0 E4/1 T1 R G | ended | 7044"},
+      {"brake", causeBrake, "S X1 X0 E9/1 T1 R G | ended | 7024"},
+      {"caught", causeCaught, "S X1 X0 E0/1 | caught | running"},
+      {"kept away", causeKeptAway, "S X1 X0 E0/1 | ended | running"},
+      {"held", causeHeld, "S X1 X0 E1/1 T1 R G | ended | 7066"},
+      {"battery", causeBattery, "S X1 X0 E1/1 T1 R G | ended | 7042"},
+  };
+  std::vector<std::string> got;
+  for (const LeasePin& pin : kPins) {
+    setUp();
+    runAi("ESCAPE \"kid 80  BEEP");
+    ticks(1);
+    pin.cause();
+    ticks(2);
+    got.push_back(g_trace + "| " + whysTo(kServer) + "| " + endOf());
+    TEST_MESSAGE((std::string(pin.name) + ": " + got.back()).c_str());
+  }
+  for (size_t i = 0; i < got.size(); ++i) TEST_ASSERT_EQUAL_STRING_MESSAGE(kPins[i].want, got[i].c_str(), kPins[i].name);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_run_starts_and_carries_out_moves);
@@ -1252,5 +1344,6 @@ int main() {
   RUN_TEST(test_a_run_that_collected_logs_its_lists);
   RUN_TEST(test_a_failed_question_ends_the_run_with_its_code);
   RUN_TEST(test_a_huge_list_number_is_clamped);
+  RUN_TEST(test_k7_lease_end_pins);
   return UNITY_END();
 }

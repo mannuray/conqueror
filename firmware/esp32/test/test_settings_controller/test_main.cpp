@@ -379,6 +379,31 @@ void test_calib_game_cap_after_the_button() {
   TEST_ASSERT_EQUAL(7514, g_cpm);  // counts_per_m untouched
 }
 
+// Plan K7 pins (Review Focus 4): one press confirms what was waiting and nothing else - a WiFi change, then a
+// calibration change; a press with nothing waiting does nothing. The three controllers after the split share one
+// confirm desk, so these hold unchanged.
+void test_one_press_confirms_what_it_did_before_the_split() {
+  sc->onCommand(3, 1, P("{\"t\":\"wifi_mode\",\"mode\":\"ap\",\"id\":1}"), 1000);
+  sc->onButtonPress(2000);
+  TEST_ASSERT_EQUAL(1, fakes::world().wifi_posted.size());
+  TEST_ASSERT_EQUAL(7514, g_cpm);
+  TEST_ASSERT_EQUAL(0, g_calib_sent);
+  g_driver = 3;
+  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":2}"), 9000);
+  sc->onButtonPress(10000);
+  TEST_ASSERT_EQUAL(7300, g_cpm);
+  TEST_ASSERT_EQUAL(1, g_calib_sent);
+  TEST_ASSERT_EQUAL(1, fakes::world().wifi_posted.size());  // the WiFi change was not confirmed again
+}
+
+void test_a_press_with_nothing_waiting_does_nothing() {
+  sc->onButtonPress(1000);
+  sc->tick(5000);
+  TEST_ASSERT_EQUAL(0, fakes::world().wifi_posted.size());
+  TEST_ASSERT_EQUAL(0, g_ops.size());
+  TEST_ASSERT_EQUAL(0, g_calib_sent);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_change_waits_for_the_button_then_posts_wifi_with_feedback);
@@ -403,6 +428,8 @@ int main() {
   RUN_TEST(test_camera_trim_try_follows_the_camera_rule);
   RUN_TEST(test_camera_trim_save_waits_for_the_button_and_reads);
   RUN_TEST(test_calib_game_cap_after_the_button);
+  RUN_TEST(test_one_press_confirms_what_it_did_before_the_split);
+  RUN_TEST(test_a_press_with_nothing_waiting_does_nothing);
   RUN_TEST(test_logo_lib_from_a_non_driver_is_not_owner);
   RUN_TEST(test_logo_lib_while_a_program_runs_is_busy);
   RUN_TEST(test_logo_lib_without_the_image_is_unavailable);

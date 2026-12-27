@@ -6923,7 +6923,9 @@ classDiagram
   grid's -3.025 reports -3.02), and a distance exactly on a bound (30 cm) keeps the pairwise floats' rounding.
   With the grid's centres, 15 GO THERE test cases moved - by 1 cm, some by a whole cell - which this plan rules
   out. Cost: a change to the map's origin must touch `places._centres` too (the grid pin and the places tests
-  flag it).
+  flag it). A block's middle (a mean of those centres, often on a cell corner) takes its cell with the
+  same rounding (`_cell_of_mean`): with the grid's, a diagonal block's name point moved up to ~3.5 cm (final
+  review; 213 of 480 test placements).
 - The one behaviour change, as approved: the map picture draws the tank on the grid's cell when it sits exactly
   on a cell edge (16 of the 161 edges were one cell off); a tap exactly on an edge still names the same block
   (the tap's window is 15 cm wide).

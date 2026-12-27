@@ -5473,3 +5473,5 @@ Branch `dev-2`, each with a test seen failing first.
   centre rounding - names and GO THERE spots are rounded to the cm and the grid's last digit moved 15 test
   spots (1 cm, some a whole cell at a 30 cm bound); places takes only the point's cell from the grid. The map
   picture draws a tank exactly on a cell edge on the grid's cell (approved). Route time level. LLD §41.5.
+  Final review: a diagonal block's name point moved (the block's middle took its cell from the grid) - fixed,
+  places keeps its rounding there too; the reviewer's 480 placements now match the old code exactly.

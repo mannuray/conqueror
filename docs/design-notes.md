@@ -5477,7 +5477,7 @@ Branch `dev-2`, each with a test seen failing first.
   places keeps its rounding there too; the reviewer's 480 placements now match the old code exactly.
 - Plan K5 merged into main 2026-12-27 (owner: "yes"). No tank check needed.
 
-## 325. Plan K6: the sim on its own clock (Spec 14 item 6) - draft for the owner 2026-12-27
+## 325. Plan K6: the sim on its own clock (Spec 14 item 6) - approved 2026-12-27 (owner: "yes", incl. the slow-tick trade-off)
 - **Why:** the sim runs in real time, so a busy laptop ends words 7052 that the tank would not; a round needs an
   idle laptop, 3 runs per case and a canary, and takes 45 min to 3 h. Results are read from log lines by regex.
 - **Proposed (AI engine LLD §42, bridge LLD R37.6):** the engine owns the clock. In `--clock virtual` it starts

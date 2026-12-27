@@ -6933,7 +6933,7 @@ classDiagram
   fails when one copy's formula is changed), `tests/test_grid.py` (9), the sim and ESCAPE pins unchanged. Route
   planning time level (best 409 ms new vs 406 ms old on a 60-route, 120 000-lookup benchmark).
 
-## 42. The sim on its own clock (Spec 14 item 6; design-notes §325 — draft for the owner; Plan K6)
+## 42. The sim on its own clock (Spec 14 item 6; design-notes §325 — approved 2026-12-27; Plan K6)
 
 ### 42.1 Why (review logo-protocol-tools S1, S2)
 The sim runs in real time: the engine (`SimClock` = `time.monotonic`, asyncio's sleeps and timeouts) and the

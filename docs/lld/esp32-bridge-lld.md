@@ -4745,7 +4745,7 @@ sequenceDiagram
   S-->>P: confirmed "logo_lib", calib {..., "logo_lib":true}
 ```
 
-### R37.6 The laptop runner's step mode (Plan K6, AI engine LLD §42; design-notes §325 — draft for the owner)
+### R37.6 The laptop runner's step mode (Plan K6, AI engine LLD §42; design-notes §325 — approved 2026-12-27)
 - `cq-logo-run --step`: the clock is the engine's. At start the runner prints `{"fd":0,"step":1}`. It reads stdin
   blocking (no `usleep`); a line `{"fd":0,"to_ms":T}` runs its loop in 2 ms steps (`bridgeStep(now)`, `flush`)
   from its time to T, stopping at the first step that wrote a frame for the engine (fd 1), and answers

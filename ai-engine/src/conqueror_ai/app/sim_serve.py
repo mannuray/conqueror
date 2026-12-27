@@ -9,7 +9,6 @@ import asyncio
 import contextlib
 import json
 import random
-import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +17,7 @@ from typing import Any
 from websockets.exceptions import InvalidURI
 from websockets.uri import parse_uri
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.skill_link import End, SimCam, SkillEvent, SkillLink, Start
 from conqueror_ai.app.asker import quietly
 from conqueror_ai.app.perception import task_failure
@@ -61,10 +61,10 @@ class SimClock:
     """The sim's one clock: seconds since it started (real time, design-notes §279.3)."""
 
     def __init__(self) -> None:
-        self.t0 = time.monotonic()
+        self.t0 = now_s()
 
     def __call__(self) -> float:
-        return time.monotonic() - self.t0
+        return now_s() - self.t0
 
 
 def write_result(folder: Path, row: dict[str, Any]) -> None:

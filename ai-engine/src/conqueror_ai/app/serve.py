@@ -17,11 +17,11 @@ import argparse
 import asyncio
 import contextlib
 import datetime
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.feed_server import FeedServer
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.adapters.skill_link import (
@@ -113,7 +113,7 @@ class ServeApp:
         detector (the picture models; the sim's does nothing)."""
         self.link, self.perception, self.world, self.home = link, perception, world, home
         self.seeing = seeing
-        world.skill_clock = lambda: time.monotonic() - perception.t0  # the skills' clock (visits, §31.2)
+        world.skill_clock = lambda: now_s() - perception.t0  # the skills' clock (visits, §31.2)
         if not world.run_id:  # the session is one run of the home
             world.run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         self._connecting = True
@@ -316,7 +316,7 @@ class ServeApp:
 
     def _telemetry(self) -> tuple[Pose | None, bool, str, float | None]:
         """What the pages' status needs from the tank (§22.3)."""
-        state = self.perception.state(time.monotonic()) or "ok"
+        state = self.perception.state(now_s()) or "ok"
         return self.world.pose(), False, state, self.world.map_run.camera_pan_left_deg()
 
     def _room_world(self) -> RoomWorld:

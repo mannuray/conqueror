@@ -13,10 +13,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
-import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.domain.drive.curves import STOP, Command
 from conqueror_ai.generated import bridge_limits as lim
 
@@ -93,12 +93,12 @@ class PacedFrames:
     gap's end and the keep-alives, woken by drive() / poke() instead of polling."""
 
     def __init__(self, rule: PaceRule, send: Callable[[Command], Awaitable[None]]) -> None:
-        self.pacer = FramePacer(rule, time.monotonic())
+        self.pacer = FramePacer(rule, now_s())
         self._send = send
         self._wake = asyncio.Event()
 
     async def drive(self, cmd: Command) -> None:
-        self.pacer.set(cmd, time.monotonic())
+        self.pacer.set(cmd, now_s())
         await self.flush()
         self._wake.set()
 
@@ -106,7 +106,7 @@ class PacedFrames:
         self._wake.set()
 
     async def flush(self) -> None:
-        now = time.monotonic()
+        now = now_s()
         frame = self.pacer.due(now)
         if frame is not None:
             self.pacer.sent(frame, now)
@@ -116,7 +116,7 @@ class PacedFrames:
         while not stop.is_set() and go_on():
             self._wake.clear()
             await self.flush()
-            wait = min(self.pacer.wait_s(time.monotonic()), MAX_WAIT_S)
+            wait = min(self.pacer.wait_s(now_s()), MAX_WAIT_S)
             await _first(self._wake, stop, wait)
 
 

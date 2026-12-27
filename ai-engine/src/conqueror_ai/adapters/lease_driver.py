@@ -11,9 +11,9 @@ shared with DriveLink (LLD §36)."""
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import Callable
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.frame_pacer import FRESH_FOR_S as FRESH_FOR_S
 from conqueror_ai.adapters.frame_pacer import MIN_GAP_S as MIN_GAP_S
 from conqueror_ai.adapters.frame_pacer import STREAM_PER_S as STREAM_PER_S
@@ -80,13 +80,13 @@ class LeaseDriver:
         if self._refused is None:
             # at once and shielded (deep review 2026-12-25): this runs in the runner's `finally`, where a
             # wait is a cancel point that could lose the frame; one frame inside the gap is within 25 / s
-            self._frames.pacer.sent(STOP, time.monotonic())
+            self._frames.pacer.sent(STOP, now_s())
             await asyncio.shield(self._frame(STOP, force=True))
 
     async def _frame(self, cmd: Command, force: bool = False) -> None:
         if self._refused is not None or (self._finished and not force):
             return
-        now = time.monotonic()
+        now = now_s()
         if self._last_s and now - self._last_s > SEND_GAP_NOTE_S:  # where a 7052 came from (LLD §25.6)
             self._note(f"skill link: {(now - self._last_s) * 1000:.0f} ms between drive frames")
         self._last_s = now

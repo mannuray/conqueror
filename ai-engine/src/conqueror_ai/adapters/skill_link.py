@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
@@ -20,6 +19,7 @@ from typing import Any, cast
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.drive_link import SPEED_TABLE, SpeedTable, drive_msg
 from conqueror_ai.adapters.page_proto import PROTO as PAGE_PROTO
 from conqueror_ai.domain.drive.curves import Command
@@ -287,7 +287,7 @@ class SkillLink:
         self._tasks: list[asyncio.Task[None]] = []
         self._next_id = 0
         self._waiting: dict[int, asyncio.Future[dict[str, Any]]] = {}
-        self._heard_s = time.monotonic()
+        self._heard_s = now_s()
         self._lost = False
 
     @property
@@ -331,7 +331,7 @@ class SkillLink:
         except BaseException:
             await ws.close()
             raise
-        self._ws, self._lost, self._heard_s = ws, False, time.monotonic()
+        self._ws, self._lost, self._heard_s = ws, False, now_s()
         self._queue = asyncio.Queue()  # a new session: nothing from the old socket
         self._tasks = [asyncio.create_task(self._read(ws)), asyncio.create_task(self._pings(ws))]
         try:
@@ -443,7 +443,7 @@ class SkillLink:
                 m = _load(raw)
                 if m is None:
                     continue
-                self._heard_s = time.monotonic()
+                self._heard_s = now_s()
                 mid = m.get("id")
                 if m.get("t") == "ping":
                     await ws.send(json.dumps({"t": "pong", "t0": m.get("t0")}))
@@ -476,9 +476,9 @@ class SkillLink:
     async def _pings(self, ws: ClientConnection) -> None:
         with contextlib.suppress(ConnectionClosed):
             while True:
-                await ws.send(json.dumps({"t": "ping", "t0": round(time.monotonic() * 1000, 3)}))
+                await ws.send(json.dumps({"t": "ping", "t0": round(now_s() * 1000, 3)}))
                 await asyncio.sleep(min(PING_S, self.silent_s / 2))
-                if time.monotonic() - self._heard_s > self.silent_s:  # WiFi lost, the socket still open
+                if now_s() - self._heard_s > self.silent_s:  # WiFi lost, the socket still open
                     self._lose()
                     ws.transport.abort()
                     return

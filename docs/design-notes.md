@@ -5499,7 +5499,7 @@ Branch `dev-2`, each with a test seen failing first.
   path (`--clock real`, `host_link.py`) unchanged for soak runs. Nothing flashed.
 - Plan K6 merged into main 2026-12-27 (owner: "yes"). No tank check needed; the sim compare round for K1-K5 is now this virtual round (2026-12-27-virtual-today).
 
-## 326. Plan K7: the bridge's controllers (Spec 14 item 7) - draft for the owner (2026-12-27)
+## 326. Plan K7: the bridge's controllers (Spec 14 item 7) - approved 2026-12-27 (owner: "yes", incl. the two splits left out and the merge after a stand check of today's main)
 - **What (bridge LLD R41, plan `docs/superpowers/plans/2026-12-27-plan-k7-bridge-controllers.md`):** one
   `logo::ActTraits` table instead of six hand lists of motion words (review F7); `app::LeaseSession`, the only code
   that starts or ends a skill lease, keeping today's order (F6); Logo and Game through two small hook structs,

@@ -5045,7 +5045,7 @@ classDiagram
   7. **Stack:** the `cq-page` workers' high-water mark (`uxTaskGetStackHighWaterMark`) after steps 1-6, if a debug
      build can print it.
 
-## R41. The bridge's controllers: one lease session, one motion-trait table, Logo and Game through two small ports, settings in three (Spec 14 item 7; design-notes §326 — draft for the owner; Plan K7)
+## R41. The bridge's controllers: one lease session, one motion-trait table, Logo and Game through two small ports, settings in three (Spec 14 item 7; design-notes §326 — approved 2026-12-27; Plan K7)
 
 ### R41.1 Why (review bridge-core F5-F8, F11-F13)
 - **The lease (F6):** one skill lease lives in five places - `SkillHub`'s `DriveLease`, `MotionService` (kSkill + id),

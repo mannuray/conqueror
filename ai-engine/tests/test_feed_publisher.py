@@ -13,6 +13,7 @@ import pytest
 
 from conqueror_ai.app import feed as feed_mod
 from conqueror_ai.app.feed import FeedPublisher, TickFan, make_feed
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.feed import decode_frame
 from conqueror_ai.domain.names import Names
 from conqueror_ai.domain.types import Detection, Pose
@@ -104,7 +105,7 @@ async def test_why_and_things_only_on_change() -> None:
     stop = asyncio.Event()
     task = asyncio.create_task(pub.run(stop, telem))
     pub.word("find", "toy", 7)
-    pub.tick(1.0, None, None, "check", {"state": "check", "check": (1.2, 0.0)})  # pyright: ignore[reportArgumentType]
+    pub.tick(1.0, None, None, "check", SkillNotes(check=(1.2, 0.0)))  # pyright: ignore[reportArgumentType]
     await asyncio.sleep(0.35)
     assert len(srv.kinds("why")) == 1 and len(srv.kinds("things")) == 1
     things.append({"word": "cup", "names": [], "measured": False})
@@ -143,7 +144,7 @@ def test_tick_fan_calls_every_view() -> None:
         def tick(self, now_s: float, inp: object, out: object, state: str, debug: dict[str, object]) -> None:
             got.append(self.n)
 
-    TickFan([V("a"), V("b")]).tick(0.0, None, None, "drive", {})  # pyright: ignore[reportArgumentType]
+    TickFan([V("a"), V("b")]).tick(0.0, None, None, "drive", SkillNotes())  # pyright: ignore[reportArgumentType]
     assert got == ["a", "b"]
 
 
@@ -195,3 +196,21 @@ def test_status_carries_the_person_only_in_a_game() -> None:
     assert "person" not in pub.greeting()[0]
     game["on"] = True
     assert pub.greeting()[0]["person"] == {"seen": True, "d_cm": 72, "coming": 1}  # the bridge's own number
+
+
+def test_why_is_empty_before_the_first_tick() -> None:
+    """Plan K4 (LLD §40.2): no notes yet is None, so Why? has no lines until the word's first tick."""
+    pub = FeedPublisher(FakeServer(), lambda: THINGS)  # pyright: ignore[reportArgumentType]
+    pub.word("escape", None, 1)
+    why = [m for m in pub.greeting() if m["t"] == "why"]
+    assert why == [{"t": "why", "lines": []}]
+
+
+def test_a_bridge_ended_game_is_ready() -> None:
+    """Plan K4 review focus 1: the bridge caught or held - the lease ends silently, the card is ready."""
+    pub = FeedPublisher(FakeServer(), lambda: THINGS)  # pyright: ignore[reportArgumentType]
+    pub.word("escape", None, 1)
+    pub.tick(1.0, None, None, "run", SkillNotes())  # pyright: ignore[reportArgumentType]
+    assert pub.greeting()[0]["say"] == "I'm running away!"
+    pub.word(None, None, None)
+    assert pub.greeting()[0]["say"] == "Ready to play!"

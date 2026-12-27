@@ -12,6 +12,7 @@ from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.route import XY
 from conqueror_ai.domain.objects import Glimpse
 from conqueror_ai.domain.person import PersonEst
@@ -67,9 +68,7 @@ class TickSink(Protocol):
     """Takes each tick after its command went out: the decisions log, the viewer, the /ai pages (review
     2026-12-14 S-E9: one protocol for all three)."""
 
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None: ...
+    def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None: ...
 
 
 @runtime_checkable
@@ -81,7 +80,7 @@ class Skill(Protocol):
 
     def cancel(self) -> SkillOut: ...
 
-    def debug(self) -> dict[str, object]: ...
+    def notes(self) -> SkillNotes: ...  # what the page, the ROOM tab, the viewer and the log read (§40.2)
 
 
 def make_input(

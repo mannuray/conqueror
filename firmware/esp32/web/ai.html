@@ -627,7 +627,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     game.people = !!m.people; game.person = m.person || null; showGame();
     var mood = tired ? "tired" : m.mood || "happy";
     $("say").textContent = m.say || ""; $("mood").textContent = "MOOD: " + mood.toUpperCase();
-    $("sayWhat").textContent = m.word ? "Looking for: " + m.word : m.health && m.health !== "ok" ? m.health : "Ready for a job";
+    $("sayWhat").textContent = A.whatLine(m);
     $("mouth").setAttribute("d", MOUTH[mood] || MOUTH.happy);
     var h = mood === "tired" ? 5 : 13, y = mood === "tired" ? 40 : 32;
     ["eyeL", "eyeR"].forEach(function (e) { $(e).setAttribute("height", h); $(e).setAttribute("y", y); });

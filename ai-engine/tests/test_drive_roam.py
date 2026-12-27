@@ -6,7 +6,7 @@ import math
 import random
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import pytest
@@ -16,6 +16,7 @@ from conqueror_ai.domain.drive.candidates import REOPEN_MAX, Candidate
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import CANDIDATE_RETRY_S, START_STAND_S, Mode, RoamSkill
 from conqueror_ai.domain.drive.sim import SimTank
@@ -462,7 +463,7 @@ def test_the_trackers_fix_replaces_the_made_up_one() -> None:
     assert s.state == "chase"
     real = TargetFix(7, spot[0] + 0.1, spot[1], 0.0)
     rt(s, t + 0.2, tank.at, open_snap(), real, None, True)
-    assert s.chase.debug()["target"] == (real.x_m, real.y_m)
+    assert s.chase.notes().target == (real.x_m, real.y_m)
 
 
 def ahead(tank: SimTank, m: float) -> tuple[float, float]:
@@ -647,7 +648,7 @@ def test_roam_is_a_skill() -> None:
     from conqueror_ai.domain.drive.skill import Skill
 
     s = RoamSkill(Planner(Limits()), "wander", rng=random.Random(1))
-    assert isinstance(s, Skill) and set(s.debug()) >= {"state", "dest", "pending", "check_phase"}
+    assert isinstance(s, Skill) and isinstance(s.notes(), SkillNotes) and "check_phase" in s.notes().extra
 
 
 def test_a_reachable_candidate_behind_three_unreachable_ones_is_checked_before_not_found() -> None:
@@ -680,11 +681,9 @@ def test_debug_carries_the_route_the_candidates_and_the_looked_floor() -> None:
     s, tank = finder(), SimTank()
     t = until_searching(s, tank)
     ticks(s, tank, t, 1, maybes=[(1.2, 0.6)])
-    d = s.debug()
-    assert d["check"] == (1.2, 0.6) and d["pending"] == [(1.2, 0.6)] and d["ruled_out"] == []
-    looked = d["looked"]
-    assert isinstance(looked, list) and len(cast("list[object]", looked)) > 0  # the look round's views
-    assert "route" in d
+    n = s.notes()
+    assert n.check == (1.2, 0.6) and list(n.pending) == [(1.2, 0.6)] and list(n.ruled_out) == []
+    assert len(n.looked) > 0  # the look round's views
 
 
 # ---- a thing seen outside the play area (owner, Plan Z8 floor run z8-f1, design-notes §196)

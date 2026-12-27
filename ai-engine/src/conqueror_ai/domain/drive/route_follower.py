@@ -29,6 +29,7 @@ from conqueror_ai.domain.drive.clock import Seeing, SkillClock
 from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.phases import Phase
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery
@@ -142,13 +143,9 @@ class RouteFollower:
     def done(self) -> bool:
         return self.phase in (Phase.DONE, Phase.FAILED)
 
-    def debug(self) -> dict[str, object]:
-        return {
-            "state": self.phase,
-            "dest": self.dest,
-            "route_len": None if self.route is None else len(self.route),
-            "route": self.route,
-        }
+    def notes(self) -> SkillNotes:
+        n = None if self.route is None else len(self.route)
+        return SkillNotes(dest=self.dest, route=self.route, extra={"state": self.phase, "route_len": n})
 
     def cancel(self) -> SkillOut:
         return self.end(Result.CANCELLED)

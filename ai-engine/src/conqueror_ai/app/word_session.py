@@ -153,6 +153,8 @@ class WordSession:
             w.task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await w.task
+        if self.publisher is not None:  # the cancelled _run never reaches its own reset (Plan K4 review I1)
+            self.publisher.word(None, None, None)
 
     # ---- one word
     async def _run(self, w: _Word, call: SkillCall, thing: str) -> None:

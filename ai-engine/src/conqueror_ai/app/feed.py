@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 from conqueror_ai.adapters.feed_server import FeedServer
 from conqueror_ai.app.room_feed import RoomFeed
 from conqueror_ai.app.runner import TickView
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.feed import encode_frame, page_boxes
 from conqueror_ai.domain.pictures import cam_jpeg, depth_jpeg
 from conqueror_ai.domain.thinking import Thinking, why_lines
@@ -49,11 +50,9 @@ class TickFan:
     def __init__(self, views: Sequence[TickView]) -> None:
         self.views = list(views)
 
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None:
+    def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None:
         for v in self.views:
-            v.tick(now_s, inp, out, state, debug)
+            v.tick(now_s, inp, out, state, notes)
 
 
 class FeedPublisher:
@@ -67,7 +66,7 @@ class FeedPublisher:
         self._phase: str | None = None
         self._result: str | None = None
         self._learning: str | None = None
-        self._debug: dict[str, object] = {}
+        self._notes: SkillNotes | None = None  # None until the word's first tick (a dataclass is always true)
         self._elapsed_s = 0.0
         self._pose: Pose | None = None
         self._battery_low = False
@@ -118,15 +117,13 @@ class FeedPublisher:
 
         self.server.frame(make)
 
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None:
+    def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None:
         """The runner's view (TickView): the word's phase and notes, after each command."""
-        self._phase, self._debug, self._elapsed_s = state, debug, now_s
+        self._phase, self._notes, self._elapsed_s = state, notes, now_s
 
     def word(self, word: str | None, thing: str | None, id: int | None) -> None:
         self._word, self._thing, self._id = word, thing, id
-        self._phase, self._result, self._debug, self._elapsed_s = None, None, {}, 0.0
+        self._phase, self._result, self._notes, self._elapsed_s = None, None, None, 0.0
 
     def ended(self, result: str) -> None:
         self._result = result
@@ -163,10 +160,10 @@ class FeedPublisher:
         return msg
 
     def _why(self) -> list[str]:
-        if self._word is None or not self._debug:
+        if self._word is None or self._notes is None:
             return []
         at = None if self._pose is None else (self._pose.x_m, self._pose.y_m)
-        return why_lines(self._word, self._thing, self._debug, at, self._elapsed_s)
+        return why_lines(self._word, self._thing, self._phase or "", self._notes, at, self._elapsed_s)
 
     def greeting(self) -> list[dict[str, object]]:
         return [self._status(), {"t": "why", "lines": self._why()}, {"t": "things", "list": self.things()}]
@@ -176,7 +173,7 @@ class FeedPublisher:
         while not stop.is_set():
             self._pose, self._battery_low, self._health, self._pan = telemetry()
             if self.room is not None:  # the trail always; the map and room only for pages on ROOM
-                notes = self._debug if self._word is not None and self._result is None else {}
+                notes = self._notes if self._word is not None and self._result is None else None
                 await self.room.tick(time.monotonic(), self._pose, self.area, notes)
             if self.server.pages > 0:
                 self.server.send(self._status())

@@ -35,6 +35,7 @@ from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.words import SkillCall, skill_call
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.curves import STOP, Command
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.places import to_map
 from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut
@@ -128,8 +129,8 @@ class Scripted:
     def cancel(self) -> SkillOut:
         return SkillOut(STOP)
 
-    def debug(self) -> dict[str, object]:
-        return {}
+    def notes(self) -> SkillNotes:
+        return SkillNotes()
 
 
 class Maker:
@@ -985,7 +986,7 @@ def test_a_setxy_word_with_an_area_centre_replays_identically(tmp_path: Path) ->
         snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
         inp = make_input(at=at, snap=snap, map_ok=True, settings=cost, sonar_m=sim.sonar(at))
         out = skill.tick(k * 0.1, inp)
-        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        log.tick(k * 0.1, inp, out, skill.state, skill.notes())
         tank.step(out.cmd, 0.1)
         if (result := out.result) is not None:
             break
@@ -1215,7 +1216,7 @@ def test_a_find_word_starting_from_the_runs_memory_replays_identically(tmp_path:
         snap = room.snapshot(t_us, Pose(t_us, at[0], at[1], at[2], 0.0, 0.0), False, True)
         inp = make_input(at=at, snap=snap, map_ok=True, settings=cost, sonar_m=sim.sonar(at), used=True)
         out = skill.tick(k * 0.1, inp)
-        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        log.tick(k * 0.1, inp, out, skill.state, skill.notes())
         tank.step(out.cmd, 0.1)
         if out.result is not None:
             break
@@ -1318,8 +1319,8 @@ class Ends:
     def cancel(self) -> SkillOut:
         return SkillOut(STOP)
 
-    def debug(self) -> dict[str, object]:
-        return {}
+    def notes(self) -> SkillNotes:
+        return SkillNotes()
 
 
 async def test_a_move_ends_with_ended_and_value(bridge: FakeBridge) -> None:
@@ -1470,7 +1471,7 @@ def test_a_goto_word_watching_for_a_thing_replays_identically(tmp_path: Path) ->
         maybes = [(1.6, 0.4)] if k % 5 == 0 else []
         inp = make_input(at=at, snap=snap, map_ok=True, area=(0.0, 0.0, 2.5), settings=cost, maybes=maybes)
         out = skill.tick(k * 0.1, inp)
-        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        log.tick(k * 0.1, inp, out, skill.state, skill.notes())
         tank.step(out.cmd, 0.1)
         if out.result is not None:
             ended = out.ended
@@ -1525,7 +1526,7 @@ def test_a_goto_stopped_by_a_person_replays_identically(tmp_path: Path) -> None:
         person = PersonEst(True, gap, 3.0, 1, 0.8, t_us) if k >= 20 else None
         inp = make_input(at=at, snap=snap, map_ok=True, settings=cost, person=person)
         out = skill.tick(k * 0.1, inp)
-        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        log.tick(k * 0.1, inp, out, skill.state, skill.notes())
         tank.step(out.cmd, 0.1)
         if out.result is not None:
             ended = out.ended

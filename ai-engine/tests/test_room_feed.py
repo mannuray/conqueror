@@ -9,6 +9,7 @@ import pytest
 
 from conqueror_ai.app import room_feed
 from conqueror_ai.app.room_feed import RoomFeed, RoomWorld, word_of
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.feed import decode_map
 from conqueror_ai.domain.memory import Remembered
 from conqueror_ai.domain.places import Places
@@ -74,7 +75,7 @@ def test_word_of() -> None:
 async def test_nothing_without_room_page() -> None:
     f, srv = feed()
     for i in range(5):
-        await f.tick(i * 0.5, Pose(0, i * 0.1, 0.0, 0.0, 0.0, 0.0), None, {})
+        await f.tick(i * 0.5, Pose(0, i * 0.1, 0.0, 0.0, 0.0, 0.0), None, None)
     assert srv.maps == [] and srv.sent == []
     assert len(f.trail.points()) == 5  # the trail grows anyway
 
@@ -82,7 +83,7 @@ async def test_nothing_without_room_page() -> None:
 async def test_map_at_once_on_room_on() -> None:
     f, srv = feed()
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
+    await f.tick(0.0, POSE, None, None)
     assert len(srv.maps) == 1 and len(srv.rooms_sent()) == 1
     head, png = decode_map(srv.maps[0])
     assert head["kind"] == "map" and head["cell_m"] == CELL and head["w"] > 0 and png[:4] == b"\x89PNG"
@@ -92,34 +93,34 @@ async def test_map_once_a_second_only_on_change() -> None:
     room = Room()
     f, srv = feed(room)
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
-    await f.tick(0.5, POSE, None, {})  # nothing changed
+    await f.tick(0.0, POSE, None, None)
+    await f.tick(0.5, POSE, None, None)  # nothing changed
     assert len(srv.maps) == 1
     room.snap = a_snap(block=False)
-    await f.tick(0.6, POSE, None, {})  # changed, but within 1 s
+    await f.tick(0.6, POSE, None, None)  # changed, but within 1 s
     assert len(srv.maps) == 1
-    await f.tick(1.1, POSE, None, {})
+    await f.tick(1.1, POSE, None, None)
     assert len(srv.maps) == 2
 
 
 async def test_room_twice_a_second_only_on_change() -> None:
     f, srv = feed()
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
-    await f.tick(0.2, POSE, (0.0, 0.0, 3.0), {})  # changed within 0.5 s
+    await f.tick(0.0, POSE, None, None)
+    await f.tick(0.2, POSE, (0.0, 0.0, 3.0), None)  # changed within 0.5 s
     assert len(srv.rooms_sent()) == 1
-    await f.tick(0.6, POSE, (0.0, 0.0, 3.0), {})
+    await f.tick(0.6, POSE, (0.0, 0.0, 3.0), None)
     assert len(srv.rooms_sent()) == 2 and srv.rooms_sent()[-1]["area"] == {"x": 0.0, "y": 0.0, "r": 3.0}
-    await f.tick(1.2, POSE, (0.0, 0.0, 3.0), {})
+    await f.tick(1.2, POSE, (0.0, 0.0, 3.0), None)
     assert len(srv.rooms_sent()) == 2
 
 
 async def test_a_new_room_page_gets_both_at_once() -> None:
     f, srv = feed()
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
+    await f.tick(0.0, POSE, None, None)
     srv.on = {1, 2}
-    await f.tick(0.1, POSE, None, {})
+    await f.tick(0.1, POSE, None, None)
     assert len(srv.maps) == 2 and len(srv.rooms_sent()) == 2
 
 
@@ -132,7 +133,7 @@ async def test_things_logo_words() -> None:
     ]
     f, srv = feed(Room(things, {"ball", "toy", "person"}))
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
+    await f.tick(0.0, POSE, None, None)
     got = srv.rooms_sent()[0]["things"]
     assert [t["word"] for t in got] == ["ball", "toy"]
     assert got[0]["ago_s"] == 0 and got[0]["x"] == 0.5  # 10 s: "just now" (final review M6)
@@ -144,7 +145,7 @@ async def test_name_then_room_carries_it() -> None:
     srv.on = {1}
     rep = f.on_name({"t": "name", "id": 7, "x": 1.0, "y": 0.3, "name": "Bed"})
     assert rep == {"t": "rep", "id": 7, "ok": True, "msg": "Named it bed."}
-    await f.tick(0.0, POSE, None, {})
+    await f.tick(0.0, POSE, None, None)
     (name,) = srv.rooms_sent()[0]["names"]
     assert name["name"] == "bed" and name["go"] is not None and name["go"][0] < 0.8
     assert srv.rooms_sent()[0]["things"][0]["where"] == "near the bed"
@@ -170,7 +171,7 @@ async def test_rename_and_unname() -> None:
     }
     assert f.on_name({"t": "unname", "id": 4, "place": p.id})["ok"] is False
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
+    await f.tick(0.0, POSE, None, None)
     assert srv.rooms_sent()[0]["names"] == []
 
 
@@ -178,7 +179,7 @@ async def test_why_empty_between_words() -> None:
     f, srv = feed()
     srv.on = {1}
     await f.tick(
-        0.0, POSE, None, {"route": [(0.0, 0.0), (1.0, 0.5)], "pending": [(2.0, 0.0)], "check": (2.0, 0.0)}
+        0.0, POSE, None, SkillNotes(route=[(0.0, 0.0), (1.0, 0.5)], pending=[(2.0, 0.0)], check=(2.0, 0.0))
     )
     why = srv.rooms_sent()[0]["why"]
     assert why == {
@@ -187,14 +188,14 @@ async def test_why_empty_between_words() -> None:
         "check": [2.0, 0.0],
         "looked": [],
     }
-    await f.tick(1.0, POSE, None, {})
+    await f.tick(1.0, POSE, None, None)
     assert srv.rooms_sent()[-1]["why"] == {"route": [], "pending": [], "check": None, "looked": []}
 
 
 async def test_room_message_shape() -> None:
     f, srv = feed(home=None)
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
+    await f.tick(0.0, POSE, None, None)
     m = srv.rooms_sent()[0]
     assert set(m) == {"t", "trail", "home", "area", "things", "names", "why", "seen_m2"}
     assert m["home"] is None and m["area"] is None and m["seen_m2"] == round(50 * 40 * CELL * CELL, 1)
@@ -217,7 +218,7 @@ async def test_go_spots_at_most_twice_a_second_while_the_map_changes(monkeypatch
     srv.on = {1}
     for i in range(20):  # 2 s at 10 Hz, the map different on every tick
         room.snap = a_snap(block=i % 2 == 0)
-        await f.tick(i * 0.1, Pose(0, i * 0.01, 0.0, 0.0, 0.0, 0.0), None, {})
+        await f.tick(i * 0.1, Pose(0, i * 0.01, 0.0, 0.0, 0.0, 0.0), None, None)
     assert len(calls) <= 5, len(calls)
 
 
@@ -247,11 +248,11 @@ async def test_the_room_world_is_read_only_when_something_may_go() -> None:
     f = RoomFeed(srv, world, Places(), "room2", wall=lambda: 1000.0)
     srv.on = {1}
     for k in range(20):  # 2 s at 10 Hz
-        await f.tick(k * 0.1, POSE, None, {})
+        await f.tick(k * 0.1, POSE, None, None)
     assert len(reads) <= 5 and len(srv.maps) == 1 and srv.rooms_sent()
     room.snap = a_snap(block=False)  # the map changed: out within the next look, after its 1 s
     for k in range(20, 30):
-        await f.tick(k * 0.1, POSE, None, {})
+        await f.tick(k * 0.1, POSE, None, None)
     assert len(srv.maps) == 2
 
 
@@ -271,7 +272,7 @@ async def test_go_spots_are_worked_out_off_the_event_loop(monkeypatch: pytest.Mo
     f, srv = feed()
     f.on_name({"t": "name", "id": 1, "x": 1.0, "y": 0.3, "name": "bed"})
     srv.on = {1}
-    await f.tick(0.0, POSE, None, {})
+    await f.tick(0.0, POSE, None, None)
     assert threads and all(t is not threading.main_thread() for t in threads)
     assert srv.rooms_sent()[0]["names"][0]["go"] is not None
 
@@ -289,8 +290,8 @@ async def test_go_spots_cached_per_map_the_nearest_follows_the_tank(monkeypatch:
     f, srv = feed()
     f.on_name({"t": "name", "id": 1, "x": 1.0, "y": 0.3, "name": "bed"})
     srv.on = {1}
-    await f.tick(0.0, Pose(0, 0.0, -1.0, 0.0, 0.0, 0.0), None, {})
-    await f.tick(0.6, Pose(0, 0.0, 1.0, 0.0, 0.0, 0.0), None, {})  # moved 2 m, the same map
+    await f.tick(0.0, Pose(0, 0.0, -1.0, 0.0, 0.0, 0.0), None, None)
+    await f.tick(0.6, Pose(0, 0.0, 1.0, 0.0, 0.0, 0.0), None, None)  # moved 2 m, the same map
     assert len(calls) == 1
     a, b = (m["names"][0]["go"] for m in srv.rooms_sent()[:2])
     assert a[1] < 0.0 < b[1]  # the nearest spot of the same ones, each time on the tank's side

@@ -5450,3 +5450,9 @@ Branch `dev-2`, each with a test seen failing first.
   new sentences (the games and LOOKFOR moves have none); moods only from the page's eight faces; the log leaves
   out `None` notes (nobody reads the log's `debug` but people).
 - Plan: `docs/superpowers/plans/2026-12-27-plan-k4-what-ai-says.md`.
+- **Built 2026-12-27 on `plan-k4-what-ai-says`** (AI engine LLD §40.7): `WORD_TALK` with the approved sentences,
+  `SkillNotes`, `AiCore.whatLine`. FIND / EXPLORE / SETXY pinned byte-identical after every task. Calls made:
+  a move's "keep its sentence" is a field of its row (tested against `WORDS`), CHECK got its own Why? line,
+  the done sentence is a row field. No tank check for the engine part; the page line rides the pending bridge
+  flash and its stand check. Final review: a bridge-ended word now resets `/ai` (it kept the running sentence),
+  a game that loses you says "I lost sight of you."; the card after a program that ends on a move is for the owner.

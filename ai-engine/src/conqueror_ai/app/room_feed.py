@@ -16,8 +16,8 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.feed import encode_map
-from conqueror_ai.domain.map_view import note_points
 from conqueror_ai.domain.memory import NEVER, Remembered
 from conqueror_ai.domain.places import Place, Places, Refusal, go_spots, nearest_spot, where_words
 from conqueror_ai.domain.room_map import MapSnapshot
@@ -85,7 +85,7 @@ class RoomFeed:
         now_s: float,
         pose: Pose | None,
         area: tuple[float, float, float] | None,
-        notes: dict[str, object],
+        notes: SkillNotes | None,
     ) -> None:
         """~10 Hz from FeedPublisher.run: the trail always; the map and room only for pages showing ROOM,
         looked at twice a second (one snapshot for both: the map goes out at most once a second anyway). The
@@ -154,7 +154,7 @@ class RoomFeed:
         w: RoomWorld,
         pose: Pose | None,
         area: tuple[float, float, float] | None,
-        notes: dict[str, object],
+        notes: SkillNotes | None,
     ) -> dict[str, Any]:
         places = self.places.all()
         things = [t for t in w.things if word_of(t.word) in w.known and t.word not in NEVER][:MAX_THINGS]
@@ -171,7 +171,7 @@ class RoomFeed:
                     "where": where_words(t.x_m, t.y_m, places, others, self.home is not None),
                 }
             )
-        check = note_points(notes.get("check"))
+        n = SkillNotes() if notes is None else notes
         return {
             "t": "room",
             "trail": [_xy(p) for p in self.trail.points()],
@@ -183,10 +183,10 @@ class RoomFeed:
                 for p in places
             ],
             "why": {
-                "route": [_xy(p) for p in note_points(notes.get("route"))],
-                "pending": [_xy(p) for p in note_points(notes.get("pending"))],
-                "check": _xy(check[0]) if check else None,
-                "looked": [_xy(p) for p in note_points(notes.get("looked"))],
+                "route": [_xy(p) for p in n.route or ()],
+                "pending": [_xy(p) for p in n.pending],
+                "check": None if n.check is None else _xy(n.check),
+                "looked": [_xy(p) for p in n.looked],
             },
             "seen_m2": 0.0 if w.snap is None else round(float(w.snap.seen.sum()) * w.snap.cell_m**2, 1),
         }

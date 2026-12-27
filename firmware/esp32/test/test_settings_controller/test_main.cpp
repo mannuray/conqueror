@@ -32,6 +32,19 @@ bool g_logo_running = false, g_have_image = true, g_logo_lib = false;  // Plan S
 
 core::WsCommand P(const char* s) { return core::parseWsCommand(s, strlen(s)); }
 bool has(int fd, const char* needle) { return fakes::countTo(fd, needle) > 0; }
+
+// Plan K7 (R41): as the command router sends them - wifi_* / ap_password to WiFi, calib to calibration (the
+// developer switch, riding on a calib message, to settings), setting / restart to settings.
+void command(int fd, int32_t id, const core::WsCommand& c, uint32_t now) {
+  switch (c.kind) {
+    case core::WsCmdKind::kSetting: case core::WsCmdKind::kRestart: return sc->onCommand(fd, id, c, now);
+    default: return sc->wifi().onCommand(fd, id, c, now);
+  }
+}
+void calib(int fd, int32_t id, const core::WsCommand& c, uint32_t now) {
+  if (c.calib_reset < 0 && c.has_logo_lib) return sc->onLogoLib(fd, id, c.logo_lib);
+  sc->calibration().onCalib(fd, id, c, now);
+}
 }  // namespace
 
 void setUp() {
@@ -65,23 +78,31 @@ void setUp() {
     return true;
   };
   h.free_slots = [] { return g_free; };
+  app::WifiController::Hooks w;
+  w.queue_op = h.queue_op;
+  sc->wifi().setHooks(w);
+  app::CalibrationController::Hooks c;
+  c.motion_active = h.motion_active;
+  c.driver_fd = h.driver_fd;
+  c.send_calib = h.send_calib;
   // MotionController's own (review S-B3; its saving is tested in test_motion_controller): as it does, through the port.
-  h.set_cpm = [](uint16_t v) {
+  c.set_cpm = [](uint16_t v) {
     if (!ports::saveCpm(v)) return false;
     g_cpm = v;
     return true;
   };
-  h.reset_cpm = [] { g_cpm = core::motion::kCpmDefault; };
-  h.reset_roll = [] {
+  c.reset_cpm = [] { g_cpm = core::motion::kCpmDefault; };
+  c.reset_roll = [] {
     g_roll = core::motion::kRollDefaultMm;
     g_coast = core::motion::kCoastDefaultMs;
     ports::saveCoast(g_coast);
   };
-  h.set_gyro_scale = [](uint16_t v) {
+  c.set_gyro_scale = [](uint16_t v) {
     if (!ports::saveGyroScale(v)) return false;
     g_gyro = v;
     return true;
   };
+  sc->calibration().setHooks(c);
   g_logo_running = false;
   g_have_image = true;
   g_logo_lib = false;
@@ -99,7 +120,7 @@ void tearDown() {}
 // the library's image; no button confirm; the reply is the calib message.
 void test_logo_lib_from_a_non_driver_is_not_owner() {
   g_driver = 4;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(has(3, "NOT_OWNER"));
   TEST_ASSERT_FALSE(g_logo_lib);
 }
@@ -107,7 +128,7 @@ void test_logo_lib_from_a_non_driver_is_not_owner() {
 void test_logo_lib_while_a_program_runs_is_busy() {
   g_driver = 3;
   g_logo_running = true;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(has(3, "BUSY"));
   TEST_ASSERT_FALSE(g_logo_lib);
 }
@@ -115,7 +136,7 @@ void test_logo_lib_while_a_program_runs_is_busy() {
 void test_logo_lib_without_the_image_is_unavailable() {
   g_driver = 3;
   g_have_image = false;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(has(3, "UNAVAILABLE"));
   TEST_ASSERT_FALSE(g_logo_lib);
 }
@@ -135,7 +156,7 @@ void test_logo_lib_change_goes_to_every_page() {
   h.logo_running = [] { return false; };
   h.set_logo_lib = [](bool on) { return (g_logo_lib = on), true; };
   sc->setHooks(h);
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
   TEST_ASSERT_EQUAL(2, static_cast<int>(g_calib_fds.size()));
   TEST_ASSERT_EQUAL(3, g_calib_fds[0]);
   TEST_ASSERT_EQUAL(4, g_calib_fds[1]);
@@ -143,17 +164,17 @@ void test_logo_lib_change_goes_to_every_page() {
 
 void test_logo_lib_is_set_at_once_and_confirmed() {
   g_driver = 3;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"logo_lib\":true,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(g_logo_lib);  // no button press
   TEST_ASSERT_FALSE(has(3, "\"t\":\"confirm\""));
   TEST_ASSERT_TRUE(has(3, "\"confirmed\""));
   TEST_ASSERT_EQUAL(2, g_calib_sent);  // both open pages (fd 3 and 4) get the new calib
-  sc->onCalib(3, 3, P("{\"t\":\"calib\",\"logo_lib\":false,\"id\":3}"), 1100);
+  calib(3, 3, P("{\"t\":\"calib\",\"logo_lib\":false,\"id\":3}"), 1100);
   TEST_ASSERT_FALSE(g_logo_lib);
 }
 
 void test_change_waits_for_the_button_then_posts_wifi_with_feedback() {
-  sc->onCommand(3, 1, P("{\"t\":\"wifi_mode\",\"mode\":\"ap\",\"id\":1}"), 1000);
+  command(3, 1, P("{\"t\":\"wifi_mode\",\"mode\":\"ap\",\"id\":1}"), 1000);
   TEST_ASSERT_TRUE(has(3, "\"t\":\"confirm\""));
   TEST_ASSERT_EQUAL(0, fakes::world().wifi_posted.size());
   sc->onButtonPress(2000);
@@ -184,13 +205,13 @@ void test_double_press_refused_by_the_wifi_queue_gives_no_feedback() {
 }
 
 void test_another_devices_change_is_refused_busy() {
-  sc->onCommand(3, 1, P("{\"t\":\"wifi_forget\",\"id\":1}"), 1000);
-  sc->onCommand(4, 2, P("{\"t\":\"wifi_mode\",\"mode\":\"home\",\"id\":2}"), 1100);
+  command(3, 1, P("{\"t\":\"wifi_forget\",\"id\":1}"), 1000);
+  command(4, 2, P("{\"t\":\"wifi_mode\",\"mode\":\"home\",\"id\":2}"), 1100);
   TEST_ASSERT_TRUE(has(4, "BUSY"));
 }
 
 void test_setting_change_waits_the_full_window() {  // the window starts when the change is asked
-  sc->onCommand(3, 5, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":5}"), 100000);
+  command(3, 5, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":5}"), 100000);
   sc->tick(100000 + 29000);
   TEST_ASSERT_FALSE(has(3, "confirm_expired"));
   sc->tick(100000 + 30000);
@@ -198,14 +219,14 @@ void test_setting_change_waits_the_full_window() {  // the window starts when th
 }
 
 void test_setting_write_only_track_balance_in_range() {
-  sc->onCommand(3, 6, P("{\"t\":\"setting\",\"setting_id\":11,\"value\":5,\"id\":6}"), 1000);
+  command(3, 6, P("{\"t\":\"setting\",\"setting_id\":11,\"value\":5,\"id\":6}"), 1000);
   TEST_ASSERT_TRUE(has(3, "INVALID_COMMAND"));
-  sc->onCommand(3, 7, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":101,\"id\":7}"), 1000);
+  command(3, 7, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":101,\"id\":7}"), 1000);
   TEST_ASSERT_EQUAL(2, fakes::countTo(3, "INVALID_COMMAND"));
 }
 
 void test_setting_confirmed_queues_set_save_get() {
-  sc->onCommand(3, 8, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":8}"), 1000);
+  command(3, 8, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":8}"), 1000);
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(3, g_ops.size());
   TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingGet, g_ops[2].kind);
@@ -213,7 +234,7 @@ void test_setting_confirmed_queues_set_save_get() {
 }
 
 void test_setting_not_applied_half_when_the_queue_is_nearly_full() {  // final review I1
-  sc->onCommand(3, 11, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":11}"), 1000);
+  command(3, 11, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":11}"), 1000);
   g_free = 2;  // phones' sound / camera requests fill the shared queue
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(0, g_ops.size());  // nothing half done
@@ -223,7 +244,7 @@ void test_setting_not_applied_half_when_the_queue_is_nearly_full() {  // final r
 
 // Review 2: a push the queue refuses after all (the phones' requests share it) is said, never "confirmed".
 void test_setting_refused_by_the_queue_is_busy_not_confirmed() {
-  sc->onCommand(3, 12, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":12}"), 1000);
+  command(3, 12, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":19,\"id\":12}"), 1000);
   g_refuse_at = 1;  // the SAVE is refused
   sc->onButtonPress(2000);
   TEST_ASSERT_TRUE(has(3, "BUSY"));
@@ -231,14 +252,14 @@ void test_setting_refused_by_the_queue_is_busy_not_confirmed() {
 }
 
 void test_calib_set_only_for_the_driver_and_not_while_moving() {
-  sc->onCalib(3, 1, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":1}"), 1000);
+  calib(3, 1, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":1}"), 1000);
   TEST_ASSERT_TRUE(has(3, "NOT_OWNER"));
   g_driver = 3;
   g_active = true;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(has(3, "BUSY"));
   g_active = false;
-  sc->onCalib(3, 3, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":3}"), 1000);
+  calib(3, 3, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":3}"), 1000);
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(7300, g_cpm);
   TEST_ASSERT_EQUAL(1, g_calib_sent);
@@ -247,7 +268,7 @@ void test_calib_set_only_for_the_driver_and_not_while_moving() {
 void test_calib_save_failure_is_busy() {
   g_driver = 3;
   fakes::world().save_ok = false;
-  sc->onCalib(3, 4, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":4}"), 1000);
+  calib(3, 4, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":4}"), 1000);
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(7514, g_cpm);
   TEST_ASSERT_TRUE(has(3, "BUSY"));
@@ -255,7 +276,7 @@ void test_calib_save_failure_is_busy() {
 
 // R18.2: resetting the roll-on (confirmed on the tank) also resets the learned turn coast.
 void test_calib_reset_roll_also_resets_the_coast() {
-  sc->onCalib(3, 5, P("{\"t\":\"calib\",\"reset\":\"roll\",\"id\":5}"), 1000);
+  calib(3, 5, P("{\"t\":\"calib\",\"reset\":\"roll\",\"id\":5}"), 1000);
   TEST_ASSERT_TRUE(has(3, "\"t\":\"confirm\""));
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(core::motion::kRollDefaultMm, g_roll);
@@ -267,10 +288,10 @@ void test_calib_reset_roll_also_resets_the_coast() {
 // R19: the gyro scale is set like counts_per_m (driver only, not while moving, the tank's button) and saved;
 // the reset goes back to no correction; both hand the value on to the heading correction.
 void test_calib_gyro_scale_set_and_reset() {
-  sc->onCalib(3, 1, P("{\"t\":\"calib\",\"gyro_scale\":10230,\"id\":1}"), 1000);
+  calib(3, 1, P("{\"t\":\"calib\",\"gyro_scale\":10230,\"id\":1}"), 1000);
   TEST_ASSERT_TRUE(has(3, "NOT_OWNER"));
   g_driver = 3;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"gyro_scale\":10230,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"gyro_scale\":10230,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(has(3, "\"t\":\"confirm\""));
   TEST_ASSERT_EQUAL(0, g_gyro);  // nothing before the button
   sc->onButtonPress(2000);
@@ -278,7 +299,7 @@ void test_calib_gyro_scale_set_and_reset() {
   TEST_ASSERT_EQUAL(1, static_cast<int>(fakes::world().saved_gyro.size()));
   TEST_ASSERT_EQUAL(10230, fakes::world().saved_gyro[0]);
   TEST_ASSERT_EQUAL(7514, g_cpm);  // counts_per_m untouched
-  sc->onCalib(3, 3, P("{\"t\":\"calib\",\"reset\":\"gyro_scale\",\"id\":3}"), 3000);
+  calib(3, 3, P("{\"t\":\"calib\",\"reset\":\"gyro_scale\",\"id\":3}"), 3000);
   sc->onButtonPress(4000);
   TEST_ASSERT_EQUAL(10000, g_gyro);
   TEST_ASSERT_EQUAL(10000, fakes::world().saved_gyro[1]);
@@ -286,7 +307,7 @@ void test_calib_gyro_scale_set_and_reset() {
 }
 
 void test_calib_read_sends_calib() {
-  sc->onCalib(3, -1, P("{\"t\":\"calib\"}"), 1000);
+  calib(3, -1, P("{\"t\":\"calib\"}"), 1000);
   TEST_ASSERT_EQUAL(1, g_calib_sent);
 }
 
@@ -300,7 +321,7 @@ void test_wifi_mode_result_is_logged() {
 }
 
 void test_restart_is_acked_logged_and_due_after_500_ms() {
-  sc->onCommand(3, 9, P("{\"t\":\"restart\",\"id\":9}"), 1000);
+  command(3, 9, P("{\"t\":\"restart\",\"id\":9}"), 1000);
   TEST_ASSERT_TRUE(has(3, "\"t\":\"ack\",\"id\":9"));
   sc->tick(1499);
   TEST_ASSERT_EQUAL(0, fakes::world().restarts);
@@ -310,13 +331,13 @@ void test_restart_is_acked_logged_and_due_after_500_ms() {
 
 void test_restart_refused_while_moving() {
   g_active = true;
-  sc->onCommand(3, 10, P("{\"t\":\"restart\",\"id\":10}"), 1000);
+  command(3, 10, P("{\"t\":\"restart\",\"id\":10}"), 1000);
   TEST_ASSERT_TRUE(has(3, "BUSY"));
 }
 
 // R23: the camera centre. A try is SETTING_SET alone (no button), acked after the Uno's ACK; the camera rule.
 void test_camera_trim_try_sets_without_the_button() {
-  sc->onCommand(3, 20, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"try\":true,\"id\":20}"), 1000);
+  command(3, 20, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"try\":true,\"id\":20}"), 1000);
   TEST_ASSERT_EQUAL(1, g_ops.size());
   TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingSet, g_ops[0].kind);
   TEST_ASSERT_EQUAL_UINT8(27, g_ops[0].a);
@@ -324,45 +345,45 @@ void test_camera_trim_try_sets_without_the_button() {
   TEST_ASSERT_EQUAL(3, g_ops[0].fd);
   TEST_ASSERT_EQUAL(20, g_ops[0].id);
   TEST_ASSERT_FALSE(has(3, "\"t\":\"confirm\""));
-  sc->onCommand(3, 21, P("{\"t\":\"setting\",\"setting_id\":28,\"value\":300,\"try\":true,\"id\":21}"), 1000);
+  command(3, 21, P("{\"t\":\"setting\",\"setting_id\":28,\"value\":300,\"try\":true,\"id\":21}"), 1000);
   TEST_ASSERT_EQUAL(2, g_ops.size());
 }
 
 void test_camera_trim_try_only_for_the_trims_in_range() {
-  sc->onCommand(3, 22, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":5,\"try\":true,\"id\":22}"), 1000);
-  sc->onCommand(3, 23, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":301,\"try\":true,\"id\":23}"), 1000);
-  sc->onCommand(3, 24, P("{\"t\":\"setting\",\"setting_id\":28,\"value\":-301,\"try\":true,\"id\":24}"), 1000);
+  command(3, 22, P("{\"t\":\"setting\",\"setting_id\":66,\"value\":5,\"try\":true,\"id\":22}"), 1000);
+  command(3, 23, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":301,\"try\":true,\"id\":23}"), 1000);
+  command(3, 24, P("{\"t\":\"setting\",\"setting_id\":28,\"value\":-301,\"try\":true,\"id\":24}"), 1000);
   TEST_ASSERT_EQUAL(3, fakes::countTo(3, "INVALID_COMMAND"));
   TEST_ASSERT_EQUAL(0, g_ops.size());
 }
 
 void test_camera_trim_try_follows_the_camera_rule() {
   g_driver = 4;  // another client drives: only the driver may move the camera
-  sc->onCommand(3, 25, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"try\":true,\"id\":25}"), 1000);
+  command(3, 25, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"try\":true,\"id\":25}"), 1000);
   TEST_ASSERT_TRUE(has(3, "NOT_OWNER"));
-  sc->onCommand(4, 26, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"try\":true,\"id\":26}"), 1000);
+  command(4, 26, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"try\":true,\"id\":26}"), 1000);
   TEST_ASSERT_EQUAL(1, g_ops.size());
   g_ota = true;
-  sc->onCommand(4, 27, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-45,\"try\":true,\"id\":27}"), 1000);
+  command(4, 27, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-45,\"try\":true,\"id\":27}"), 1000);
   TEST_ASSERT_TRUE(has(4, "BUSY"));
   g_ota = false;
   g_free = 0;
-  sc->onCommand(4, 28, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-45,\"try\":true,\"id\":28}"), 1000);
+  command(4, 28, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-45,\"try\":true,\"id\":28}"), 1000);
   TEST_ASSERT_EQUAL(2, fakes::countTo(4, "BUSY"));
 }
 
 void test_camera_trim_save_waits_for_the_button_and_reads() {
-  sc->onCommand(3, 29, P("{\"t\":\"setting\",\"setting_id\":27,\"id\":29}"), 1000);
+  command(3, 29, P("{\"t\":\"setting\",\"setting_id\":27,\"id\":29}"), 1000);
   TEST_ASSERT_EQUAL(1, g_ops.size());
   TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingGet, g_ops[0].kind);
-  sc->onCommand(3, 30, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"id\":30}"), 1000);
+  command(3, 30, P("{\"t\":\"setting\",\"setting_id\":27,\"value\":-50,\"id\":30}"), 1000);
   TEST_ASSERT_TRUE(has(3, "\"t\":\"confirm\""));
   TEST_ASSERT_EQUAL(1, g_ops.size());
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(4, g_ops.size());
   TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingSet, g_ops[1].kind);
   TEST_ASSERT_EQUAL(core::AckedOp::Kind::kSettingsSave, g_ops[2].kind);
-  sc->onCommand(3, 31, P("{\"t\":\"setting\",\"setting_id\":28,\"value\":-301,\"id\":31}"), 1000);
+  command(3, 31, P("{\"t\":\"setting\",\"setting_id\":28,\"value\":-301,\"id\":31}"), 1000);
   TEST_ASSERT_TRUE(has(3, "INVALID_COMMAND"));
 }
 
@@ -370,7 +391,7 @@ void test_camera_trim_save_waits_for_the_button_and_reads() {
 // of calib, saved in NVS.
 void test_calib_game_cap_after_the_button() {
   g_driver = 3;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"game_cap_pct\":70,\"id\":2}"), 1000);
+  calib(3, 2, P("{\"t\":\"calib\",\"game_cap_pct\":70,\"id\":2}"), 1000);
   TEST_ASSERT_TRUE(has(3, "\"t\":\"confirm\""));
   TEST_ASSERT_EQUAL(0, static_cast<int>(fakes::world().saved_game_cap.size()));  // nothing before the button
   sc->onButtonPress(2000);
@@ -383,13 +404,13 @@ void test_calib_game_cap_after_the_button() {
 // calibration change; a press with nothing waiting does nothing. The three controllers after the split share one
 // confirm desk, so these hold unchanged.
 void test_one_press_confirms_what_it_did_before_the_split() {
-  sc->onCommand(3, 1, P("{\"t\":\"wifi_mode\",\"mode\":\"ap\",\"id\":1}"), 1000);
+  command(3, 1, P("{\"t\":\"wifi_mode\",\"mode\":\"ap\",\"id\":1}"), 1000);
   sc->onButtonPress(2000);
   TEST_ASSERT_EQUAL(1, fakes::world().wifi_posted.size());
   TEST_ASSERT_EQUAL(7514, g_cpm);
   TEST_ASSERT_EQUAL(0, g_calib_sent);
   g_driver = 3;
-  sc->onCalib(3, 2, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":2}"), 9000);
+  calib(3, 2, P("{\"t\":\"calib\",\"counts_per_m\":7300,\"id\":2}"), 9000);
   sc->onButtonPress(10000);
   TEST_ASSERT_EQUAL(7300, g_cpm);
   TEST_ASSERT_EQUAL(1, g_calib_sent);

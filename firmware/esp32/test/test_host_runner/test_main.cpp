@@ -309,6 +309,8 @@ void test_the_wiring_sets_every_hook_and_the_drive_gate() {
   TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.lease), "LeasePort (R41)");
   TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.game_port), "GamePort (R41)");
   TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.run_port), "RunPort (R41)");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.wifi), "WifiController hooks (R41)");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.calibration), "CalibrationController hooks (R41)");
 }
 
 int main(int, char**) {

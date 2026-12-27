@@ -58,6 +58,7 @@ class CommandRouter {
   static Handler find(core::WsCmdKind kind);
   static const Route kRoutes[];
   void onHello(int fd, const core::WsCommand& c);
+  void onCalib(int fd, int32_t id, const core::WsCommand& c, uint32_t now);
 
   DriveController& m_drive;
   MotionController& m_motion;

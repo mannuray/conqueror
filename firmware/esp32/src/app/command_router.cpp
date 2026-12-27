@@ -38,13 +38,13 @@ const CommandRouter::Route CommandRouter::kRoutes[] = {
     {K::kDriveRate, [](C& r, int fd, int32_t, const W& c, uint32_t now) { r.m_motion.onDriveRate(fd, c, now); }},
     {K::kCancel, [](C& r, int fd, int32_t id, const W&, uint32_t now) { r.m_motion.onCancel(fd, id, now); }},
     {K::kMove, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_motion.onMove(fd, id, c, now); }},
-    {K::kCalib, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCalib(fd, id, c, now); }},
-    {K::kWifiStatus, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
-    {K::kWifiScan, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
-    {K::kWifiSave, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
-    {K::kWifiForget, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
-    {K::kWifiMode, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
-    {K::kApPassword, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
+    {K::kCalib, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.onCalib(fd, id, c, now); }},
+    {K::kWifiStatus, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.wifi().onCommand(fd, id, c, now); }},
+    {K::kWifiScan, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.wifi().onCommand(fd, id, c, now); }},
+    {K::kWifiSave, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.wifi().onCommand(fd, id, c, now); }},
+    {K::kWifiForget, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.wifi().onCommand(fd, id, c, now); }},
+    {K::kWifiMode, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.wifi().onCommand(fd, id, c, now); }},
+    {K::kApPassword, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.wifi().onCommand(fd, id, c, now); }},
     {K::kSetting, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
     {K::kRestart, [](C& r, int fd, int32_t id, const W& c, uint32_t now) { r.m_settings.onCommand(fd, id, c, now); }},
     {K::kTank, [](C& r, int fd, int32_t, const W&, uint32_t now) { r.m_tank.onTank(fd, now); }},
@@ -71,6 +71,12 @@ void CommandRouter::onHello(int fd, const core::WsCommand& c) {
   if (!m_skill.onHello(fd, c)) return;
   m_tel.hello(fd, m_fw, m_sensor ? m_sensor() : "none");
   m_skill.onPageHello(fd, c);
+}
+
+// calib (R41): the developer switch rides on a calib message (Settings keeps it); a reset first, as before.
+void CommandRouter::onCalib(int fd, int32_t id, const core::WsCommand& c, uint32_t now) {
+  if (c.calib_reset < 0 && c.has_logo_lib) return m_settings.onLogoLib(fd, id, c.logo_lib);
+  m_settings.calibration().onCalib(fd, id, c, now);
 }
 
 CommandRouter::Handler CommandRouter::find(core::WsCmdKind kind) {

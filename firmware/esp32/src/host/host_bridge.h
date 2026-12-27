@@ -47,6 +47,8 @@ struct WiringView {
   const app::LeasePort* lease;  // Plan K7 (R41)
   const app::GamePort* game_port;
   const app::RunPort* run_port;
+  const app::WifiController::Hooks* wifi;
+  const app::CalibrationController::Hooks* calibration;
 };
 WiringView bridgeWiring();
 

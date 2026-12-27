@@ -91,11 +91,19 @@ void setUp() {
   sh.send_calib = [](int fd) { motion->sendCalib(fd); };
   sh.queue_op = [](const core::AckedOp& op) { return uno->request(op); };
   sh.free_slots = [] { return uno->freeSlots(); };
-  sh.set_cpm = [](uint16_t v) { return motion->setCpm(v); };
-  sh.reset_cpm = [] { motion->resetCpm(); };
-  sh.reset_roll = [] { motion->resetRoll(); };
-  sh.set_gyro_scale = [](uint16_t v) { return motion->setGyroScale(v); };
   settings->setHooks(sh);
+  app::WifiController::Hooks wh;  // Plan K7 (R41)
+  wh.queue_op = sh.queue_op;
+  settings->wifi().setHooks(wh);
+  app::CalibrationController::Hooks ch;
+  ch.motion_active = sh.motion_active;
+  ch.driver_fd = sh.driver_fd;
+  ch.send_calib = sh.send_calib;
+  ch.set_cpm = [](uint16_t v) { return motion->setCpm(v); };
+  ch.reset_cpm = [] { motion->resetCpm(); };
+  ch.reset_roll = [] { motion->resetRoll(); };
+  ch.set_gyro_scale = [](uint16_t v) { return motion->setGyroScale(v); };
+  settings->calibration().setHooks(ch);
   g_post = 0;
   drive->begin(0);
   drive->onClientOpen(3, 0);

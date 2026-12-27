@@ -217,7 +217,8 @@ HostBody& bridgeBody() { return P->body; }
 WiringView bridgeWiring() {
   return {&P->game.hooks(),     &P->logo.hooks(),   &P->router.gameHooks(), &P->motion.hooks(),
           &P->settings.hooks(), &P->events.sinks(), P->link.hasDriveGate(), &P->logo.leasePort(),
-          &P->logo.gamePort(),  &P->game.runPort()};
+          &P->logo.gamePort(),  &P->game.runPort(),
+          &P->settings.wifi().hooks(), &P->settings.calibration().hooks()};
 }
 
 }  // namespace host

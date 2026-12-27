@@ -73,15 +73,23 @@ void wireSettingsAndTank() {
   s.send_calib = [](int fd) { P.motion->sendCalib(fd); };
   s.queue_op = [](const core::AckedOp& op) { return P.uno->request(op); };
   s.free_slots = [] { return P.uno->freeSlots(); };
-  s.set_cpm = [](uint16_t v) { return P.motion->setCpm(v); };  // review S-B3: MotionController saves its own
-  s.reset_cpm = [] { P.motion->resetCpm(); };
-  s.reset_roll = [] { P.motion->resetRoll(); };
-  s.set_gyro_scale = [](uint16_t v) { return P.motion->setGyroScale(v); };
-  s.set_game_cap = [](uint8_t p) { P.game->setCap(p); };
   s.set_logo_lib = [](bool on) { return H.library_set(on); };  // R37.1: the developer switch
   s.logo_running = [] { return P.logo->running(); };
   P.motion->setLogoLibSource(H.library_on);
   P.settings->setHooks(s);
+  app::WifiController::Hooks w;  // R41: WiFi and calibration, each its own controller around the one desk
+  w.queue_op = [](const core::AckedOp& op) { return P.uno->request(op); };
+  P.settings->wifi().setHooks(w);
+  app::CalibrationController::Hooks c;
+  c.motion_active = [] { return P.motion->active(); };
+  c.driver_fd = [] { return P.owner->driverFd(); };
+  c.send_calib = [](int fd) { P.motion->sendCalib(fd); };
+  c.set_cpm = [](uint16_t v) { return P.motion->setCpm(v); };  // review S-B3: MotionController saves its own
+  c.reset_cpm = [] { P.motion->resetCpm(); };
+  c.reset_roll = [] { P.motion->resetRoll(); };
+  c.set_gyro_scale = [](uint16_t v) { return P.motion->setGyroScale(v); };
+  c.set_game_cap = [](uint8_t p) { P.game->setCap(p); };
+  P.settings->calibration().setHooks(c);
   P.tank->setSelfTestHooks({[] { return !P.link->synced(); }, [] { return !standingStill(); }, queueSelfTest});
 }
 

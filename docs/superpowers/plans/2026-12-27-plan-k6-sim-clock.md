@@ -48,7 +48,7 @@
 - [ ] **Step 1:** `test_clock_seam.py`: `test_the_sim_path_reads_the_loops_clock` - in a loop subclass whose `time()` is `monotonic() + 1000`, each listed module's time (lease frame time, pacer, link heard time, runner tick time, asker deadline, `skill_clock`) is within 1 s of the loop's; `test_now_s_without_a_loop_is_monotonic`.
 - [ ] **Step 2:** Run: FAIL.
 - [ ] **Step 3:** Replace the listed `time.monotonic()` calls with `now_s()`.
-- [ ] **Step 4:** Run `test_clock_seam.py` and the existing `test_frame_pacer.py`, `test_lease_driver*.py`, `test_skill_link*.py`, `test_runner.py`, `test_serve*.py`, `test_asker*.py` unchanged: PASS.
+- [ ] **Step 4:** Run `test_clock_seam.py` and the existing `test_frame_pacer.py`, `test_lease_driver.py`, `test_skill_link.py`, `test_runner.py`, `test_serve.py`, `test_serve_game.py`, `test_tick_gate.py` unchanged: PASS.
 - [ ] **Step 5:** Commit `refactor(ai): the engine reads the event loop's clock (Plan K6)`.
 
 ### Task 3: The runner's step mode

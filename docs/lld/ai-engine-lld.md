@@ -6815,3 +6815,21 @@ sequenceDiagram
   member has a sentence and a process line; every mood is one of `ai.html`'s `MOUTH` keys (read from the page).
 - No new sentence contains `{thing}`; a finished move says its running sentence; Why? is empty before the first
   tick.
+
+### 40.7 As built (Plan K4, 2026-12-27)
+- `domain/thinking.py`: `Say`, `WordTalk` (`purpose`, `run`, `phases`, `process`, `spent`, `keep_when_done`,
+  `done`), `WORD_TALK` with §40.3's sentences and lines, `BUSY`. FIND keeps `FIND_SAY` and its maybes line; its
+  done sentence is its row's `done` ("I found the {thing}!"). `_ended` and `_route_process` were split out for
+  the size check; `why_lines(word, thing, state, notes, pose_xy, elapsed_s)`.
+- A move keeps its sentence when done through its row's `keep_when_done`, checked against `WORDS`' `move`
+  flag by a test (`test_the_moves_keep_their_sentence_when_done`) - instead of a flag passed through the word
+  session, as the plan said.
+- CHECK got its own Why? process line, "I'm looking closely at the spot from here." (the old chain would say
+  "There might be a thing ... m away", a sentence without a real thing).
+- `domain/drive/notes.py`: `SkillNotes`; `Skill.notes()`; `TickSink.tick(..., notes: SkillNotes)` (the runner
+  calls its sinks only when it built notes); the feed keeps `SkillNotes | None` (None before the first tick).
+  `map_view._points` / `note_points` are gone (typed notes need no shape guessing); `skill_image`'s spots are
+  `_marks`.
+- `ai.js` `AiCore.whatLine(m)`; `ai.html` calls it.
+- Pins: `tests/thinking_pins.py` (648 sentences, 72 Why? cases for FIND / EXPLORE / SETXY, unchanged after every
+  task); `tests/notes_pins.py` (each word's logged notes after 15 ticks, from `debug()` on the base).

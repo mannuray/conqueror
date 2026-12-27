@@ -7078,3 +7078,9 @@ sequenceDiagram
 - **Found while building:** a `close()` race (the runner exits after its end line between the poll and the kill;
   macOS says EPERM) and a relative `--out` that reached the engine as a relative program path (every case `no
   result` - the missing-value rule caught it); both fixed with tests.
+- **Final review (fresh reviewer):** ready after two fixes in `compare.py`'s real-clock path, both with tests that
+  failed first - its `--record` folder is now a whole path too (a relative `--out` made every real case `no
+  result`), and each row goes to `results.jsonl` as its case ends (a stopped round keeps what finished). Deferred
+  minors: a runner that fails at start is not closed; `PipeSocket` is single-use (a reconnect gets a dead socket -
+  no case reaches it today); a stale comment in `virtual_loop.py`; one test name promises the canary; `--clock
+  virtual` without `--sim` is ignored silently; a real-clock word ended by a lost link has no row (totals right).

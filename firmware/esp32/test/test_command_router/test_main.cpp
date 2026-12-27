@@ -493,6 +493,25 @@ void test_a_bad_list_answer_is_bad_field() {
   TEST_ASSERT_TRUE(has(3, "BAD_FIELD"));
 }
 
+// Plan K7 final review (R41): the router sends each settings message to its controller - wifi_* to WiFi, calib
+// to calibration, a calib carrying the developer switch (and no reset) to settings; a reset waits for the button.
+void routeText(const char* m) { router->onText(3, m, strlen(m), 0, 200); }
+void test_settings_messages_reach_their_controllers() {
+  sync();
+  routeText("{\"t\":\"wifi_status\",\"id\":7}");
+  TEST_ASSERT_TRUE(has(3, "\"t\":\"wifi_status\""));
+  fakes::reset();
+  routeText("{\"t\":\"calib\",\"reset\":\"counts_per_m\",\"logo_lib\":true,\"id\":8}");
+  TEST_ASSERT_TRUE(has(3, "\"t\":\"confirm\""));  // the reset waits for the button; the switch is not touched
+  fakes::reset();
+  routeText("{\"t\":\"calib\",\"id\":9}");
+  TEST_ASSERT_TRUE(has(3, "\"t\":\"calib\""));    // a read: the calibration's reply
+  fakes::reset();
+  routeText("{\"t\":\"calib\",\"logo_lib\":true,\"id\":10}");
+  TEST_ASSERT_FALSE(has(3, "\"t\":\"calib\""));   // the developer switch: settings, not a calibration read
+  TEST_ASSERT_TRUE(has(3, "NOT_OWNER") || has(3, "UNAVAILABLE"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_every_kind_has_a_route_except_the_invalid_ones);
@@ -522,5 +541,6 @@ int main() {
   RUN_TEST(test_stop_and_answers_reach_game_mode);
   RUN_TEST(test_a_person_estimate_reaches_game_mode_at_once);
   RUN_TEST(test_a_bad_list_answer_is_bad_field);
+  RUN_TEST(test_settings_messages_reach_their_controllers);
   return UNITY_END();
 }

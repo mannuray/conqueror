@@ -75,6 +75,12 @@ def _centres(cells: Cells, g: Grid) -> Dist:
     return (cells.astype(np.float64) - g.n / 2 + 0.5) * g.cell_m
 
 
+def _cell_of_mean(x: float, y: float, g: Grid) -> tuple[int, int]:
+    """The cell of a mean of `_centres`, with their own rounding: such a mean often lies on a cell corner,
+    and the grid's cell there would move a diagonal block's name point (Plan K5 final review, LLD §41.5)."""
+    return math.floor(x / g.cell_m + g.n / 2), math.floor(y / g.cell_m + g.n / 2)
+
+
 def _block_at(snap: MapSnapshot, x: float, y: float) -> Cells | None:
     """The blocked cells joined (8 neighbours) to the blocked cell nearest (x, y) within TAP_M of its edge."""
     n, cell = snap.blocked.shape[0], snap.cell_m
@@ -170,7 +176,7 @@ class Places:
             return Refusal(NO_BLOCK)
         g = _grid(snap)
         mx, my = _centres(block, g).mean(axis=0)
-        mi, mj = g.cell(float(mx), float(my))
+        mi, mj = _cell_of_mean(float(mx), float(my), g)
         if not np.any((block[:, 0] == mi) & (block[:, 1] == mj)):  # the middle is off the block (an L)
             c = _centres(block, g)
             mx, my = c[int(np.argmin(np.hypot(c[:, 0] - mx, c[:, 1] - my)))]

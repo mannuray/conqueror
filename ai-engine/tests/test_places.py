@@ -333,3 +333,14 @@ def test_a_tap_on_a_cell_edge_takes_the_shared_rule() -> None:
     p = Places().name_at(snap([(i, j)]), x, 0.32, "edge")
     assert isinstance(p, Place)
     assert (p.x_m, p.y_m) == (round(g.centre(i, j)[0], 2), round(g.centre(i, j)[1], 2))
+
+
+def test_a_diagonal_block_keeps_its_name_point() -> None:
+    """Plan K5 final review: the middle of a diagonal block lies on a cell corner; which cell that is must
+    come from places' own centre rounding (as before), or the name's point moves up to half a cell."""
+    cells = [(21, 50), (22, 51)]
+    mx = (centre(*cells[0])[0] + centre(*cells[1])[0]) / 2
+    my = (centre(*cells[0])[1] + centre(*cells[1])[1]) / 2
+    p = Places().name_at(snap(cells), mx, my, "x")
+    assert isinstance(p, Place)
+    assert (p.x_m, p.y_m) == (-2.93, -1.48)

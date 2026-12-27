@@ -56,7 +56,8 @@ def _free_port() -> int:
 def _engine_cmd(case: Case, port: int, seed: int, folder: Path) -> list[str]:
     cmd = [sys.executable, "-u", "-c", "from conqueror_ai.app.drive import main; main()", "serve", "--sim"]
     cmd += [case.room, "--sim-start", str(case.start), "--sim-thing", str(case.thing)]
-    return [*cmd, "--host", f"127.0.0.1:{port}", "--seed", str(seed), "--record", str(folder)]
+    record = str(folder.resolve())  # the engine runs in ai-engine/: a whole path
+    return [*cmd, "--host", f"127.0.0.1:{port}", "--seed", str(seed), "--record", record]
 
 
 def start_canary(log: Path) -> subprocess.Popen[bytes]:
@@ -152,18 +153,30 @@ def _judge_virtual(case: Case, row: dict[str, Any], got: dict[str, Any]) -> dict
 
 
 def run_round(todo: list[Case], versions: list[str], runs: int, rnd: Round) -> list[dict[str, Any]]:
-    """Every case, run and version: in virtual time rnd.jobs at once, in real time one by one."""
+    """Every case, run and version: in virtual time rnd.jobs at once, in real time one by one. Each row goes
+    to rnd.out/results.jsonl (and is printed) as its case ends, so a round stopped part way keeps them."""
     work: list[tuple[Case, str, int | None]] = [
         (c, v, None if runs == 1 else k) for c in todo for k in range(1, runs + 1) for v in versions
     ]
-    if rnd.clock == "real":
-        return [run_case(c, v, rnd.out, seed=rnd.seed, run=k) for c, v, k in work]
+    rows: list[dict[str, Any]] = []
+    rnd.out.mkdir(parents=True, exist_ok=True)
+    with (rnd.out / "results.jsonl").open("a") as f:
 
-    def one(w: tuple[Case, str, int | None]) -> dict[str, Any]:
-        return run_virtual_case(w[0], w[1], rnd, w[2])
+        def keep(row: dict[str, Any]) -> None:
+            rows.append(row)
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            print(json.dumps(row), flush=True)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, rnd.jobs)) as pool:
-        return list(pool.map(one, work))
+        if rnd.clock == "real":
+            for c, v, k in work:
+                keep(run_case(c, v, rnd.out, seed=rnd.seed, run=k))
+            return rows
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, rnd.jobs)) as pool:
+            jobs = [pool.submit(run_virtual_case, c, v, rnd, k) for c, v, k in work]
+            for done in concurrent.futures.as_completed(jobs):
+                keep(done.result())
+    return rows
 
 
 def run_case(
@@ -337,10 +350,6 @@ def main() -> None:
     versions = ["off", "on"] if args.library == "both" else [args.library]
     rnd = Round(args.out, int(s.get("seed", 0)), args.clock, args.jobs)
     rows = run_round(todo, versions, runs_for(args.clock, args.runs), rnd)
-    with (args.out / "results.jsonl").open("a") as f:
-        for row in rows:
-            f.write(json.dumps(row) + "\n")
-            print(json.dumps(row), flush=True)
     (args.out / "table.md").write_text(table(rows, {c.name: c for c in todo}))
 
 

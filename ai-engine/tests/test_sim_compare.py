@@ -301,3 +301,24 @@ def test_a_relative_out_folder_reaches_the_engine_whole(tmp_path: Path) -> None:
         os.chdir(here)
     assert Path(cmd[cmd.index("--sim-program") + 1]).is_absolute()
     assert Path(cmd[cmd.index("--record") + 1]).is_absolute()
+
+
+def test_a_relative_out_folder_reaches_the_real_engine_whole(tmp_path: Path) -> None:
+    """The real-clock engine runs in ai-engine/ too: its --record folder is a whole path (review K6 I1)."""
+    here = Path.cwd()
+    os.chdir(tmp_path)
+    try:
+        case = compare.cases(compare.load_set(SET))[0]
+        cmd = compare._engine_cmd(case, 8765, 0, Path("out") / case.name)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        os.chdir(here)
+    assert Path(cmd[cmd.index("--record") + 1]).is_absolute()
+
+
+def test_each_row_is_kept_as_its_case_ends(tmp_path: Path) -> None:
+    """A round stopped part way keeps its finished rows: run_round writes each as it ends (review K6 I2)."""
+    todo = compare.cases(compare.load_set(SET))[:3]
+    rnd = compare.Round(tmp_path, jobs=2, engine=["sleep", "0.1"])
+    rows = compare.run_round(todo, ["off"], 1, rnd)
+    kept = [json.loads(line) for line in (tmp_path / "results.jsonl").read_text().splitlines()]
+    assert sorted(r["case"] for r in kept) == sorted(r["case"] for r in rows) == sorted(c.name for c in todo)

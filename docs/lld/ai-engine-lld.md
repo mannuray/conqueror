@@ -7047,3 +7047,34 @@ sequenceDiagram
 - **The watchdog:** a runner that never answers ends `runner_stuck`, not 7052.
 - **A stale runner** (no `--step`) is refused at start.
 - **The real path unchanged:** the existing pacer, lease, link and host_link tests pass without edits.
+
+### 42.6 As built (2026-12-27, branch `plan-k6-sim-clock`)
+- **The pieces:** `adapters/clock.py` `now_s()` (in `adapters/`, not `app/`: adapters never import `app/`);
+  `adapters/runner_pipe.py` `RunnerPipe` (`for_program`, `start`, `open`, `send`, `step_to`, `close`; a 10 s real
+  watchdog on every answer, `RunnerError` for a stale, stuck or gone runner) and `PipeSocket` (what `SkillLink`
+  uses of a websocket); `SkillLink.connector` (an attribute, default the websocket; `LinkSocket` is a `Protocol`
+  the websocket already fits); `app/virtual_loop.py` `StepSelector`, `VirtualClockLoop`, `FreeStepper`,
+  `InlineExecutor`, `run_virtual`; `app/sim_result.py` `SimResult`, `SlowTicks`; `sim_serve.run_sim_virtual`
+  (`VirtualCase`); `cq-drive serve --sim ROOM --clock virtual --sim-program FILE [--sim-library on|off]`;
+  `tools/sim/compare.py --clock virtual|real -j N` with the case set split out to `tools/sim/sim_cases.py`.
+- **Differences from §42.2-§42.4:** no wake socket of our own - the selector runs on the loop's thread, so a frame
+  it delivers wakes its reader through `call_soon` (the loop's own self-pipe stays for a real thread's wake-up);
+  after the runner's end (or a stuck runner) the loop keeps a free clock (timers still fire, the runner is never
+  asked again) and the engine stops 0.5 virtual s later, having read the last frames (a `skill_end`'s why); a word
+  still open then gets `ended:run_end`. `run_virtual` builds and closes its loop by hand (`asyncio.run`'s executor
+  shutdown waits on a real thread with a 300 s timeout that virtual time reaches at once). The sim is built inside
+  the virtual loop (every clock read in a constructor reads the virtual clock). A busy-wait guard: a million waits
+  of 0 in a row with the time standing still raise.
+- **Slow ticks:** counted by the job's CPU time (`time.thread_time`, >= 100 ms), the wall time beside it - a busy
+  laptop that only descheduled the engine is not counted.
+- **Wall dates stay:** `time.time()` dates (the memory's `seen_wall_s`, records' `wall`) only order memories within
+  a run - ties within one tick keep their order - so the decisions are the same; the determinism test leaves them out.
+- **Measured:** a FIND in the open room, 7.1 virtual s in 2.4 s of wall time. `today.yaml --library off -j 4`:
+  105 s for the round (load 2.2-4.6; the real-time round was ~45 min on an idle laptop), 41 of 42 as expected,
+  0 touches, 0 slow ticks; 2663 virtual s in 401 s of case wall time (~6.6x real time per case). Against the
+  real-time round of 2026-12-18 (40 of 42): `boxes-find-s2-t0` now ends 7050 (expected; 7024 then),
+  `boxes-explore-s1` 7024 in both. A second round gave all 42 cases the same code, time, touches, cells and edges.
+  Not a before / after check of K1-K5: a different clock, so a different run.
+- **Found while building:** a `close()` race (the runner exits after its end line between the poll and the kill;
+  macOS says EPERM) and a relative `--out` that reached the engine as a relative program path (every case `no
+  result` - the missing-value rule caught it); both fixed with tests.

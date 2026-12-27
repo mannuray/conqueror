@@ -5493,3 +5493,7 @@ Branch `dev-2`, each with a test seen failing first.
 - Not promised: faster than real time (the engine's work per simulated second is measured in Task 5 first).
 - Supersedes the sim's real-time rule for the comparison (tools/sim/README, §302).
 - Plan: `docs/superpowers/plans/2026-12-27-plan-k6-sim-clock.md`.
+- **Built 2026-12-27 on `plan-k6-sim-clock`** (AI engine LLD §42.6, bridge LLD R37.6 as built): the round in
+  virtual time - `today.yaml --library off -j 4` 105 s (real time ~45 min), 41 of 42 as expected, 0 touches,
+  0 slow ticks, a second round identical case by case; the virtual deadman 7052 at 302 virtual ms. The real-time
+  path (`--clock real`, `host_link.py`) unchanged for soak runs. Nothing flashed.

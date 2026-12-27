@@ -22,7 +22,7 @@
 2. A point off the map (negative index, index n) is still refused where it was (`inside`, the bounds checks in `trusted` and `map_view`) — test in Task 2.
 3. `RouteGrid`'s coarse cells (10 cm over 5 cm) match today's at the grid's far edge where `n % k != 0` would drop cells — test in Task 2 (`coarsen` keeps `n // k`).
 4. The tap on the ROOM tab still names the same block and GO THERE spot for points off cell edges — `places` tests in Task 3, the edge case stated.
-5. Route planning time does not grow — Task 3 times `tests/test_route*.py` before and after (no more than 10 % slower on the same laptop load).
+5. Route planning time does not grow — Task 3 times `tests/test_drive_route.py` before and after (no more than 10 % slower on the same laptop load).
 
 ---
 
@@ -47,17 +47,17 @@
 - [ ] **Step 1:** `test_grid.py`: `test_cell_and_centre_round_trip`, `test_inside_at_the_edges` (0 and n-1 in, -1 and n out), `test_coarsen_keeps_whole_cells` (`Grid.of(161, 0.05).coarsen(2).n == 80`, half unchanged), `test_cells_matches_cell` (vectorised = scalar on 1 000 points), `test_cell_key_is_origin_zero`.
 - [ ] **Step 2:** Run: FAIL (no module).
 - [ ] **Step 3:** Write `grid.py`; give `RoomMap`, `CostMap`, `RouteGrid` a `grid` and route every copy listed in LLD §41.1 through it, keeping their public names as delegates.
-- [ ] **Step 4:** Run `test_grid.py test_grid_pin.py test_sim_pin.py test_escape_pin.py test_room_map.py test_costmap*.py test_route*.py`: PASS; pyright 0.
+- [ ] **Step 4:** Run `test_grid.py test_grid_pin.py test_sim_pin.py test_escape_pin.py test_room_map.py test_drive_costmap.py test_drive_costmaps.py test_drive_route.py test_route_follower.py`: PASS; pyright 0.
 - [ ] **Step 5:** Commit `refactor(ai): one Grid for the room map, cost map and route grid (Plan K5)`.
 
 ### Task 3: The rest of the copies
 
-**Files:** modify `domain/drive/trusted.py`, `domain/places.py`, `domain/map_view.py`, `domain/drive/search_book.py`, `domain/drive/goals.py`, `domain/sim_world.py`; tests in `test_places.py` (or the existing places test file), `test_room_map.py`.
+**Files:** modify `domain/drive/trusted.py`, `domain/places.py`, `domain/map_view.py`, `domain/drive/search_book.py`, `domain/drive/goals.py`, `domain/sim_world.py`; tests in `test_places.py`, `test_drive_places.py`, `test_trusted.py`, `test_room_map.py`.
 
 - [ ] **Step 1:** Add `test_a_tap_on_a_cell_edge_takes_the_shared_rule` to the places tests (a tap exactly on an edge names the cell `Grid.cell` gives) and keep every existing places test unchanged.
 - [ ] **Step 2:** Run: the new test FAILS on today's formula (or record that it passes because the edge maps the same way, and say so).
 - [ ] **Step 3:** `trusted._strip` uses `snap`'s `Grid` (`cells`, `inside`); `places` and `map_view` use `Grid.cell` / `centres`; the key grids use `cell_key`. Fix `trusted.py`'s docstring (5 cm cells; ESCAPE's backing no longer).
-- [ ] **Step 4:** Run the grid pin, the sim and ESCAPE pins, the places / room-feed / map tests: PASS. Time `uv run pytest -q tests/test_route*.py` before (base) and after: within 10 %.
+- [ ] **Step 4:** Run the grid pin, the sim and ESCAPE pins, the places / room-feed / map tests: PASS. Time `uv run pytest -q tests/test_drive_route.py tests/route_reference.py` before (base) and after: within 10 %.
 - [ ] **Step 5:** Commit `refactor(ai): trusted, places, the map view and the key grids use the one grid (Plan K5)`.
 
 ### Task 4: Docs as built

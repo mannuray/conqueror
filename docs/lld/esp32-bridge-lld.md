@@ -5044,3 +5044,165 @@ classDiagram
      with the page's `If-None-Match` gets a 304 with no body. The manifest and icon still load (in place).
   7. **Stack:** the `cq-page` workers' high-water mark (`uxTaskGetStackHighWaterMark`) after steps 1-6, if a debug
      build can print it.
+
+## R41. The bridge's controllers: one lease session, one motion-trait table, Logo and Game through two small ports, settings in three (Spec 14 item 7; design-notes §326 — draft for the owner; Plan K7)
+
+### R41.1 Why (review bridge-core F5-F8, F11-F13)
+- **The lease (F6):** one skill lease lives in five places - `SkillHub`'s `DriveLease`, `MotionService` (kSkill + id),
+  `LogoController::m_skill_id`, `LinkOwner::m_lease_holder` and the runner. They agree only because
+  `LogoController::endLease` calls the others in one order (id cleared first - the skill's own end calls back in -
+  then ESCAPE off, the hub, `skill_end`, the motion and the holder through the `end_skill` hook). Starting a lease is
+  spread over `startSkill` and two hooks. The next lease feature has to repeat that order by hand.
+- **Motion word traits (F7):** which Logo actions move the body is written in six places that differ on purpose:
+  `waitsForMotion` (effects.h: MOVE / TURN / ARC / PIVOT / HOME), `isMotion` (logo_actions.cpp: those + GO / HOLD,
+  the motion layer carries them), `counted` (motion_controller.cpp: MOVE / ARC / PIVOT / GO need the encoders),
+  `mainOnly`'s list (run_parts.cpp: + SPEED / LOOK / LOOKHOME / SKILL / AREA / LOOKFOR, and ASK RULEOUT / MISSED),
+  the sim's body words (host_bridge.cpp: the waiting ones + GO, **not** HOLD - a skill sends a HOLD first), and
+  `waits` (run_controller.cpp: WAIT / TONE / TICK, a timer, not motion). A new motion word missed in `counted` is a
+  move without encoders that is not refused; missed in `mainOnly`, a LAUNCH part could drive.
+- **Logo and Game (F5):** Logo calls seven `game_*` hooks; Game calls back `skill_caught`, `skill_kept_away` and
+  `end_run`. The cycle is real and the calls are synchronous on purpose (caught, kept away and held end the move in
+  the same loop pass); it is just invisible - 10 loose hooks, and `gameWired()` must list all seven by hand.
+- **Settings (F13):** one controller and one 13-hook struct for WiFi (scan, save, mode, AP password, the double
+  press), calibration (counts per metre, roll, gyro scale, the game cap), the Uno settings and trims, the developer
+  switch and restart.
+- **Small ones:** the runner keeps its own 300 ms / 1 s question limits beside `AskSlot`'s (F8 - one changed alone
+  gives up while the hub still accepts the answer, or the other way); the camera's `900 - deg×10` is in
+  `ws_codec.cpp` and `logo_actions.cpp` (F11); the code's DRIVE and STOP bypass `UnoChannel`, unlike R15.4's
+  drawing (F12).
+
+### R41.2 What changes (behaviour stays; every call keeps its order and its loop pass)
+- **`logo::ActTraits` (effects.h):** one `constexpr` row per `ActKind` - `body` (the motion layer carries it and the
+  program waits for its end: today's `waitsForMotion`), `carried` (the motion layer carries it: + GO / HOLD),
+  `counted` (needs the encoders), `main_only` (only the main program), `sim_body` (the sim refuses it: `body` + GO),
+  `timed` (a timer the runner waits on). `static_assert` that the table has a row for every kind. The six places
+  read it; `mainOnly` keeps the ASK RULEOUT / MISSED case in code (a table keyed by kind cannot hold it).
+  `drive_controller.cpp`'s `isMotion` is over `WsCmdKind`, another enum, and stays.
+- **`app::LeaseSession`** (`app/lease_session.{h,cpp}`): the only code that starts or ends a lease. It holds the live
+  id and a `LeasePort` (captureless hooks: `start_drive`, `end_drive`, `escaping`) and the hub. `start(fd, id, a,
+  now, why)` and `end(tell, why, motion, now)` do today's steps in today's order; `id()`, `live()`. The pure core
+  classes keep their own state (`DriveLease`, `MotionService`, `LinkOwner`); only the session writes to them for a
+  lease. `LogoController` keeps the run and asks the session.
+- **`GamePort` and `RunPort`** (app/game_ports.h): Logo's seven game hooks become one `GamePort` (start, ready,
+  caught, end, backing, escaping, cap); Game's three calls into Logo become one `RunPort` (caught, kept_away,
+  end_run). Still captureless functions, still synchronous. `gameWired()` and the R39.2 wiring pin tests check
+  every pointer of both structs, so a missing one still refuses a game program (7060).
+- **Settings in three, one confirm desk:**
+  - `ConfirmDesk` (app/confirm_desk.{h,cpp}): the one `ConfirmGate` and `ButtonRouter`, `ask(change, now)` (today's
+    `askConfirm`), `take`, the tank's clock. **One** desk: one button press confirms exactly what it confirms today.
+  - `WifiController`: scan, status, save / forget / mode, AP password, WiFi results, the double press's switch.
+  - `CalibrationController`: calib read / set / reset, the gyro scale, the game cap (the MotionController hooks).
+  - `SettingsController`: the Uno settings and trims, try, the developer switch, restart, the button (it routes a
+    confirmed change by kind to the controller that applies it - today's `applyChange` switch), `tick`.
+- **F8:** `logo::RunController` takes its limits from one header both sides read (`logo/ask_limits.h`: `kAskMs`
+  300, `kMapAskMs` 1000); `core::AskSlot` uses the same constants.
+- **F11:** `core::camServoDd(int32_t tenths)` (900 − tenths, the Uno's 0..1800); the page path still refuses an
+  out-of-range angle, Logo still clamps - only the conversion is shared.
+- **F12:** a note in R15.12 - DRIVE (BodyLink's gate) and STOP (from four places) leave without `UnoChannel` on
+  purpose: DRIVE is streamed, not acked, and a STOP must never wait behind a queue.
+- **Out:** F10 (MotionService's RateDrive / GoDrive split) and F5's `UnoActionCarrier` - not in Spec 14 item 7's
+  change; F9 is done (R39 deferred saves).
+
+### R41.3 Classes
+
+```mermaid
+classDiagram
+    class LogoController {
+      +onRun() onStop() tick()
+      +onSkillEnd() onClientClose()
+      +onCaught() onKeptAway() endWith()
+      -LeaseSession m_lease
+      -GamePort m_game
+    }
+    class LeaseSession {
+      +start(fd, id, a, now, why) bool
+      +end(tell, why, motion, now)
+      +id() int32
+      +live() bool
+      -int32 m_id
+      -LeasePort m_port
+      -SkillHub* m_hub
+    }
+    class LeasePort {
+      <<hooks>>
+      start_drive(fd, id, now, why) bool
+      end_drive(why, now)
+      escaping(on)
+    }
+    class GamePort {
+      <<hooks>>
+      start ready caught end backing escaping cap
+    }
+    class RunPort {
+      <<hooks>>
+      caught kept_away end_run
+    }
+    class GameController
+    class SkillHub
+    class ActTraits {
+      <<constexpr table>>
+      body carried counted main_only sim_body timed
+    }
+    class ConfirmDesk {
+      +ask(change, now)
+      +take(change) bool
+      +press(now) ButtonAction
+      -ConfirmGate m_gate
+      -ButtonRouter m_button
+    }
+    class SettingsController
+    class WifiController
+    class CalibrationController
+    LogoController *-- LeaseSession
+    LeaseSession --> LeasePort
+    LeaseSession --> SkillHub
+    LogoController --> GamePort
+    GamePort ..> GameController : wired to
+    GameController --> RunPort
+    RunPort ..> LogoController : wired to
+    LogoController ..> ActTraits
+    SettingsController --> ConfirmDesk
+    WifiController --> ConfirmDesk
+    CalibrationController --> ConfirmDesk
+    SettingsController --> WifiController : confirmed change
+    SettingsController --> CalibrationController : confirmed change
+```
+
+### R41.4 A lease ends (the order the pins hold)
+
+```mermaid
+sequenceDiagram
+    participant W as why (deadman / done / close / caught / STOP...)
+    participant L as LogoController
+    participant S as LeaseSession
+    participant G as GamePort.escaping
+    participant H as SkillHub
+    participant P as LeasePort.end_drive
+    W->>L: the event
+    L->>S: end(tell, why, motion, now)
+    S->>S: id = -1 (first: the drive's own end calls back in)
+    S->>G: escaping(false)
+    S->>H: endLease() if it holds this id; skill_end to the server if tell
+    S->>P: end_drive(motion, now) - MotionService, LinkOwner holder
+    L->>L: the runner hears the end (same loop pass)
+```
+
+### R41.5 Tests that guard it
+- **Pins first, on today's code:** every way a lease ends (done, failed, deadman, server close, STOP / owner, stall /
+  brake, caught, kept away, held, the program's end) gives the same hooks called in the same order and the same
+  frames; every `ActKind` against each of today's six predicates; a settings change confirmed by one press, the
+  double press, and a press with nothing waiting.
+- **The sim, before and after:** `today.yaml --library both -j 4` in virtual time (Plan K6) at the base and after
+  the trait table, the lease session and the game ports: the same row for every case (`wall_s`, `slow` aside) and
+  the same decisions. The runner is rebuilt before every round. It covers the library's words and the lease, not the
+  body's motion words, the games or the settings - the native pins carry those.
+- **The wiring:** the R39.2 pin tests cover every pointer in `LeasePort`, `GamePort` and `RunPort`; a game program
+  with one game pointer missing still ends 7060.
+- **The firmware:** `pio test -e native` and `pio run -e esp32s3` (flash and RAM recorded) after every task.
+
+### R41.6 Stand checks (each split is its own commit, flashable alone)
+- **Traits:** a Logo square, `FORWARD` with the encoders unplugged refused, a LAUNCH part that tries to drive refused.
+- **Lease:** a WANDER from `/logo` with the engine; STOP mid-word (7040); kill the engine mid-word (7052 within ~1 s);
+  a word that ends done.
+- **Game ports:** a FACE / ESCAPE game program armed and refused without the engine (7061); caught from a held track.
+- **Settings:** a camera trim confirmed by one press, a WiFi double press, a calibration change, restart.

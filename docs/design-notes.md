@@ -5498,3 +5498,25 @@ Branch `dev-2`, each with a test seen failing first.
   0 slow ticks, a second round identical case by case; the virtual deadman 7052 at 302 virtual ms. The real-time
   path (`--clock real`, `host_link.py`) unchanged for soak runs. Nothing flashed.
 - Plan K6 merged into main 2026-12-27 (owner: "yes"). No tank check needed; the sim compare round for K1-K5 is now this virtual round (2026-12-27-virtual-today).
+
+## 326. Plan K7: the bridge's controllers (Spec 14 item 7) - draft for the owner (2026-12-27)
+- **What (bridge LLD R41, plan `docs/superpowers/plans/2026-12-27-plan-k7-bridge-controllers.md`):** one
+  `logo::ActTraits` table instead of six hand lists of motion words (review F7); `app::LeaseSession`, the only code
+  that starts or ends a skill lease, keeping today's order (F6); Logo and Game through two small hook structs,
+  `GamePort` and `RunPort`, still synchronous (F5); `SettingsController` split into WiFi, calibration and settings
+  around one `ConfirmDesk` (F13); and the small ones - one set of question limits (F8, still open: the runner kept
+  its own 300 ms / 1 s), one camera conversion (F11), a note that DRIVE and STOP bypass `UnoChannel` on purpose (F12).
+- **Behaviour stays:** pins written first on today's code (every way a lease ends, every motion word's traits, the
+  settings button); the sim in virtual time (Plan K6) before and after each of the first three splits must give the
+  same rows and decisions; each split is its own commit with its own stand check (R41.6).
+- **Calls in the design:**
+  - The review's "Logo polls the game each tick" is not taken: it would move caught, kept away and held endings to
+    a later loop pass - a timing change on a safety path. The calls stay synchronous, only grouped.
+  - The trait sets differ on purpose and the table keeps each (HOLD is carried by the motion layer but is not a
+    body word to the sim, because a skill sends a HOLD first; TURN and HOME are not counted; ASK RULEOUT / MISSED
+    stay a code case of `mainOnly`).
+  - One confirm desk for the three settings controllers, so one press confirms what it does today.
+- **Left out:** F10 (MotionService's RateDrive / GoDrive split) and F5's `UnoActionCarrier` - not in Spec 14 item
+  7's approved change; F9 is done (R39).
+- **Asked of the owner:** the merge waits for a stand check of today's main first (it already holds bridge changes
+  never flashed), so a failed check after K7 can be traced.

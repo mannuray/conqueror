@@ -5434,3 +5434,4 @@ Branch `dev-2`, each with a test seen failing first.
   across them is `Runs`; the seven "unset" guards are gone; the four game skills' state words are StrEnums with
   the same strings. The trace pin (19 scenarios, every tick) unchanged after every task. Pure refactor: no
   tank check needed; the pending ESCAPE floor check with an adult runs the merged code.
+- Plan K3 merged into main 2026-12-27 (owner: "yes"). No tank check needed; the pending ESCAPE floor check with an adult runs this code.

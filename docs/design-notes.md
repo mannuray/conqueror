@@ -5457,3 +5457,14 @@ Branch `dev-2`, each with a test seen failing first.
   flash and its stand check. Final review: a bridge-ended word now resets `/ai` (it kept the running sentence),
   a game that loses you says "I lost sight of you."; the card after a program that ends on a move is for the owner.
 - Plan K4 merged into main 2026-12-27 (owner: "yes"). Pending: the owner's call on the card after a program that ends on a move; the page line rides the bridge flash and its stand check.
+
+## 324. Plan K5: one grid (Spec 14 item 5) - draft for the owner 2026-12-27
+- **Found while planning:** the cell maths is copied in seven modules (RoomMap 4, CostMap 6, RouteGrid 2,
+  trusted, places 3, map_view 2) plus four origin-0 "key" grids. Two formulas are in use: `floor((x + half) /
+  cell)` (RoomMap, CostMap, RouteGrid, trusted) and `floor(x / cell + n / 2)` (places, map_view). They agree
+  except for a point exactly on a cell edge (about 79 000 of 2 million points aimed at the edges).
+- **Proposed:** `Grid` (`domain/grid.py`) with the first formula; each map keeps its exact `half_m`; today's
+  public names stay as delegates; the key grids keep their own origin-0 alignment through `cell_key` (lining them
+  up would change which cells count as visited - not this plan). `places` / `map_view` may name the next cell for
+  a tap exactly on an edge. A pin of today's cells and centres first; the sim and ESCAPE pins unchanged.
+- Plan: `docs/superpowers/plans/2026-12-27-plan-k5-one-grid.md`; AI engine LLD §41.

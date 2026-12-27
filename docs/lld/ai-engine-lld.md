@@ -6840,3 +6840,70 @@ sequenceDiagram
   (I2) a game that loses the person said "I lost sight of the thing." - `WordTalk.failed`, the games' "lost" is
   "I lost sight of you.". Left for the owner: what the card says after a program that ends on a move (it keeps
   the move's sentence); minors: FOLLOW `watch` wording, APPROACH's Why? middle line.
+
+## 41. One grid (Spec 14 item 5; design-notes §324 — draft for the owner; Plan K5)
+
+### 41.1 Why (review engine-domain A4)
+The same cell maths - a point to its cell, a cell to its centre, the corners, a coarser grid - is written out in
+seven modules: `RoomMap` (4 places), `CostMap` (6), `RouteGrid` (2), `trusted._strip`, `places` (3),
+`map_view` (2), and four unbounded "key" grids that start at 0 with no half-cell offset (`search_book`'s looked
+cells and visit cells, `goals`' visited cells, `sim_world`'s visited cells). A bigger home or a map that moves
+with the tank would have to change every copy, and a copy that drifts gives two parts of the engine different
+cells for the same point.
+
+### 41.2 What changes
+- **`domain/grid.py`:** `Grid` - a frozen value: `n`, `cell_m`, `half_m` (kept as given, so each map keeps
+  today's exact float half), and `of(n, cell_m)` with `half_m = n * cell_m / 2`. Methods:
+  `cell(x, y) -> (int, int)`, `cells(xy) -> int array (M, 2)` (vectorised), `centre(i, j) -> XY`,
+  `centres(ij) -> float array`, `corner(i) -> float` (a cell edge, for both axes), `inside(i, j) -> bool`,
+  `coarsen(k) -> Grid` (`n // k`, `cell_m * k`, the same `half_m`).
+- **`cell_key(p, size_m) -> (int, int)`:** the key grids (origin 0, no offset) keep their own alignment - lining
+  them up with the map's cells would change which cells count as visited or looked at, which is not this plan.
+- `RoomMap`, `CostMap`, `RouteGrid` hold a `grid: Grid`; `trusted._strip`, `places`, `map_view` take or build one.
+  The public names they have today (`cell_m`, `n`, `half_m`, `CostMap.cell_of`, `CostMap.centre`,
+  `RouteGrid.of`, `RouteGrid.centre`) stay as thin delegates, so no caller outside these modules changes.
+- **One formula:** `floor((x + half_m) / cell_m)` and `(i + 0.5) * cell_m - half_m`, as `RoomMap`, `CostMap`,
+  `RouteGrid` and `trusted` use today. `places` and `map_view` used `floor(x / cell_m + n / 2)` and
+  `(i - n / 2 + 0.5) * cell_m`: the same numbers except for a point exactly on a cell edge (about 1 in 25 of 2
+  million points aimed at the edges, none off them) and a centre's last float digit. `map_view` only draws;
+  `places` decides which blocked cell a tap names and the GO THERE spot - an edge tap may pick the next cell.
+- The `trusted.py` docstring nits (review A4): its cells are 5 cm, not 10; it no longer covers ESCAPE's backing.
+
+### 41.3 Classes
+
+```mermaid
+classDiagram
+    class Grid {
+      <<frozen, slots>>
+      n: int
+      cell_m: float
+      half_m: float
+      of(n, cell_m)$ Grid
+      cell(x, y) (int, int)
+      cells(xy) IntArray
+      centre(i, j) XY
+      centres(ij) FloatArray
+      corner(i) float
+      inside(i, j) bool
+      coarsen(k) Grid
+    }
+    class RoomMap { grid: Grid }
+    class CostMap { grid: Grid; cell_of(x, y); centre(i, j) }
+    class RouteGrid { grid: Grid; of(x, y); centre(i, j) }
+    RoomMap --> Grid
+    CostMap --> Grid
+    RouteGrid --> Grid : cost.grid.coarsen(k)
+    trusted_strip ..> Grid
+    places ..> Grid
+    map_view ..> Grid
+    note for Grid "cell_key(p, size_m): the origin-0 key grids (looked, visited) keep their alignment"
+```
+
+### 41.4 Tests that guard it
+- A pin written first on today's code: for 5 000 points (random, plus exact cell edges and the map's own
+  edges) the cells and centres from `RoomMap`, `CostMap`, `RouteGrid`, `trusted._strip` and the key grids,
+  digested, unchanged after every task; `places` / `map_view` pinned on points off the edges, with the edge
+  difference stated in their own test.
+- The existing pins (`test_sim_pin`, `test_escape_pin`) and the route, cost-map, places and room-feed tests
+  unchanged.
+- `Grid` itself: cell / centre round trip, `coarsen` against `RouteGrid`'s today, `inside` at 0 and n.

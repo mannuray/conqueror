@@ -99,7 +99,7 @@ app::LogoController::Took take(uint32_t prog, logo::Program& out, char* name, si
 // FORWARD / RIGHT / ARC / PIVOT / HOME / GO move the body itself, which the sim does not model: the runner ends the
 // run "not in the sim" (the bridge would run them over DRIVE_RATE and see a stuck track, final review I3).
 bool startMotion(int fd, const logo::Action& a, uint32_t now, core::BridgeReason& why) {
-  if (logo::waitsForMotion(a.kind) || a.kind == logo::ActKind::kGo) {
+  if (logo::traits(a.kind).sim_body) {
     P->body.markMotionWord();
     why = core::BridgeReason::kBodyOffline;
     return false;

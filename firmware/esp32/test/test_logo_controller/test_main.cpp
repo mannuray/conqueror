@@ -1190,6 +1190,15 @@ void test_a_huge_list_number_is_clamped() {
   TEST_ASSERT_TRUE(sent(3, "\"text\":\"1000000 -1000000\""));
 }
 
+// Plan K7 Review Focus 5: a LOOK beyond the servo's range clamps (the page's cam_set refuses - test_ws_codec).
+void test_cam_angles_keep_their_refuse_and_clamp() {
+  run("LOOK [ 95 -95 ]");
+  ticks(1);
+  TEST_ASSERT_EQUAL(1, g_ops.size());
+  TEST_ASSERT_EQUAL_INT16(0, g_ops[0].pan_dd);
+  TEST_ASSERT_EQUAL_INT16(1800, g_ops[0].tilt_dd);
+}
+
 // Plan K7 Task 1: pins on today's code - every way a lease ends gives these hooks in this order, these skill_end
 // whys to the server, and this end for the program. The lease session must keep them.
 namespace {
@@ -1345,5 +1354,6 @@ int main() {
   RUN_TEST(test_a_failed_question_ends_the_run_with_its_code);
   RUN_TEST(test_a_huge_list_number_is_clamped);
   RUN_TEST(test_k7_lease_end_pins);
+  RUN_TEST(test_cam_angles_keep_their_refuse_and_clamp);
   return UNITY_END();
 }

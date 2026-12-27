@@ -5,13 +5,15 @@
 
 #include <stdint.h>
 
+#include "logo/ask_limits.h"
+
 namespace cq {
 namespace core {
 
 class AskSlot {
  public:
-  static constexpr uint32_t kAskMs = 300;     // SEE? / HOWFAR / back_ok wait this long
-  static constexpr uint32_t kMapAskMs = 1000;  // the engine words' questions (bridge LLD R35.1)
+  static constexpr uint32_t kAskMs = logo::kAskMs;        // SEE? / HOWFAR / back_ok wait this long
+  static constexpr uint32_t kMapAskMs = logo::kMapAskMs;  // the engine words' questions (bridge LLD R35.1)
 
   void ask(int32_t id, bool map_ask, uint32_t now) {
     m_id = id;

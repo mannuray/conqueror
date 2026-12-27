@@ -142,14 +142,8 @@ bool RunController::buildList(const core::WireList& wl, Value& out) {
 // What only the main program may do: move the tank or its camera, set where it may go or what it looks for, a
 // skill, mark the map (LLD §26.3, §29.6).
 bool RunController::mainOnly(const Action& a) const {
-  static constexpr ActKind kMain[] = {ActKind::kGo,   ActKind::kHold,  ActKind::kSpeed, ActKind::kLook,
-                                      ActKind::kLookHome, ActKind::kSkill, ActKind::kArea,  ActKind::kLookFor};
   if (a.kind == ActKind::kAsk) return a.ask_q == AskQ::kRuleout || a.ask_q == AskQ::kMissed;
-  if (waitsForMotion(a.kind)) return true;
-  for (const ActKind k : kMain) {
-    if (k == a.kind) return true;
-  }
-  return false;
+  return traits(a.kind).main_only;
 }
 
 // LAUNCH: the second part starts at the block's entry; one at a time (7058).

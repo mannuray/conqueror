@@ -2,6 +2,7 @@
 #include <stdio.h>
 
 #include "app/logo_controller.h"
+#include "core/cam_angle.h"
 #include "cq_protocol.h"
 
 namespace cq {
@@ -9,8 +10,8 @@ namespace app {
 namespace {
 
 int16_t servoDd(int16_t deg_from_centre) {  // LOOK degrees (right / up = +) → the Uno's servo angle (0.1°, 900 centre)
-  const int32_t dd = 900 - static_cast<int32_t>(deg_from_centre) * 10;  // right and up are the smaller angles
-  return static_cast<int16_t>(dd < 0 ? 0 : (dd > 1800 ? 1800 : dd));     // the Uno clamps to its own limits too
+  const int32_t dd = core::camServoDd(static_cast<int32_t>(deg_from_centre) * 10);
+  return static_cast<int16_t>(dd < 0 ? 0 : (dd > 1800 ? 1800 : dd));  // Logo clamps; the Uno clamps to its own too
 }
 
 core::AckedOp op(core::AckedOp::Kind k) {
@@ -42,11 +43,7 @@ core::AckedOp lookOp(const logo::Action& a) {
   return o;
 }
 
-bool isMotion(logo::ActKind k) {  // + GO / HOLD (LLD §22): the motion layer carries them out too
-  return k == logo::ActKind::kMove || k == logo::ActKind::kTurn || k == logo::ActKind::kArc ||
-         k == logo::ActKind::kPivot || k == logo::ActKind::kHome || k == logo::ActKind::kGo ||
-         k == logo::ActKind::kHold;
-}
+bool isMotion(logo::ActKind k) { return logo::traits(k).carried; }  // + GO / HOLD (LLD §22)
 
 }  // namespace
 

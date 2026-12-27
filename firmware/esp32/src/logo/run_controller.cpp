@@ -57,7 +57,7 @@ int32_t yawDelta(uint16_t from, uint16_t to) {
 }
 
 // The actions the program waits out by the clock (WAIT, the tune of PLAY, one tick of WAIT UNTIL).
-bool waits(ActKind k) { return k == ActKind::kWait || k == ActKind::kTone || k == ActKind::kTick; }
+bool waits(ActKind k) { return traits(k).timed; }
 
 }  // namespace
 

@@ -9,6 +9,7 @@
 #include "core/motion_link.h"
 #include "core/wire_list.h"
 #include "core/motion_service.h"
+#include "logo/ask_limits.h"
 #include "logo/effects.h"
 #include "logo/odometry.h"
 #include "logo/program.h"
@@ -84,8 +85,8 @@ class RunController : private RootVisitor {
   // The engine could not answer the question out (unknown thing, no frame, stale): the run ends with that
   // failure's code, as for a word (N11 final review I2). Ignored when no question is out.
   RunOut onAskFailed(SkillEnd e, uint32_t now_ms);
-  static constexpr uint32_t kAskMs = 300;
-  static constexpr uint32_t kMapAskMs = 1000;  // the engine words' questions (Tank Logo LLD §29.3); none: 7052
+  static constexpr uint32_t kAskMs = logo::kAskMs;        // one set with the hub's (logo/ask_limits.h, F8)
+  static constexpr uint32_t kMapAskMs = logo::kMapAskMs;  // the engine words' questions (Tank Logo LLD §29.3); none: 7052
   static constexpr uint32_t kAskGapMs = 100;  // a new question goes out at least this long after the last (~10 Hz)
   RunState state() const { return m_parts[0].state; }  // the main program's
   bool going() const { return m_going; }  // a GO drives on in the background (LLD §22): keep it alive each tick

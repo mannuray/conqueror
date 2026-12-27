@@ -31,11 +31,52 @@ inline bool isLibraryMark(ActKind k) {
   return k == ActKind::kLibEnter || k == ActKind::kLibLeave || k == ActKind::kNone;
 }
 
+// What each action is (bridge LLD R41, review F7): one row per kind, read everywhere the bridge asks. The sets
+// differ on purpose - HOLD is carried by the motion layer but the sim does not refuse it (a skill sends a HOLD
+// first); TURN and HOME need no encoders; ASK RULEOUT / MISSED are main-only by their question, in mainOnly().
+struct ActTraits {
+  bool body;       // the motion service carries it out and the program waits for its end
+  bool carried;    // the motion layer carries it out (body + GO / HOLD)
+  bool counted;    // needs the encoders (a counted drive)
+  bool main_only;  // only the main program (a LAUNCH part may not)
+  bool sim_body;   // moves the body itself: the sim refuses it (body + GO)
+  bool timed;      // the runner waits it out by its clock (WAIT, PLAY's tune, a WAIT UNTIL tick)
+};
+inline constexpr ActTraits kActTraits[] = {
+    // body carried counted main sim timed
+    {false, false, false, false, false, false},  // kNone
+    {true, true, true, true, true, false},       // kMove
+    {true, true, false, true, true, false},      // kTurn
+    {true, true, true, true, true, false},       // kArc
+    {true, true, true, true, true, false},       // kPivot
+    {true, true, false, true, true, false},      // kHome
+    {false, false, false, true, false, false},   // kSpeed
+    {false, false, false, false, false, true},   // kWait
+    {false, false, false, false, false, false},  // kLed
+    {false, false, false, false, false, false},  // kBeep
+    {false, false, false, false, false, false},  // kSound
+    {false, false, false, false, false, true},   // kTone
+    {false, false, false, true, false, false},   // kLook
+    {false, false, false, true, false, false},   // kLookHome
+    {false, false, false, false, false, false},  // kSay
+    {false, false, false, false, false, false},  // kUntilStart
+    {false, false, false, false, false, true},   // kTick
+    {false, true, true, true, true, false},      // kGo
+    {false, true, false, true, false, false},    // kHold
+    {false, false, false, false, false, false},  // kAsk (RULEOUT / MISSED: mainOnly)
+    {false, false, false, true, false, false},   // kSkill
+    {false, false, false, true, false, false},   // kArea
+    {false, false, false, false, false, false},  // kLaunch
+    {false, false, false, true, false, false},   // kLookFor
+    {false, false, false, false, false, false},  // kLibEnter
+    {false, false, false, false, false, false},  // kLibLeave
+};
+static_assert(sizeof(kActTraits) / sizeof(kActTraits[0]) == static_cast<size_t>(ActKind::kLibLeave) + 1,
+              "a row for every ActKind");
+constexpr const ActTraits& traits(ActKind k) { return kActTraits[static_cast<uint8_t>(k)]; }
+
 // The actions the motion service carries out (the program waits for their end).
-inline bool waitsForMotion(ActKind k) {
-  return k == ActKind::kMove || k == ActKind::kTurn || k == ActKind::kArc || k == ActKind::kPivot ||
-         k == ActKind::kHome;
-}
+inline bool waitsForMotion(ActKind k) { return traits(k).body; }
 
 struct Action {
   ActKind kind = ActKind::kNone;

@@ -141,8 +141,7 @@ bool MotionController::bodyRefused(bool counted, core::BridgeReason& why) const 
 }
 
 bool MotionController::logoRefused(const logo::Action& a, core::BridgeReason& why) const {
-  const bool counted = a.kind == logo::ActKind::kMove || a.kind == logo::ActKind::kArc || a.kind == logo::ActKind::kPivot ||
-                       a.kind == logo::ActKind::kGo;  // GO needs the encoders, like FORWARD (final review M2)
+  const bool counted = logo::traits(a.kind).counted;  // GO needs the encoders, like FORWARD (final review M2)
   return bodyRefused(counted, why);
 }
 

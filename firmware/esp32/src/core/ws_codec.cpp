@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/cam_angle.h"
 #include "core/json_reader.h"
 #include "core/ws_codec_internal.h"
 #include "core/motion_config.h"
@@ -114,8 +115,8 @@ bool checkCamSet(WsCommand& c, const Seen& s) {
   if (!s.pan || !s.tilt) return false;
   c.cam_in_range = s.pan_d10 >= -900 && s.pan_d10 <= 900 && s.tilt_d10 >= -200 && s.tilt_d10 <= 600;
   if (c.cam_in_range) {
-    c.cam_pan_dd = static_cast<int16_t>(900 - s.pan_d10);
-    c.cam_tilt_dd = static_cast<int16_t>(900 - s.tilt_d10);
+    c.cam_pan_dd = static_cast<int16_t>(camServoDd(s.pan_d10));
+    c.cam_tilt_dd = static_cast<int16_t>(camServoDd(s.tilt_d10));
   }
   return true;
 }

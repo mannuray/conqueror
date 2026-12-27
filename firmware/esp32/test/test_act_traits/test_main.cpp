@@ -4,6 +4,8 @@
 // give the same row for every kind.
 #include <unity.h>
 
+#include "core/cam_angle.h"
+#include "logo/ask_limits.h"
 #include "logo/effects.h"
 
 using namespace cq;
@@ -59,9 +61,47 @@ void test_waits_for_motion_is_today_s_body() {
   for (const Row& r : kToday) TEST_ASSERT_EQUAL_MESSAGE(r.body, logo::waitsForMotion(r.kind), "body");
 }
 
+// Task 2: the table gives today's row for every kind.
+void test_the_trait_table_is_today_s_six_lists() {
+  for (const Row& r : kToday) {
+    const logo::ActTraits& t = logo::traits(r.kind);
+    TEST_ASSERT_EQUAL_MESSAGE(r.body, t.body, "body");
+    TEST_ASSERT_EQUAL_MESSAGE(r.carried, t.carried, "carried");
+    TEST_ASSERT_EQUAL_MESSAGE(r.counted, t.counted, "counted");
+    TEST_ASSERT_EQUAL_MESSAGE(r.main_only, t.main_only, "main_only");
+    TEST_ASSERT_EQUAL_MESSAGE(r.sim_body, t.sim_body, "sim_body");
+    TEST_ASSERT_EQUAL_MESSAGE(r.timed, t.timed, "timed");
+  }
+}
+
+// Review Focus 2: a skill sends a HOLD first; the sim must not refuse it as a body word.
+void test_hold_is_carried_but_not_a_sim_body_word() {
+  TEST_ASSERT_TRUE(logo::traits(ActKind::kHold).carried);
+  TEST_ASSERT_FALSE(logo::traits(ActKind::kHold).sim_body);
+  TEST_ASSERT_TRUE(logo::traits(ActKind::kGo).sim_body);
+}
+
+// F8: one set of question limits, the runner's and the hub's.
+void test_the_question_limits_are_one() {
+  TEST_ASSERT_EQUAL_UINT32(300, logo::kAskMs);
+  TEST_ASSERT_EQUAL_UINT32(1000, logo::kMapAskMs);
+}
+
+// F11: one conversion - 900 at the centre, right and up the smaller angles, in 0.1 deg.
+void test_cam_servo_conversion() {
+  TEST_ASSERT_EQUAL_INT32(900, core::camServoDd(0));
+  TEST_ASSERT_EQUAL_INT32(0, core::camServoDd(900));
+  TEST_ASSERT_EQUAL_INT32(1100, core::camServoDd(-200));
+  TEST_ASSERT_EQUAL_INT32(-50, core::camServoDd(950));  // the caller refuses (page) or clamps (Logo)
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_the_rows_are_in_kind_order);
   RUN_TEST(test_waits_for_motion_is_today_s_body);
+  RUN_TEST(test_the_trait_table_is_today_s_six_lists);
+  RUN_TEST(test_hold_is_carried_but_not_a_sim_body_word);
+  RUN_TEST(test_the_question_limits_are_one);
+  RUN_TEST(test_cam_servo_conversion);
   return UNITY_END();
 }

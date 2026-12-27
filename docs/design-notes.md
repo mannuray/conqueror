@@ -5497,3 +5497,4 @@ Branch `dev-2`, each with a test seen failing first.
   virtual time - `today.yaml --library off -j 4` 105 s (real time ~45 min), 41 of 42 as expected, 0 touches,
   0 slow ticks, a second round identical case by case; the virtual deadman 7052 at 302 virtual ms. The real-time
   path (`--clock real`, `host_link.py`) unchanged for soak runs. Nothing flashed.
+- Plan K6 merged into main 2026-12-27 (owner: "yes"). No tank check needed; the sim compare round for K1-K5 is now this virtual round (2026-12-27-virtual-today).

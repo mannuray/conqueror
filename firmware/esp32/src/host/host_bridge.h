@@ -33,6 +33,7 @@ bool bridgeSetLibrary(bool on);  // the developer switch (R37.1): false when the
 bool bridgeEngineReady();  // the engine's hello came and its things list is in
 bool bridgeBodyReady();  // the Uno said hello and its telemetry flows (a run before is refused BODY_OFFLINE)
 bool bridgeRunning();
+void bridgeStepClock(bool on);  // --step (R37.6): the bridge's microsecond clock from the step clock
 HostBody& bridgeBody();
 // R39.2: the hooks the wiring set, for the test that pins it (every slot set, the drive gate in place).
 struct WiringView {

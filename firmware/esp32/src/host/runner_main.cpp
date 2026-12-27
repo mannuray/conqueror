@@ -3,7 +3,12 @@
 // this run's page on fd 2 as JSON lines on stdin / stdout (host_link.py relays fd 1 to the engine's socket). The
 // last line is the run's end: {"fd":0,"end":{"code":N,"s":S,"line":L}}.
 //
-//   cq-logo-run --program FILE [--library off] [--stop-cm 10] [--wait-engine-s 10]
+//   cq-logo-run --program FILE [--library off] [--stop-cm 10] [--wait-engine-s 10] [--step]
+//
+// --step (bridge LLD R37.6, Plan K6): the engine owns the time. The runner says {"fd":0,"step":1,"at_ms":T}, then
+// reads stdin blocking: a frame is taken at the runner's current time; {"fd":0,"to_ms":T} runs 2 ms steps up to T,
+// stopping after the first step that sent the engine a frame, and answers {"fd":0,"at_ms":now}. The end line
+// carries "at_ms" too. Without --step: today's runner on steady_clock (host_link.py).
 //   cq-logo-run --check FILE [--library off] [--things ball,cup]   (Plan T1: the tank's check reply, exit 0 / 1)
 #include <poll.h>
 #include <stdio.h>
@@ -16,6 +21,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "fakes/fake_ports.h"
 #include "host/host_bridge.h"
@@ -28,18 +34,28 @@ namespace {
 constexpr int kEngine = 1;
 constexpr int kPage = 2;
 
+bool g_step = false;          // --step: the engine moves the time
+uint32_t g_step_ms = 1000;    // the step clock (the real one starts at 1000 too)
+bool g_engine_out = false;    // a frame to the engine since the step began
+
 uint32_t nowMs() {
+  if (g_step) return g_step_ms;
   static const auto t0 = std::chrono::steady_clock::now();
   return static_cast<uint32_t>(
       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count() + 1000);
 }
 
-void emit(int fd, const std::string& text) { std::cout << StdioLink::format(fd, text) << "\n" << std::flush; }
+void emit(int fd, const std::string& text) {
+  if (fd == kEngine) g_engine_out = true;
+  std::cout << StdioLink::format(fd, text) << "\n" << std::flush;
+}
 
 [[noreturn]] void end(int code, double s, int line, const char* why) {
   std::cout << "{\"fd\":0,\"end\":{\"code\":" << code << ",\"s\":" << s << ",\"line\":" << line;
   if (why != nullptr) std::cout << ",\"why\":" << StdioLink::quote(why);
-  std::cout << "}}\n" << std::flush;
+  std::cout << "}";
+  if (g_step) std::cout << ",\"at_ms\":" << g_step_ms;
+  std::cout << "}\n" << std::flush;
   exit(0);
 }
 
@@ -81,18 +97,25 @@ struct Args {
   std::string program, library = "off", check, things = "ball";
   int stop_cm = 10;
   double wait_engine_s = 10.0;
+  bool step = false;
 };
 
 Args parseArgs(int argc, char** argv) {
   Args a;
-  for (int i = 1; i + 1 < argc; i += 2) {
-    const std::string k = argv[i];
-    if (k == "--program") a.program = argv[i + 1];
-    if (k == "--library") a.library = argv[i + 1];
-    if (k == "--stop-cm") a.stop_cm = atoi(argv[i + 1]);
-    if (k == "--wait-engine-s") a.wait_engine_s = atof(argv[i + 1]);
-    if (k == "--check") a.check = argv[i + 1];
-    if (k == "--things") a.things = argv[i + 1];
+  std::vector<std::string> pairs;  // the flag that takes no value out first
+  for (int i = 1; i < argc; ++i) {
+    if (strcmp(argv[i], "--step") == 0) a.step = true;
+    else pairs.emplace_back(argv[i]);
+  }
+  for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
+    const std::string& k = pairs[i];
+    const char* v = pairs[i + 1].c_str();
+    if (k == "--program") a.program = v;
+    if (k == "--library") a.library = v;
+    if (k == "--stop-cm") a.stop_cm = atoi(v);
+    if (k == "--wait-engine-s") a.wait_engine_s = atof(v);
+    if (k == "--check") a.check = v;
+    if (k == "--things") a.things = v;
   }
   return a;
 }
@@ -179,26 +202,71 @@ int checkOnly(const Args& a) {
   return ok ? 0 : 1;
 }
 
+namespace {
+
+struct Run {
+  uint32_t t0 = 0, started = 0, last_ping = 0;
+};
+
+// One 2 ms loop of the bridge at `now`: the program starts once the engine and the body are in.
+void loopOnce(Run& r, const Args& a, const std::string& src, uint32_t now) {
+  const bool engine_in = cq::host::bridgeEngineReady() || now - r.t0 >= a.wait_engine_s * 1000;
+  if (r.started == 0 && engine_in && cq::host::bridgeBodyReady()) r.started = start(src, now);
+  if (now - r.last_ping >= 1000) {  // the page stays alive (the bridge closes a client silent for 3 s)
+    r.last_ping = now;
+    cq::host::bridgeText(kPage, "{\"t\":\"ping\",\"t0\":0}", now);
+  }
+  cq::host::bridgeStep(now);
+  flush(r.started == 0 ? 0.0 : (now - r.started) / 1000.0);
+}
+
+// {"fd":0,"to_ms":T}: T, or -1 when the line is not one.
+int64_t stepTarget(const std::string& line) {
+  if (line.find("\"fd\":0") == std::string::npos) return -1;
+  const size_t at = line.find("\"to_ms\":");
+  return at == std::string::npos ? -1 : strtoll(line.c_str() + at + 8, nullptr, 10);
+}
+
+// --step: the engine moves the time (R37.6).
+[[noreturn]] void stepMode(const Args& a, const std::string& src) {
+  g_step = true;
+  std::cout << "{\"fd\":0,\"step\":1,\"at_ms\":" << g_step_ms << "}\n" << std::flush;
+  Run r;
+  r.t0 = r.last_ping = g_step_ms;
+  begin(a, r.t0);
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    const int64_t to = stepTarget(line);
+    if (to < 0) {
+      fromHostLink(line);
+      continue;
+    }
+    g_engine_out = false;
+    while (static_cast<int64_t>(g_step_ms) < to && !g_engine_out) {
+      g_step_ms += 2;
+      loopOnce(r, a, src, g_step_ms);
+    }
+    std::cout << "{\"fd\":0,\"at_ms\":" << g_step_ms << "}\n" << std::flush;
+  }
+  end(-1, 0, 0, "host link closed");
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
   const Args a = parseArgs(argc, argv);
   if (!a.check.empty()) return checkOnly(a);
   std::string src;
   if (!readProgram(a, src)) return 2;
-  const uint32_t t0 = nowMs();
-  begin(a, t0);
+  cq::host::bridgeStepClock(a.step);
+  if (a.step) stepMode(a, src);
+  Run r;
+  r.t0 = r.last_ping = nowMs();
+  begin(a, r.t0);
   std::string buf;
-  uint32_t started = 0, last_ping = t0;
   for (;;) {
     readStdin(buf);
-    const uint32_t now = nowMs();
-    const bool engine_in = cq::host::bridgeEngineReady() || now - t0 >= a.wait_engine_s * 1000;
-    if (started == 0 && engine_in && cq::host::bridgeBodyReady()) started = start(src, now);
-    if (now - last_ping >= 1000) {  // the page stays alive (the bridge closes a client silent for 3 s)
-      last_ping = now;
-      cq::host::bridgeText(kPage, "{\"t\":\"ping\",\"t0\":0}", now);
-    }
-    cq::host::bridgeStep(now);
-    flush(started == 0 ? 0.0 : (now - started) / 1000.0);
+    loopOnce(r, a, src, nowMs());
     usleep(2000);
   }
 }

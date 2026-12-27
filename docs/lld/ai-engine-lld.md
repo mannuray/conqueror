@@ -6655,7 +6655,7 @@ the "never towards them" check).
   tried_again`. Left: the end messages ("no way past", "no way to run", ...) are not pinned (the pin records
   no detail; checked by reading).
 
-## 40. What `/ai` says, word by word, and typed skill notes (Spec 14 item 4; design-notes §323 — draft for the owner; Plan K4)
+## 40. What `/ai` says, word by word, and typed skill notes (Spec 14 item 4; design-notes §323 — approved 2026-12-27; Plan K4)
 
 ### 40.1 Why
 - **The sentence is wrong for most words (review engine-domain A1).** `thinking._thought` and `why_lines`

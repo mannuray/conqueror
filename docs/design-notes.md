@@ -5436,7 +5436,7 @@ Branch `dev-2`, each with a test seen failing first.
   tank check needed; the pending ESCAPE floor check with an adult runs the merged code.
 - Plan K3 merged into main 2026-12-27 (owner: "yes"). No tank check needed; the pending ESCAPE floor check with an adult runs this code.
 
-## 323. Plan K4: what `/ai` says, word by word, and typed skill notes (Spec 14 item 4) - draft for the owner 2026-12-27
+## 323. Plan K4: what `/ai` says, word by word, and typed skill notes (Spec 14 item 4) - approved 2026-12-27 (owner: "yes", incl. the sentences and the page line)
 - **Found while planning:** not only FACE / ESCAPE / FOLLOW say "I'm exploring the room." - WANDER and every
   move word (GOTO*, APPROACH, SPIN, LOOKSTILL, CHECK) fall into the same `else` (`thinking.py`). The page's
   second line says "Ready for a job" whenever the status has no thing, so also during every game.

@@ -215,8 +215,8 @@ bool bridgeRunning() { return P->logo.running(); }
 void bridgeStepClock(bool on) { g_step_clock = on; }
 HostBody& bridgeBody() { return P->body; }
 WiringView bridgeWiring() {
-  return {&P->game.hooks(), &P->logo.hooks(), &P->router.gameHooks(), &P->motion.hooks(), &P->settings.hooks(),
-          &P->events.sinks(), P->link.hasDriveGate()};
+  return {&P->game.hooks(),     &P->logo.hooks(),   &P->router.gameHooks(), &P->motion.hooks(),
+          &P->settings.hooks(), &P->events.sinks(), P->link.hasDriveGate(), &P->logo.leasePort()};
 }
 
 }  // namespace host

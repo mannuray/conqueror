@@ -329,10 +329,13 @@ void aiHooks() {
     return true;
   };
   h.cpm = [] { return static_cast<uint16_t>(7514); };
-  h.start_skill = [](int, int32_t, uint32_t, core::BridgeReason&) { return true; };
-  h.end_skill = [](core::EndReason, uint32_t) {};
   g_hooks = h;
   logoc->setHooks(h);
+  app::LeasePort lp;  // Plan K7 (R41): the lease's parts
+  lp.start_drive = [](int, int32_t, uint32_t, core::BridgeReason&) { return true; };
+  lp.end_drive = [](core::EndReason, uint32_t) {};
+  lp.escaping = [](bool) {};
+  logoc->setLeasePort(lp);
 }
 int32_t lastSkillId(int fd) {
   std::string m;
@@ -414,11 +417,14 @@ void test_skill_drive_under_a_live_lease_drives() {
   app::LogoController::Hooks h = g_hooks;
   h.claim = [](int fd, uint32_t now) { return drive->claim(fd, now); };
   h.keep = [](int fd, uint32_t now) { return owner->keepDriving(fd, now); };
-  h.start_skill = [](int fd, int32_t id, uint32_t now, core::BridgeReason& why) {
+  logoc->setHooks(h);
+  app::LeasePort lp;
+  lp.start_drive = [](int fd, int32_t id, uint32_t now, core::BridgeReason& why) {
     return motion->startSkill(fd, id, now, why);
   };
-  h.end_skill = [](core::EndReason why, uint32_t now) { motion->endSkill(why, now); };
-  logoc->setHooks(h);
+  lp.end_drive = [](core::EndReason why, uint32_t now) { motion->endSkill(why, now); };
+  lp.escaping = [](bool) {};
+  logoc->setLeasePort(lp);
   runAiProgram("WANDER 10", 200);
   logoc->tick(202);
   TEST_ASSERT_TRUE(motion->active());

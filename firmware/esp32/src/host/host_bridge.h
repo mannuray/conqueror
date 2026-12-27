@@ -44,6 +44,7 @@ struct WiringView {
   const app::SettingsController::Hooks* settings;
   const app::UnoEventRouter::Sinks* events;
   bool drive_gate;
+  const app::LeasePort* lease;  // Plan K7 (R41)
 };
 WiringView bridgeWiring();
 

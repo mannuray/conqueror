@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app/lease_session.h"
 #include "app/replies.h"
 #include "app/telemetry_publisher.h"
 #include "app/uno_channel.h"
@@ -45,12 +46,6 @@ class LogoController {
     bool (*uno_request)(const core::AckedOp& op) = nullptr;  // false: the queue is full (tried again next tick)
     uint16_t (*cpm)() = nullptr;
     void (*keep_go)(uint32_t now) = nullptr;  // LLD §22: a GO drives on while the program keeps it alive
-    // Plan Z2a (bridge LLD R26.4): a skill word's drive primitive under lease `id` (MotionController::startSkill)
-    // and the camera for the lease's holder (LinkOwner::setLeaseHolder). False with why as start_motion.
-    bool (*start_skill)(int fd, int32_t id, uint32_t now, core::BridgeReason& why) = nullptr;
-    // Every end of the lease: the skill's drive ends (a STOP while the program owns the body; kDone when the
-    // server finished it) and the holder loses the camera (LinkOwner::clearLeaseHolder).
-    void (*end_skill)(core::EndReason why, uint32_t now) = nullptr;
     // Plan G1 (bridge LLD R34): game mode. game_start: the run's checker flag; 0 to go, else the code it ends with
     // (7060 / 7061). game_ready: false while arming (the program waits). game_caught: CAUGHT?. game_end: the run
     // ended. game_backing: a backward move's length, before it starts (back_ok).
@@ -59,7 +54,6 @@ class LogoController {
     bool (*game_caught)() = nullptr;
     void (*game_end)(uint32_t now) = nullptr;
     void (*game_backing)(int16_t cm) = nullptr;
-    void (*game_escaping)(bool on) = nullptr;  // R34.16: an ESCAPE lease starts (true) / ends (false)
     uint8_t (*game_cap)() = nullptr;  // review I7: a game's moves at most this % (0: no game)
   };
   static constexpr uint32_t kSayPauseMs = 200;  // design-notes §102
@@ -70,6 +64,9 @@ class LogoController {
                  logo::Program& running, logo::Vm& vm, logo::Vm& launched)
       : m_out(out), m_log(log), m_link(link), m_tel(tel), m_prog(running), m_rc(vm, launched) {}
   void setHooks(const Hooks& h) { m_h = h; }
+  // Plan K7 (bridge LLD R41): the lease's own parts - its drive, its holder, ESCAPE's mark (LeaseSession).
+  void setLeasePort(const LeasePort& p) { m_lease.setPort(p); }
+  const LeasePort& leasePort() const { return m_lease.port(); }  // R39.2: the wiring pin test
   const Hooks& hooks() const { return m_h; }  // R39.2: the wiring pin test
   void onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_t now);  // logo_run
   void onStep(int fd, int32_t id);
@@ -80,7 +77,10 @@ class LogoController {
   void onUnoAlarm(logo::RunEvent e, uint32_t now);  // battery critical, tilted / lifted
   void onUnoDone(uint8_t status, uint32_t now);      // the answer to the program's request (UnoChannel)
   // Plan Z2a: the link task's SkillHub (its questions, the lease, its deadman - tick() runs hub->tick each loop).
-  void setSkillHub(core::SkillHub* hub) { m_hub = hub; }
+  void setSkillHub(core::SkillHub* hub) {
+    m_hub = hub;
+    m_lease.setHub(hub);
+  }
   // The list pool programs build their lists in (Tank Logo LLD §28.3; Plan N10: PSRAM on the tank, null: 7035).
   void setListPool(logo::ListPool* pool) {
     m_lists = pool;
@@ -119,7 +119,6 @@ class LogoController {
   void toEngine(size_t len);  // a setting / skill_run to the server, when there is one
   void startSkill(const logo::Action& a, uint32_t now);
   void refused(core::BridgeReason why, uint32_t now);
-  void endLease(bool tell, core::LeaseEnd why, core::EndReason motion, uint32_t now);
   void skillPrimitiveEnded(const core::PrimitiveEnd& e, uint32_t now);
   void tickHub(uint32_t now);
   // logo_actions.cpp
@@ -156,7 +155,7 @@ class LogoController {
   uint8_t m_go_speed = 40;
   core::SkillHub* m_hub = nullptr;
   uint16_t m_run = 0;  // counts up at every run (skill_run, the engine's run frame)
-  int32_t m_skill_id = -1;  // the live lease (-1: none); cleared before anything that can call back in
+  LeaseSession m_lease{m_out};  // the live lease: started and ended only through it (R41)
 };
 
 }  // namespace app

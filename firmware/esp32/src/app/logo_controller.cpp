@@ -48,7 +48,7 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
   m_odo.start(s.fast.enc_l, s.fast.enc_r, s.fast.yaw, m_h.cpm());  // first: the run's telemetry carries its pose
   if (!m_rc.start(m_prog, cfg, telem(), now)) return m_out.nack(fd, id, core::BridgeReason::kCheckAgain);
   m_running = true;
-  m_skill_id = -1;
+  m_lease.reset();
   ++m_run;  // the engine's next pose is this run's origin (Tank Logo LLD §29.5) - sent while a server is connected
   if (m_hub != nullptr) toEngine(core::jsonSkillRun(m_out.buf(), m_out.cap(), m_run));
   m_fd = fd;
@@ -66,25 +66,25 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
 }
 
 // Caught (bridge LLD R34): a running skill word ends "caught" - the lease, then the runner (G3 final review C1:
-// endLease alone left the runner waiting for a skill end that its cleared lease id dropped). Not an error.
+// ending the lease alone left the runner waiting for a skill end that its cleared lease id dropped). Not an error.
 void LogoController::onCaught(uint32_t now) {
   if (!m_running) return;
-  const bool skill = m_skill_id >= 0;
-  endLease(true, core::LeaseEnd::kCaught, core::EndReason::kDone, now);
+  const bool skill = m_lease.live();
+  m_lease.end({true, core::LeaseEnd::kCaught, core::EndReason::kDone}, now);
   if (skill && m_running) handle(m_rc.onSkillEnd(logo::SkillEnd::kCaught, now), now);
 }
 
 // Kept away (design-notes §240): the keep-out ended a skill's move after a long hold - the word ends normally, as a
 // move's would (left alone, the lease ran out: a false 7052).
 void LogoController::onKeptAway(uint32_t now) {
-  if (!m_running || m_skill_id < 0) return;
-  endLease(true, core::LeaseEnd::kEnded, core::EndReason::kDone, now);
+  if (!m_running || !m_lease.live()) return;
+  m_lease.end({true, core::LeaseEnd::kEnded, core::EndReason::kDone}, now);
   if (m_running) handle(m_rc.onSkillEnd(logo::SkillEnd::kDone, now), now);
 }
 
 bool LogoController::gameWired() const {
   return m_h.game_start != nullptr && m_h.game_ready != nullptr && m_h.game_caught != nullptr &&
-         m_h.game_end != nullptr && m_h.game_backing != nullptr && m_h.game_escaping != nullptr &&
+         m_h.game_end != nullptr && m_h.game_backing != nullptr && m_lease.port().escaping != nullptr &&
          m_h.game_cap != nullptr;
 }
 
@@ -100,7 +100,7 @@ void LogoController::onStep(int fd, int32_t id) {
 
 void LogoController::onStop(int fd, int32_t id, uint32_t now) {  // from any page (LLD §20.4)
   if (!m_running) return m_out.nack(fd, id, core::BridgeReason::kNotRunning);
-  endLease(true, core::LeaseEnd::kStop, core::EndReason::kStop, now);
+  m_lease.end({true, core::LeaseEnd::kStop, core::EndReason::kStop}, now);
   handle(m_rc.onEvent(logo::RunEvent::kLogoStop), now);
   m_out.ack(fd, id);
 }
@@ -189,7 +189,7 @@ void LogoController::handle(const logo::RunOut& o, uint32_t now) {
 void LogoController::finish(const logo::RunOut& o, uint32_t now) {
   if (!m_running) return;
   m_running = false;
-  endLease(true, core::LeaseEnd::kEnded, core::EndReason::kCancelled, now);  // the rest of the ways a lease ends
+  m_lease.end({true, core::LeaseEnd::kEnded, core::EndReason::kCancelled}, now);  // the rest of the ways a lease ends
   m_h.stop_tank(m_h.keep(m_fd, now) == core::Decision::kSend, now);  // never STOP a new driver
   m_h.release(m_fd, now);
   m_out.all(core::jsonLogoEnded(m_out.buf(), m_out.cap(), m_tel.nextEventSeq(), m_tel.tankMs(), o.code, o.end_line,

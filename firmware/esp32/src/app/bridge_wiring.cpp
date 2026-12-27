@@ -95,7 +95,6 @@ void wireLogoGame(LogoController::Hooks& h) {  // R34: the run's game mode
   h.game_caught = [] { return P.game->caught(); };
   h.game_end = [](uint32_t now) { P.game->onRunEnd(now); };
   h.game_backing = [](int16_t cm) { P.game->backing(cm); };
-  h.game_escaping = [](bool on) { P.game->escaping(on); };  // R34.16
   h.game_cap = [] { return P.game->gameCap(); };
 }
 
@@ -115,18 +114,21 @@ void wireLogo() {
   h.uno_request = [](const core::AckedOp& op) { return P.uno->request(op); };
   h.cpm = [] { return P.motion->cpm(); };
   h.keep_go = [](uint32_t now) { P.motion->keepLogoGo(now); };
-  // Plan Z2a (bridge LLD R26.4): the skill's drive under the lease; the holder may move the camera until it ends.
-  h.start_skill = [](int fd, int32_t id, uint32_t now, core::BridgeReason& why) {
+  wireLogoGame(h);
+  P.logo->setHooks(h);
+  // Plan Z2a (bridge LLD R26.4, R41): the skill's drive under the lease; the holder may move the camera until it ends.
+  app::LeasePort lp;
+  lp.start_drive = [](int fd, int32_t id, uint32_t now, core::BridgeReason& why) {
     if (!P.motion->startSkill(fd, id, now, why)) return false;
     P.owner->setLeaseHolder(P.skills->server());
     return true;
   };
-  h.end_skill = [](core::EndReason why, uint32_t now) {
+  lp.end_drive = [](core::EndReason why, uint32_t now) {
     P.owner->clearLeaseHolder();
     P.motion->endSkill(why, now);  // a STOP while the program's phone owns the body; nothing if it already ended
   };
-  wireLogoGame(h);
-  P.logo->setHooks(h);
+  lp.escaping = [](bool on) { P.game->escaping(on); };  // R34.16
+  P.logo->setLeasePort(lp);
   P.logo->setSkillHub(P.skills);
   P.uno->setLogoDone([](uint8_t status) { P.logo->onUnoDone(status, H.now_ms()); });
 }

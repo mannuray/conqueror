@@ -1,6 +1,6 @@
 // LogoController: the AI words (Plan Z2a, bridge LLD R26.4, Tank Logo LLD §24.2, §29) - questions and skills through
 // the SkillHub, AREA / LOOKFOR to the engine, and every end of the drive lease. Every end of a live lease goes through
-// endLease() once: the hub forgets it, skill_end tells the server why (unless it ended the skill itself or is gone),
+// the lease session's end() once (R41): the hub forgets it, skill_end tells the server why (unless it ended the skill itself or is gone),
 // the skill's drive stops and the holder loses the camera. Stale answers / ends are the hub's to spot (by id + fd).
 #include "app/logo_controller.h"
 #include "logo/words.h"
@@ -77,29 +77,7 @@ void LogoController::startSkill(const logo::Action& a, uint32_t now) {
   hold.kind = logo::ActKind::kHold;
   core::BridgeReason why = core::BridgeReason::kBodyOffline;
   m_h.start_motion(m_fd, hold, now, why);  // never refused
-  const int32_t id = m_hub->newId();
-  if (!m_h.start_skill(m_fd, id, now, why)) return refused(why, now);
-  int32_t replaced = -1;
-  m_hub->start(id, now, &replaced);
-  if (replaced >= 0) {  // never while every end goes through endLease - but a lease is never replaced silently
-    m_out.to(m_hub->server(), core::jsonSkillEnd(m_out.buf(), m_out.cap(), replaced, core::LeaseEnd::kEnded));
-  }
-  m_skill_id = id;
-  if (a.skill == logo::SkillKind::kEscape && m_h.game_escaping != nullptr) m_h.game_escaping(true);  // R34.16
-  m_out.to(m_hub->server(), core::jsonSkillStart(m_out.buf(), m_out.cap(), id, a, m_run));
-}
-
-// The one way a live lease ends. tell: send skill_end (false when the server ended the skill or is gone).
-void LogoController::endLease(bool tell, core::LeaseEnd why, core::EndReason motion, uint32_t now) {
-  if (m_skill_id < 0) return;
-  const int32_t id = m_skill_id;
-  m_skill_id = -1;  // first: the skill's own end calls back into onPrimitiveEnd
-  if (m_h.game_escaping != nullptr) m_h.game_escaping(false);  // R34.16: any lease's end
-  if (m_hub != nullptr) {
-    if (m_hub->leaseId() == id) m_hub->endLease();
-    if (tell) m_out.to(m_hub->server(), core::jsonSkillEnd(m_out.buf(), m_out.cap(), id, why));
-  }
-  if (m_h.end_skill != nullptr) m_h.end_skill(motion, now);
+  if (!m_lease.start({m_fd, &a, m_run}, now, why)) return refused(why, now);
 }
 
 void LogoController::onSkillAnswer(int fd, int32_t id, int32_t value, uint32_t now) {
@@ -116,42 +94,42 @@ void LogoController::onSkillList(int fd, int32_t id, const core::WireList& wl, u
 }
 
 void LogoController::onSkillEnd(int fd, int32_t id, logo::SkillEnd e, uint32_t now, const logo::MoveEnd& m) {
-  if (m_running && m_hub != nullptr && id != m_skill_id && m_hub->answerFor(fd, id, now)) {  // a question's (I2)
+  if (m_running && m_hub != nullptr && id != m_lease.id() && m_hub->answerFor(fd, id, now)) {  // a question's (I2)
     m_hub->clearAsk();
     handle(m_rc.onAskFailed(e, now), now);
     return;
   }
-  if (!m_running || m_hub == nullptr || id != m_skill_id || !m_hub->endFor(fd, id)) return;
-  endLease(false, core::LeaseEnd::kEnded,
-           e == logo::SkillEnd::kDone ? core::EndReason::kDone : core::EndReason::kCancelled, now);
+  if (!m_running || m_hub == nullptr || id != m_lease.id() || !m_hub->endFor(fd, id)) return;
+  const core::EndReason motion = e == logo::SkillEnd::kDone ? core::EndReason::kDone : core::EndReason::kCancelled;
+  m_lease.end({false, core::LeaseEnd::kEnded, motion}, now);
   handle(m_rc.onSkillEnd(e, now, m), now);
 }
 
 void LogoController::onClientClose(int fd, uint32_t now) {
   if (m_hub == nullptr || fd < 0 || fd != m_hub->server()) return;
   const int32_t lease = m_hub->onClose(fd);  // also drops its question; its things empty at the next commit
-  if (lease < 0 || lease != m_skill_id || !m_running) return;
-  endLease(false, core::LeaseEnd::kEnded, core::EndReason::kCancelled, now);
+  if (lease < 0 || lease != m_lease.id() || !m_running) return;
+  m_lease.end({false, core::LeaseEnd::kEnded, core::EndReason::kCancelled}, now);
   handle(m_rc.onSkillEnd(logo::SkillEnd::kStale, now), now);  // 7052
 }
 
 void LogoController::onMotionEvent(core::MotionEvent e, uint32_t now) {
   if (!m_running) return;
-  endLease(true, leaseEndOf(e), core::EndReason::kCancelled, now);  // nothing without a live lease
+  m_lease.end({true, leaseEndOf(e), core::EndReason::kCancelled}, now);  // nothing without a live lease
   handle(m_rc.onMotionEvent(e), now);
 }
 
-// A skill's drive primitive ended. Only the live lease's: our own endLease() cleared m_skill_id before it. STOP /
+// A skill's drive primitive ended. Only the live lease's: the lease session's end() cleared its id before it. STOP /
 // cancel wait for the MotionEvent behind them (MotionController::end sends it next: page / owner / stop); if none
 // came, the server's frames are refused from now on and the hub's deadman ends the lease.
 void LogoController::skillPrimitiveEnded(const core::PrimitiveEnd& e, uint32_t now) {
-  if (!m_running || m_skill_id < 0 || e.id != m_skill_id) return;
+  if (!m_running || !m_lease.live() || e.id != m_lease.id()) return;
   if (e.reason == core::EndReason::kDone || e.reason == core::EndReason::kCancelled ||
       e.reason == core::EndReason::kStop) {
     return;
   }
   const SkillDriveEnd& row = kBySkillDrive[static_cast<uint8_t>(e.reason)];
-  endLease(true, row.why, e.reason, now);
+  m_lease.end({true, row.why, e.reason}, now);
   handle(row.by_skill_end ? m_rc.onSkillEnd(row.skill, now) : m_rc.onMotionEvent(row.event), now);
 }
 
@@ -159,8 +137,8 @@ void LogoController::skillPrimitiveEnded(const core::PrimitiveEnd& e, uint32_t n
 void LogoController::tickHub(uint32_t now) {
   if (m_hub == nullptr) return;
   const int32_t lapsed = m_hub->tick(now);
-  if (lapsed >= 0 && lapsed == m_skill_id && m_running) {
-    endLease(true, core::LeaseEnd::kDeadman, core::EndReason::kDeadman, now);
+  if (lapsed >= 0 && lapsed == m_lease.id() && m_running) {
+    m_lease.end({true, core::LeaseEnd::kDeadman, core::EndReason::kDeadman}, now);
     handle(m_rc.onSkillEnd(logo::SkillEnd::kStale, now), now);
   }
   const int server = m_hub->server();

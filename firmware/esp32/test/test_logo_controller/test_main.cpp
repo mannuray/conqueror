@@ -62,8 +62,8 @@ int g_game_ends = 0;
 int16_t g_game_backing = 0;
 int g_game_escaping = -1;  // R34.16: the last escaping hook (-1 never called)
 uint8_t (*g_game_cap_fn)() = nullptr;
-// Plan K7 pins: the order of every hook a lease's start and end calls (S start_skill, E<why>/<skill_ends sent>
-// end_skill, X escaping, T stop_tank, R release, G game_end).
+// Plan K7 pins: the order of every hook a lease's start and end calls (S start_drive, E<why>/<skill_ends sent>
+// end_drive, X escaping, T stop_tank, R release, G game_end).
 std::string g_trace;
 
 void unoSends(const uint8_t* f, size_t n, uint32_t now) { link->onUartBytes(f, n, now); }
@@ -114,25 +114,6 @@ LogoController::Hooks allHooks() {
   };
   h.cpm = [] { return static_cast<uint16_t>(7514); };
   h.keep_go = [](uint32_t) { ++g_go_keeps; };
-  h.start_skill = [](int fd, int32_t id, uint32_t, core::BridgeReason& why) {
-    g_trace += "S ";
-    ++g_skill_starts;
-    g_skill_fd = fd;
-    g_skill_id = id;
-    why = g_skill_why;
-    return g_skill_ok;
-  };
-  h.end_skill = [](core::EndReason why, uint32_t now) {  // as the motion layer: the skill's end comes back at once
-    g_trace += "E" + std::to_string(static_cast<int>(why)) + "/" +
-               std::to_string(fakes::countTo(kServer, "\"t\":\"skill_end\"")) + " ";
-    ++g_skill_ends;
-    g_skill_end_why = why;
-    core::PrimitiveEnd e;
-    e.kind = core::PrimKind::kSkill;
-    e.reason = why;
-    e.id = g_skill_id;
-    lc->onPrimitiveEnd(e, now);
-  };
   h.game_start = [](bool game, uint32_t) {
     g_game_seen = game;
     return g_game_refuse;
@@ -144,15 +125,39 @@ LogoController::Hooks allHooks() {
     ++g_game_ends;
   };
   h.game_backing = [](int16_t cm) { g_game_backing = cm; };
-  h.game_escaping = [](bool on) {
+  h.game_cap = [] { return g_game_cap_fn != nullptr ? g_game_cap_fn() : static_cast<uint8_t>(0); };
+  return h;
+}
+app::LeasePort leasePort() {  // Plan K7: the lease's parts, as the motion layer and game mode do them
+  app::LeasePort h;
+  h.start_drive = [](int fd, int32_t id, uint32_t, core::BridgeReason& why) {
+    g_trace += "S ";
+    ++g_skill_starts;
+    g_skill_fd = fd;
+    g_skill_id = id;
+    why = g_skill_why;
+    return g_skill_ok;
+  };
+  h.end_drive = [](core::EndReason why, uint32_t now) {  // as the motion layer: the skill's end comes back at once
+    g_trace += "E" + std::to_string(static_cast<int>(why)) + "/" +
+               std::to_string(fakes::countTo(kServer, "\"t\":\"skill_end\"")) + " ";
+    ++g_skill_ends;
+    g_skill_end_why = why;
+    core::PrimitiveEnd e;
+    e.kind = core::PrimKind::kSkill;
+    e.reason = why;
+    e.id = g_skill_id;
+    lc->onPrimitiveEnd(e, now);
+  };
+  h.escaping = [](bool on) {
     g_trace += on ? "X1 " : "X0 ";
     g_game_escaping = on ? 1 : 0;
   };
-  h.game_cap = [] { return g_game_cap_fn != nullptr ? g_game_cap_fn() : static_cast<uint8_t>(0); };
   return h;
 }
 void hooks() {
   lc->setHooks(allHooks());
+  lc->setLeasePort(leasePort());
   lc->setSkillHub(&g_hub);
 }
 
@@ -1011,7 +1016,6 @@ void test_a_game_program_without_its_game_hooks_is_refused_7060() {
       [](LogoController::Hooks& h) { h.game_caught = nullptr; },
       [](LogoController::Hooks& h) { h.game_end = nullptr; },
       [](LogoController::Hooks& h) { h.game_backing = nullptr; },
-      [](LogoController::Hooks& h) { h.game_escaping = nullptr; },
       [](LogoController::Hooks& h) { h.game_cap = nullptr; },
   };
   for (auto cut : unwire) {
@@ -1025,6 +1029,15 @@ void test_a_game_program_without_its_game_hooks_is_refused_7060() {
     TEST_ASSERT_EQUAL(0, g_motions.size());
     TEST_ASSERT_TRUE(sent(4, "7060"));
   }
+  setUp();  // Plan K7: ESCAPE's mark is the lease's now - unwired, a game program is still refused
+  app::LeasePort lp = leasePort();
+  lp.escaping = nullptr;
+  lc->setLeasePort(lp);
+  run("IF CAUGHT? [ BEEP ] FD 10");
+  ticks(2);
+  TEST_ASSERT_FALSE(lc->running());
+  TEST_ASSERT_EQUAL(0, g_motions.size());
+  TEST_ASSERT_TRUE(sent(4, "7060"));
 }
 
 void test_a_non_game_program_runs_without_the_game_hooks() {
@@ -1034,9 +1047,11 @@ void test_a_non_game_program_runs_without_the_game_hooks() {
   h.game_caught = nullptr;
   h.game_end = nullptr;
   h.game_backing = nullptr;
-  h.game_escaping = nullptr;
   h.game_cap = nullptr;
   lc->setHooks(h);
+  app::LeasePort lp = leasePort();
+  lp.escaping = nullptr;
+  lc->setLeasePort(lp);
   run("FD 10");
   ticks(1);
   TEST_ASSERT_EQUAL(1, g_motions.size());

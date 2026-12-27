@@ -39,7 +39,8 @@ class RunnerPipe:
 
     @classmethod
     def for_program(cls, program: Path, library: str = "off", stop_cm: int = 10) -> RunnerPipe:
-        cmd = [str(RUNNER), "--program", str(program), "--library", library, "--stop-cm", str(stop_cm)]
+        cmd = [str(RUNNER), "--program", str(program.resolve()), "--library", library]
+        cmd += ["--stop-cm", str(stop_cm)]
         return cls([*cmd, "--step"])
 
     def start(self) -> None:

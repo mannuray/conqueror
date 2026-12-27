@@ -288,3 +288,16 @@ def test_a_virtual_case_runs(tmp_path: Path) -> None:
     row = compare.run_virtual_case(case, "off", compare.Round(tmp_path))
     assert row["code"] == 0 and row["why"] == "", row
     assert row["slow"] is not None and row["touches"] == 0
+
+
+def test_a_relative_out_folder_reaches_the_engine_whole(tmp_path: Path) -> None:
+    """compare.py runs from the repo top, the engine in ai-engine/: the paths it gets are absolute."""
+    here = Path.cwd()
+    os.chdir(tmp_path)
+    try:
+        case = compare.cases(compare.load_set(SET))[0]
+        cmd = compare.virtual_cmd(case, "off", 0, Path("out") / case.name)
+    finally:
+        os.chdir(here)
+    assert Path(cmd[cmd.index("--sim-program") + 1]).is_absolute()
+    assert Path(cmd[cmd.index("--record") + 1]).is_absolute()

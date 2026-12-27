@@ -102,6 +102,7 @@ def runs_for(clock: str, runs: int | None) -> int:
 
 
 def virtual_cmd(case: Case, version: str, seed: int, folder: Path) -> list[str]:
+    folder = folder.resolve()  # the engine runs in ai-engine/: whole paths
     cmd = [sys.executable, "-u", "-c", "from conqueror_ai.app.drive import main; main()", "serve", "--sim"]
     cmd += [case.room, "--sim-start", str(case.start), "--sim-thing", str(case.thing), "--seed", str(seed)]
     cmd += ["--clock", "virtual", "--sim-program", str(folder / "program.logo"), "--sim-library", version]

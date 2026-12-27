@@ -4,7 +4,6 @@ open floor is free. Nothing is grown into unseen space (design-notes §166)."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Hashable
 from typing import cast
 
@@ -14,6 +13,7 @@ from numpy.typing import NDArray
 
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.drive.cost_settings import CostSettings
+from conqueror_ai.domain.grid import Grid
 from conqueror_ai.domain.room_map import BoolArray, MapSnapshot
 
 __all__ = ["MAX_COST", "CostMap", "CostSettings"]
@@ -35,15 +35,16 @@ class CostMap:
         self.settings = s or CostSettings()
         self.n = snap.blocked.shape[0]
         self.cell_m = snap.cell_m
-        self.half_m = self.n * self.cell_m / 2
+        self.grid = Grid.of(self.n, self.cell_m)  # the one cell maths (Plan K5)
+        self.half_m = self.grid.half_m
         lethal = snap.blocked.copy()
         if ignore is not None:
             x, y, r = ignore
-            c = (np.arange(self.n) + 0.5) * self.cell_m - self.half_m
+            c = self.grid.centres(np.arange(self.n))
             lethal &= np.hypot(c[:, None] - x, c[None, :] - y) > r
         if area is not None:
             x, y, r = area
-            c = (np.arange(self.n) + 0.5) * self.cell_m - self.half_m
+            c = self.grid.centres(np.arange(self.n))
             lethal |= np.hypot(c[:, None] - x, c[None, :] - y) > r
         self.lethal: BoolArray = lethal
         self.seen: BoolArray = snap.seen
@@ -66,11 +67,11 @@ class CostMap:
         return cast("T", self._memo[key])
 
     def cell_of(self, x: float, y: float) -> tuple[int, int] | None:
-        ix, iy = math.floor((x + self.half_m) / self.cell_m), math.floor((y + self.half_m) / self.cell_m)
-        return (ix, iy) if 0 <= ix < self.n and 0 <= iy < self.n else None
+        ij = self.grid.cell(x, y)
+        return ij if self.grid.inside(*ij) else None
 
     def centre(self, ix: int, iy: int) -> tuple[float, float]:
-        return ((ix + 0.5) * self.cell_m - self.half_m, (iy + 0.5) * self.cell_m - self.half_m)
+        return self.grid.centre(ix, iy)
 
     def dist_m(self, x: float, y: float) -> float:
         """Metres to the nearest known obstacle (cell centre to cell centre); 0 outside the map."""
@@ -83,9 +84,7 @@ class CostMap:
 
     def cells(self, xy: FloatArray) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.bool_]]:
         """(..., 2) points -> their cells' i, j and whether inside the map (i, j are 0 where not)."""
-        ij = np.floor((xy + self.half_m) / self.cell_m).astype(np.int64)
-        inside = cast("NDArray[np.bool_]", np.all((ij >= 0) & (ij < self.n), axis=-1))
-        ij = cast("NDArray[np.int64]", np.where(inside[..., None], ij, 0))
+        ij, inside = self.grid.cells(xy)
         return ij[..., 0], ij[..., 1], inside
 
     def dist_many(self, xy: FloatArray) -> FloatArray:
@@ -98,8 +97,7 @@ class CostMap:
     ) -> FloatArray:
         """The centres of known obstacles' cells (and the map's edge) in this box, (M, 2); skip_driven: not
         low marks where the tank's body has been (the ways out backing up, LLD §25.10; never a high one)."""
-        lo = np.floor((np.array([x0, y0]) + self.half_m) / self.cell_m).astype(np.int64)
-        hi = np.floor((np.array([x1, y1]) + self.half_m) / self.cell_m).astype(np.int64)
+        lo, hi = self.grid.floors([x0, y0]), self.grid.floors([x1, y1])
         lo, hi = np.maximum(lo, -1), np.minimum(hi, self.n)
         sub = self._pad[lo[0] + 1 : hi[0] + 2, lo[1] + 1 : hi[1] + 2]
         ij = np.argwhere(sub) + lo
@@ -109,7 +107,7 @@ class CostMap:
             i, j = ij[inside, 0], ij[inside, 1]
             keep[inside] = ~self.driven[i, j] | self.high[i, j]
             ij = ij[keep]
-        return cast("FloatArray", (ij + 0.5) * self.cell_m - self.half_m)
+        return self.grid.centres(ij)
 
     def set_aside_ok(self, ix: int, iy: int) -> bool:
         """A mark the ways out may set aside: a low one only - a high mark is real (review I1)."""

@@ -55,6 +55,7 @@ class WordTalk:
     spent: str = "I've been going for {secs}."
     keep_when_done: bool = False
     done: str = "Done!"
+    failed: Mapping[str, str] = field(default_factory=dict[str, str])  # its own words for a failure reason
 
     def say(self, state: str | None) -> Say:
         return self.phases.get(state or "", self.run)
@@ -64,6 +65,7 @@ class WordTalk:
 
 
 PLAYING = "I've been playing for {secs}."
+GAME_FAILED = {"lost": "I lost sight of you."}  # a person is not a word: no "the thing" (review I2)
 GOING = Say("going", "busy", "I'm going there.")
 _FACE_LOOK = Say("looking", "curious", "Where are you? I'm looking for you.")
 _ESC_WATCH = Say("watching", "excited", "I'm watching you... come and get me!")
@@ -123,6 +125,7 @@ WORD_TALK: dict[str, WordTalk] = {
             "turn": "You moved, so I'm turning to you.",
         },
         spent=PLAYING,
+        failed=GAME_FAILED,
     ),
     "escape": WordTalk(
         "I want to stay away from you.",
@@ -146,6 +149,7 @@ WORD_TALK: dict[str, WordTalk] = {
             "search": "I lost you, so I'm looking round.",
         },
         spent=PLAYING,
+        failed=GAME_FAILED,
     ),
     "follow": WordTalk(
         "I want to follow you.",
@@ -163,6 +167,7 @@ WORD_TALK: dict[str, WordTalk] = {
             "follow": "You moved away, so I'm going after you.",
         },
         spent=PLAYING,
+        failed=GAME_FAILED,
     ),
 }
 
@@ -191,7 +196,8 @@ def _ended(talk: WordTalk, phase: str | None, result: str, t: str) -> Thought:
         return Thought(s.state, s.mood, s.text)
     if result == "done":
         return Thought("done", "happy", talk.done.format(thing=t))
-    return Thought("failed", "sad", FAILED_SAY.get(result, "I stopped.").format(thing=t))
+    own = talk.failed.get(result)
+    return Thought("failed", "sad", own or FAILED_SAY.get(result, "I stopped.").format(thing=t))
 
 
 class Thinking:

@@ -115,3 +115,17 @@ def test_escape_why_lines() -> None:
         "There's no room behind me, so I'm going round you.",
         "I've been playing for 8 s.",
     ]
+
+
+def test_a_game_that_ends_never_says_the_thing() -> None:
+    """Plan K4 final review I2: the games end LOST / NO_WAY / STALE / CANCELLED (game_skills, escape) - none
+    of their sentences may say "the thing" (a person is not a word)."""
+    from conqueror_ai.adapters.lease_driver import wire_reason
+    from conqueror_ai.domain.drive.skill import Result
+
+    for word in GAMES:
+        for r in (Result.LOST, Result.NO_WAY, Result.STALE, Result.CANCELLED):
+            reason = wire_reason(r)
+            if reason is not None:
+                assert "thing" not in _thought(word, "watch", reason, None).say, (word, reason)
+    assert _thought("follow", "watch", "lost", None).say == "I lost sight of you."

@@ -5,6 +5,7 @@ No real runs here (the real ones need a quiet laptop - tools/sim/README.md)."""
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -172,25 +173,41 @@ def test_the_table_has_a_pass_column() -> None:
     assert t.splitlines()[2].endswith("| pass |")
 
 
+def _result(folder: Path, words: list[dict[str, object]], touches: int, visited: int) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    body = {"words": words, "totals": {"touches": touches, "visited": visited}, "end": None, "slow_ticks": {}}
+    (folder / "result.json").write_text(json.dumps(body))
+
+
 def test_edges_left_minus_one_is_read(tmp_path: Path) -> None:
-    log = tmp_path / "engine.log"
-    log.write_text("sim: word 3 explore result done touches 0 visited 4 edges_left -1\n")
+    _result(tmp_path, [{"word": 3, "skill": "explore", "result": "done", "edges_left": -1}], 0, 4)
     row = compare._row(_case("explore"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
-    compare._read_engine(log, row)  # pyright: ignore[reportPrivateUsage]
+    assert compare._read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
     assert row["edges_left"] == -1
 
 
-def test_a_run_of_many_words_sums_and_keeps_a_bridge_ended_words_touches(tmp_path: Path) -> None:
-    log = tmp_path / "engine.log"
-    log.write_text(
-        "sim: word 1 goto result done touches 1 visited 4 edges_left 5\n"
-        "sim: total touches 1 visited 4\n"
-        "sim: word 2 goto result done touches 0 visited 3 edges_left 2\n"
-        "sim: total touches 3 visited 9\n"  # a third word the bridge ended: no word line, its touches counted
-    )
+def test_a_run_of_many_words_takes_the_runs_totals(tmp_path: Path) -> None:
+    words: list[dict[str, object]] = [
+        {"word": 1, "skill": "goto", "result": "done", "edges_left": 5},
+        {"word": 2, "skill": "goto", "result": "done", "edges_left": 2},
+        {"word": 3, "skill": "goto", "result": "ended:deadman", "edges_left": 2},  # the bridge ended it
+    ]
+    _result(tmp_path, words, 3, 9)
     row = compare._row(_case("find"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
-    compare._read_engine(log, row)  # pyright: ignore[reportPrivateUsage]
+    assert compare._read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
     assert (row["touches"], row["visited"], row["edges_left"]) == (3, 9, 2)
+
+
+def test_a_missing_result_is_an_error(tmp_path: Path) -> None:
+    """Plan K6 (review S2): no result.json, or one without totals, is an error - never a pass or a skip."""
+    row = compare._row(_case("find"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
+    assert not compare._read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "result.json").write_text('{"words": []}')
+    assert not compare._read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
+    assert row["touches"] is None
+    case = compare.cases(compare.load_set(SET))[0]
+    got = compare.run_case(case, "off", tmp_path, wall_s=1.0, engine_cmd=["sleep", "999"])
+    assert got["why"] != ""
 
 
 def test_summary_takes_medians_the_common_code_and_the_most_touches() -> None:

@@ -178,3 +178,25 @@ async def test_a_teach_in_the_sim_completes() -> None:
     vocab = Vocabulary.of((*EngineKit.load().vocab.words, Word("cup", True, names=("mug",), measured=False)))
     await sim.app.apply_words(vocab, Path("/taught/model"))
     assert sim.app.names.resolve("mug") == "cup"
+
+
+async def test_a_bridge_ended_word_is_in_the_result(bridge: FakeBridge, tmp_path: Path) -> None:
+    """Plan K6 Review Focus 4: a word the bridge ends (STOP, the deadman, caught) is in result.json."""
+    sim = build_sim(ROOMS / "open.yaml", 0, 0, 0, f"127.0.0.1:{bridge.ws_port}", tmp_path, 0)
+    stop = asyncio.Event()
+    task = asyncio.create_task(sim.app.run(stop))
+    try:
+        await until(lambda: sim.app.state == "idle", 10.0)
+        await bridge.to_skill_server({"t": "skill_run", "run": 1})
+        await bridge.to_skill_server({"t": "skill_start", "id": 6, "skill": "wander", "s": 20})
+        await until(lambda: bool(msgs(bridge, "skill_drive")), 10.0)
+        await bridge.to_skill_server({"t": "skill_end", "id": 6, "why": "stop"})
+        res = tmp_path / "result.json"
+        await until(lambda: res.exists() and "ended:stop" in res.read_text(), 10.0)
+    finally:
+        stop.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait_for(task, 5)
+    got = json.loads((tmp_path / "result.json").read_text())
+    assert [w["result"] for w in got["words"] if w["word"] == 6] == ["ended:stop"]
+    assert set(got["totals"]) == {"touches", "visited"}

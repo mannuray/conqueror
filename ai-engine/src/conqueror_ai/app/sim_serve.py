@@ -24,6 +24,7 @@ from conqueror_ai.app.perception import task_failure
 from conqueror_ai.app.picture_board import PictureBoard
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
+from conqueror_ai.app.sim_result import SimResult
 from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.app.word_questions import answer, snapshot_of
 from conqueror_ai.app.world import GatedPicture, PersonSight, World, taken_at
@@ -125,6 +126,8 @@ class SimLink(SkillLink):
                 self.skills[ev.id] = ev.skill
             elif isinstance(ev, End):
                 self.sim.set_cmd(STOP, self.clock())
+                if ev.id in self.skills:  # the bridge ended it: its row says why (Plan K6, review S2)
+                    self.on_end(ev.id, self.skills.pop(ev.id), f"ended:{ev.why}")
             yield ev
 
 
@@ -234,6 +237,8 @@ class Sim:
     link: SimLink
     engine: World
     clock: SimClock
+    result: SimResult
+    record: Path | None = None
 
 
 def _edges_left(world: World, clock: SimClock) -> int:
@@ -259,34 +264,37 @@ def build_sim(
     world = kit.world(True)
     clock = SimClock()
     touched = {"n": 0, "visited": 0}
+    result = SimResult()
 
-    def on_end(id: int, skill: str, result: str) -> None:
+    def on_end(id: int, skill: str, result_of: str) -> None:
         touches, visited = sim.touches - touched["n"], len(sim.visited) - touched["visited"]
         touched["n"], touched["visited"] = sim.touches, len(sim.visited)
         edges = _edges_left(world, clock)
         print(
-            f"sim: word {id} {skill} result {result} touches {touches} visited {visited} edges_left {edges}"
+            f"sim: word {id} {skill} result {result_of} touches {touches} visited {visited}",
+            f"edges_left {edges}",
         )
+        row: dict[str, object] = {
+            "word": id,
+            "skill": skill,
+            "result": result_of,
+            "touches": touches,
+            "visited": visited,
+            "edges_left": edges,
+            "seconds": round(clock(), 1),
+        }
+        result.word(row)
+        result.set_totals(sim.touches, len(sim.visited))
         if record is not None:
-            write_result(
-                record,
-                {
-                    "word": id,
-                    "skill": skill,
-                    "result": result,
-                    "touches": touches,
-                    "visited": visited,
-                    "edges_left": edges,
-                    "seconds": round(clock(), 1),
-                },
-            )
+            write_result(record, row)
+            result.write(record)
 
     link = SimLink(f"ws://{host}/ws", names.wire(), sim, clock, on_end)
     link.table = kit.table  # the words drive with drive.yaml's table, as on the tank (review F3)
     feed = make_feed(page_port, names.page_list) if page_port else None
     perception = SimPerception(sim, world, link, clock)
     app = ServeApp(link, perception, world, names, None, record, feed=feed, models=NoTeach())
-    return Sim(app, sim, link, world, clock)
+    return Sim(app, sim, link, world, clock, result, record)
 
 
 TOTALS_EVERY_S = (
@@ -303,6 +311,9 @@ async def _with_totals(sim: Sim) -> None:
         while True:
             await asyncio.sleep(TOTALS_EVERY_S)
             print(totals_line(sim.world), flush=True)
+            sim.result.set_totals(sim.world.touches, len(sim.world.visited))
+            if sim.record is not None:
+                sim.result.write(sim.record)
 
     task = asyncio.create_task(totals())
     try:

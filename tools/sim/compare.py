@@ -17,7 +17,6 @@ import contextlib
 import json
 import math
 import os
-import re
 import signal
 import socket
 import statistics
@@ -27,7 +26,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -37,8 +36,6 @@ ENGINE_DIR = TOP / "ai-engine"
 ROOMS = ENGINE_DIR / "sim" / "rooms"
 EDGE_M = 0.25  # a thing this near the area's edge may be located either side (play tolerance)
 PAUSE_WINDOW_S = 1.5  # a late canary wake this long before a 7052 marks it stalled
-RESULT = re.compile(r"sim: word \S+ \S+ result (\S+) touches (\d+) visited (\d+) edges_left (-?\d+)")
-TOTAL = re.compile(r"sim: total touches (\d+) visited (\d+)")  # the engine's run totals, once a second
 SLOWER_MAX = 1.2  # the library may take this much longer than today's word (Tank Logo LLD §31.9)
 
 
@@ -103,10 +100,10 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _engine_cmd(case: Case, port: int, seed: int) -> list[str]:
+def _engine_cmd(case: Case, port: int, seed: int, folder: Path) -> list[str]:
     cmd = [sys.executable, "-u", "-c", "from conqueror_ai.app.drive import main; main()", "serve", "--sim"]
     cmd += [case.room, "--sim-start", str(case.start), "--sim-thing", str(case.thing)]
-    return [*cmd, "--host", f"127.0.0.1:{port}", "--seed", str(seed)]
+    return [*cmd, "--host", f"127.0.0.1:{port}", "--seed", str(seed), "--record", str(folder)]
 
 
 def _stop(p: subprocess.Popen[Any]) -> None:
@@ -162,19 +159,22 @@ def _row(case: Case, version: str, seconds: float) -> dict[str, Any]:
     }
 
 
-def _read_engine(log: Path, row: dict[str, Any]) -> None:
-    """The run's touches and cells visited (each word's line gives its own; a library run is many words), the
-    last word's edges left; the engine's last total line, when there is one, counts a word the bridge ended
-    too."""
-    text = log.read_text() if log.exists() else ""
-    words = list(RESULT.finditer(text))
+def _read_result(folder: Path, row: dict[str, Any]) -> bool:
+    """The run's touches and cells visited from the engine's result.json (Plan K6, review S2: data, not log
+    lines; the totals count a word the bridge ended too), the last word's edges left. False - no result."""
+    f = folder / "result.json"
+    try:
+        got: dict[str, Any] = json.loads(f.read_text()) if f.exists() else {}
+    except json.JSONDecodeError:
+        got = {}
+    totals = cast("dict[str, Any]", got.get("totals") or {})
+    if "touches" not in totals or "visited" not in totals:
+        return False
+    row["touches"], row["visited"] = int(totals["touches"]), int(totals["visited"])
+    words = cast("list[dict[str, Any]]", got.get("words") or [])
     if words:
-        row["touches"] = sum(int(m[2]) for m in words)
-        row["visited"] = sum(int(m[3]) for m in words)
-        row["edges_left"] = int(words[-1][4])
-    totals = list(TOTAL.finditer(text))
-    if totals:
-        row["touches"], row["visited"] = int(totals[-1][1]), int(totals[-1][2])
+        row["edges_left"] = words[-1].get("edges_left")
+    return True
 
 
 def run_case(
@@ -205,7 +205,7 @@ def run_case(
     time.sleep(0.3)
     with log.open("w") as f:
         engine = subprocess.Popen(
-            engine_cmd or _engine_cmd(case, port, seed),
+            engine_cmd or _engine_cmd(case, port, seed, folder),
             stdout=f,
             stderr=subprocess.STDOUT,
             cwd=ENGINE_DIR,
@@ -222,7 +222,7 @@ def run_case(
     row = _row(case, version, time.monotonic() - t0)
     if run is not None:
         row["run"] = run
-    _read_engine(log, row)
+    got_result = _read_result(folder, row)
     if text is None:
         row["why"] = "timeout"
         return row
@@ -234,6 +234,9 @@ def run_case(
         return row
     row["code"] = got["code"]
     row["seconds"] = got.get("s", row["seconds"])
+    if not got_result:
+        row["why"] = "no result"  # a missing value is an error, never a pass (review S2)
+        return row
     rec = folder / "run.jsonl"
     end_mono = _end_mono(rec) if rec.exists() else None
     if row["code"] == 7052 and end_mono is not None and laptop_late(folder / "canary.log", end_mono):

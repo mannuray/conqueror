@@ -5468,3 +5468,8 @@ Branch `dev-2`, each with a test seen failing first.
   up would change which cells count as visited - not this plan). `places` / `map_view` may name the next cell for
   a tap exactly on an edge. A pin of today's cells and centres first; the sim and ESCAPE pins unchanged.
 - Plan: `docs/superpowers/plans/2026-12-27-plan-k5-one-grid.md`; AI engine LLD §41.
+- **Built 2026-12-27 on `plan-k5-one-grid`:** `domain/grid.py` (`Grid`, `cell_key`); the room map, cost map,
+  route grid, trusted floor, map picture and the looked-at / visited keys use it. Ruling: places keeps its own
+  centre rounding - names and GO THERE spots are rounded to the cm and the grid's last digit moved 15 test
+  spots (1 cm, some a whole cell at a 30 cm bound); places takes only the point's cell from the grid. The map
+  picture draws a tank exactly on a cell edge on the grid's cell (approved). Route time level. LLD §41.5.

@@ -1,23 +1,26 @@
-"""The sim comparison (AI engine LLD §31.6, Plan S1): a set of cases run through the laptop Logo runner.
+"""The sim comparison (AI engine LLD §31.6 / §42.5, Plans S1 and K6): a set of cases run through the laptop
+Logo runner.
 
     python tools/sim/compare.py SET.yaml --library off|on|both --out DIR [--only CASE] [--runs N]
+                                [--clock virtual|real] [-j N]
 
-Each case: a free port, host_link.py (the runner), `cq-drive serve --sim ROOM`, a wall limit of the
-word's limit + 120 s (then `timeout`). Writes DIR/results.jsonl (one line per case and version) and
-DIR/table.md; `both` runs each case off then on (the same seed) and the table gains a pass column (Tank Logo
-LLD §31.9). --runs N (default 3, design-notes §307): each case and version N times, in DIR/CASE/VERSION/rK,
-judged on a summary of each side (`summary`). Real time: run it on a quiet laptop (README.md) - a 7052 while
-the laptop starved a canary process (a wake > 100 ms late) is marked `stalled`, not a result.
+--clock virtual (the default, Plan K6): each case is `cq-drive serve --sim ROOM --clock virtual
+--sim-program FILE` - the engine starts the runner itself and owns the time, so a run is the same whatever
+else the laptop does: one run per case, cases in parallel with -j N, no canary. The table's `slow` is the
+count of engine ticks of 100 ms CPU or more (virtual time cannot show them as a 7052).
+--clock real (the soak run): a free port, host_link.py (the runner), `cq-drive serve --sim ROOM`, a wall
+limit of the word's limit + 120 s (then `timeout`); --runs N (default 3, design-notes §307); run it on a quiet
+laptop (README.md) - a 7052 while the laptop starved a canary process (a wake > 100 ms late) is `stalled`.
+Writes DIR/results.jsonl (one line per case and version) and DIR/table.md; `both` runs each case off then on
+(the same seed) and the table gains a pass column (Tank Logo LLD §31.9); with several runs each is in
+DIR/CASE/VERSION/rK, judged on a summary of each side (`summary`).
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
+import concurrent.futures
 import json
-import math
-import os
-import signal
 import socket
 import statistics
 import subprocess
@@ -28,70 +31,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-import yaml
+from sim_cases import (
+    ENGINE_DIR,
+    HERE,
+    Case,
+    case_folder,
+    cases,
+    load_set,
+    new_row,
+    read_result,
+    stop,
+)
 
-HERE = Path(__file__).resolve().parent
-TOP = HERE.parents[1]
-ENGINE_DIR = TOP / "ai-engine"
-ROOMS = ENGINE_DIR / "sim" / "rooms"
-EDGE_M = 0.25  # a thing this near the area's edge may be located either side (play tolerance)
 PAUSE_WINDOW_S = 1.5  # a late canary wake this long before a 7052 marks it stalled
 SLOWER_MAX = 1.2  # the library may take this much longer than today's word (Tank Logo LLD §31.9)
-
-
-@dataclass(frozen=True)
-class Case:
-    name: str
-    room: str
-    word: str  # find / outside / walled / wander / explore
-    start: int  # -1: the room's walled-in start
-    thing: int  # -1: the room's thing outside the area
-    program: str
-    limit_s: float
-    expect: list[int]  # the codes a pass ends with
-
-
-def load_set(path: Path) -> dict[str, Any]:
-    s = yaml.safe_load(path.read_text())
-    if not isinstance(s, dict):
-        raise ValueError(f"{path}: not a set")
-    return s  # pyright: ignore[reportUnknownVariableType]
-
-
-def _room(name: str) -> dict[str, Any]:
-    r = yaml.safe_load((ROOMS / f"{name}.yaml").read_text())
-    assert isinstance(r, dict)
-    return r  # pyright: ignore[reportUnknownVariableType]
-
-
-def _area(room: dict[str, Any]) -> str:
-    return f"{float(room['area_m']) / 2:g}"
-
-
-def cases(s: dict[str, Any]) -> list[Case]:
-    out: list[Case] = []
-    lim: dict[str, float] = s["limit_s"]
-    for name in s["rooms"]:
-        room = _room(name)
-        area = f"AREA {_area(room)}\n"
-        things: list[dict[str, Any]] = room["things"]
-        for k in range(len(room["starts"])):
-            for j, t in enumerate(things):
-                prog = f'{area}FIND "{t["cls"]}\n'
-                d = math.dist(room["starts"][k][:2], (t["x"], t["y"])) - float(room["area_m"]) / 2
-                # beyond AREA's radius: outside (or never seen); near the edge the located spot decides
-                expect = [0] if d <= -EDGE_M else [7054, 7050] if d > EDGE_M else [0, 7054, 7050]
-                out.append(Case(f"{name}-find-s{k}-t{j}", name, "find", k, j, prog, lim["find"], expect))
-        find0 = f'{area}FIND "{things[0]["cls"]}\n'
-        out.append(Case(f"{name}-outside", name, "outside", 0, -1, find0, lim["outside"], [7054]))
-        out.append(Case(f"{name}-walled", name, "walled", -1, 0, find0, lim["walled"], [7024, 7050]))
-        for k in s["roam_starts"]:
-            wander = f"{area}WANDER {s['wander_s']}\n"
-            out.append(Case(f"{name}-wander-s{k}", name, "wander", k, 0, wander, lim["wander"], [0]))
-            out.append(
-                Case(f"{name}-explore-s{k}", name, "explore", k, 0, f"{area}EXPLORE\n", lim["explore"], [0])
-            )
-    return out
 
 
 def _free_port() -> int:
@@ -104,20 +57,6 @@ def _engine_cmd(case: Case, port: int, seed: int, folder: Path) -> list[str]:
     cmd = [sys.executable, "-u", "-c", "from conqueror_ai.app.drive import main; main()", "serve", "--sim"]
     cmd += [case.room, "--sim-start", str(case.start), "--sim-thing", str(case.thing)]
     return [*cmd, "--host", f"127.0.0.1:{port}", "--seed", str(seed), "--record", str(folder)]
-
-
-def _stop(p: subprocess.Popen[Any]) -> None:
-    """The process and everything it started (its own process group)."""
-    if p.poll() is not None:
-        return
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(p.pid, signal.SIGTERM)
-    try:
-        p.wait(5)
-    except subprocess.TimeoutExpired:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(p.pid, signal.SIGKILL)
-        p.wait()
 
 
 def start_canary(log: Path) -> subprocess.Popen[bytes]:
@@ -146,35 +85,84 @@ def _end_mono(record: Path) -> float | None:
     return None
 
 
-def _row(case: Case, version: str, seconds: float) -> dict[str, Any]:
-    return {
-        "case": case.name,
-        "version": version,
-        "code": None,
-        "seconds": round(seconds, 1),
-        "touches": None,
-        "visited": None,
-        "edges_left": None,
-        "why": "",
-    }
+@dataclass(frozen=True)
+class Round:
+    """How a round runs: where, the dice, the clock, how many cases at once; engine - a stand-in command."""
+
+    out: Path
+    seed: int = 0
+    clock: str = "virtual"
+    jobs: int = 1
+    engine: list[str] | None = None
 
 
-def _read_result(folder: Path, row: dict[str, Any]) -> bool:
-    """The run's touches and cells visited from the engine's result.json (Plan K6, review S2: data, not log
-    lines; the totals count a word the bridge ended too), the last word's edges left. False - no result."""
-    f = folder / "result.json"
-    try:
-        got: dict[str, Any] = json.loads(f.read_text()) if f.exists() else {}
-    except json.JSONDecodeError:
-        got = {}
-    totals = cast("dict[str, Any]", got.get("totals") or {})
-    if "touches" not in totals or "visited" not in totals:
-        return False
-    row["touches"], row["visited"] = int(totals["touches"]), int(totals["visited"])
-    words = cast("list[dict[str, Any]]", got.get("words") or [])
-    if words:
-        row["edges_left"] = words[-1].get("edges_left")
-    return True
+def runs_for(clock: str, runs: int | None) -> int:
+    """Runs per case: one in virtual time (the same seed, the same run), three in real time (§307)."""
+    return runs if runs is not None else 1 if clock == "virtual" else 3
+
+
+def virtual_cmd(case: Case, version: str, seed: int, folder: Path) -> list[str]:
+    cmd = [sys.executable, "-u", "-c", "from conqueror_ai.app.drive import main; main()", "serve", "--sim"]
+    cmd += [case.room, "--sim-start", str(case.start), "--sim-thing", str(case.thing), "--seed", str(seed)]
+    cmd += ["--clock", "virtual", "--sim-program", str(folder / "program.logo"), "--sim-library", version]
+    return [*cmd, "--record", str(folder)]
+
+
+def run_virtual_case(case: Case, version: str, rnd: Round, run: int | None = None) -> dict[str, Any]:
+    """One case in virtual time: the engine with its own runner; the result from its result.json."""
+    folder = case_folder(rnd.out, case, version, run)
+    (folder / "program.logo").write_text(case.program)
+    t0 = time.monotonic()
+    timed_out = False
+    with (folder / "engine.log").open("w") as f:
+        engine = subprocess.Popen(
+            rnd.engine or virtual_cmd(case, version, rnd.seed, folder),
+            stdout=f,
+            stderr=subprocess.STDOUT,
+            cwd=ENGINE_DIR,
+            start_new_session=True,
+        )
+        try:
+            engine.wait(case.limit_s * 2 + 120)  # real seconds: a runaway, never a result
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:
+            stop(engine)
+    row = new_row(case, version, time.monotonic() - t0)
+    row["wall_s"] = row["seconds"]
+    if run is not None:
+        row["run"] = run
+    if not read_result(folder, row):
+        row["why"] = "timeout" if timed_out else "no result"  # a missing value is an error (review S2)
+        return row
+    return _judge_virtual(case, row, json.loads((folder / "result.json").read_text()))
+
+
+def _judge_virtual(case: Case, row: dict[str, Any], got: dict[str, Any]) -> dict[str, Any]:
+    end: dict[str, Any] = got.get("end") or {}
+    row["slow"] = cast("dict[str, Any]", got.get("slow_ticks") or {}).get("count")
+    if "code" not in end:
+        row["why"] = str(end.get("error", "no end line"))
+        return row
+    row["code"], row["seconds"] = end["code"], end.get("s", row["seconds"])
+    if row["code"] not in case.expect:
+        row["why"] = f"expected {' / '.join(map(str, case.expect))}"
+    return row
+
+
+def run_round(todo: list[Case], versions: list[str], runs: int, rnd: Round) -> list[dict[str, Any]]:
+    """Every case, run and version: in virtual time rnd.jobs at once, in real time one by one."""
+    work: list[tuple[Case, str, int | None]] = [
+        (c, v, None if runs == 1 else k) for c in todo for k in range(1, runs + 1) for v in versions
+    ]
+    if rnd.clock == "real":
+        return [run_case(c, v, rnd.out, seed=rnd.seed, run=k) for c, v, k in work]
+
+    def one(w: tuple[Case, str, int | None]) -> dict[str, Any]:
+        return run_virtual_case(w[0], w[1], rnd, w[2])
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, rnd.jobs)) as pool:
+        return list(pool.map(one, work))
 
 
 def run_case(
@@ -216,13 +204,13 @@ def run_case(
     except subprocess.TimeoutExpired:
         text = None
     finally:
-        _stop(link)
-        _stop(engine)
-        _stop(canary)
-    row = _row(case, version, time.monotonic() - t0)
+        stop(link)
+        stop(engine)
+        stop(canary)
+    row = new_row(case, version, time.monotonic() - t0)
     if run is not None:
         row["run"] = run
-    got_result = _read_result(folder, row)
+    got_result = read_result(folder, row)
     if text is None:
         row["why"] = "timeout"
         return row
@@ -270,6 +258,8 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["edges_left"] = _median([r.get("edges_left") for r in ok])
     touches = [r["touches"] for r in ok if r.get("touches") is not None]
     out["touches"] = max(touches) if touches else None
+    slow = [r["slow"] for r in ok if r.get("slow") is not None]
+    out["slow"] = max(slow) if slow else None
     out["runs"] = len(rows)
     return out
 
@@ -279,7 +269,7 @@ def _cell(r: dict[str, Any] | None) -> str:
         return ""
     code = "—" if r["code"] is None else str(r["code"])
     parts = [f"{code} · {r['seconds']} s"]
-    parts += [f"{k} {r[k]}" for k in ("touches", "visited", "edges_left") if r.get(k) is not None]
+    parts += [f"{k} {r[k]}" for k in ("touches", "visited", "edges_left", "slow") if r.get(k) is not None]
     if r.get("runs", 1) > 1:
         parts.append(f"{r['runs']} runs")
     if r.get("why"):
@@ -332,7 +322,11 @@ def main() -> None:
     p.add_argument("--library", default="off", choices=["off", "on", "both"])
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--only", default=None, help="one case by name")
-    p.add_argument("--runs", type=int, default=3, help="runs per case and version, judged on medians")
+    p.add_argument("--runs", type=int, default=None, help="runs per case and version (virtual 1, real 3)")
+    p.add_argument(
+        "--clock", default="virtual", choices=["virtual", "real"], help="virtual: the engine's time"
+    )
+    p.add_argument("-j", "--jobs", type=int, default=1, help="cases at once (virtual time only)")
     args = p.parse_args()
     s = load_set(args.set)
     todo = [c for c in cases(s) if args.only in (None, c.name)]
@@ -340,17 +334,12 @@ def main() -> None:
         sys.exit(f"no case {args.only}")
     args.out.mkdir(parents=True, exist_ok=True)
     versions = ["off", "on"] if args.library == "both" else [args.library]
-    rows: list[dict[str, Any]] = []
+    rnd = Round(args.out, int(s.get("seed", 0)), args.clock, args.jobs)
+    rows = run_round(todo, versions, runs_for(args.clock, args.runs), rnd)
     with (args.out / "results.jsonl").open("a") as f:
-        for c in todo:
-            for k in range(1, args.runs + 1):
-                for v in versions:
-                    run = None if args.runs == 1 else k
-                    row = run_case(c, v, args.out, seed=int(s.get("seed", 0)), run=run)
-                    rows.append(row)
-                    f.write(json.dumps(row) + "\n")
-                    f.flush()
-                    print(json.dumps(row), flush=True)
+        for row in rows:
+            f.write(json.dumps(row) + "\n")
+            print(json.dumps(row), flush=True)
     (args.out / "table.md").write_text(table(rows, {c.name: c for c in todo}))
 
 

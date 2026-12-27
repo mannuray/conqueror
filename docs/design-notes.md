@@ -5528,3 +5528,4 @@ Branch `dev-2`, each with a test seen failing first.
   lease's port, not the game's (it is the lease's start and end); `SettingsController` owns the desk and the two new
   controllers, so the tank's link task builds it as before; the developer switch rides on a calib message and the
   router sends it to settings. The merge waits for the owner's stand check of today's main (approved condition).
+- **Final review 2026-12-27:** a fresh reviewer found it ready to merge (no critical or important findings). One gap was re-graded and fixed: the router's new routing of settings messages now has its own test (R41.7). Three minors are left for later (R41.7). The merge waits for the owner's stand check of today's main.

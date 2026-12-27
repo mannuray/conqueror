@@ -2004,6 +2004,12 @@ The code is authoritative where it differs from R15.1–R15.11:
 - **R15.6:** parsing is table-driven (one reader per key, one check per command), but `WsCommand` stays one flat struct (Plan P ruling: per-command structs would rewrite every parser test and handler for no behaviour gain).
 - **Host tests:** 324 (was 246); drive / STOP rules pinned in `test_drive_controller` (checked by mutation).
 - **Size check:** the bridge has no entries in `scripts/size_allow.txt`.
+- **DRIVE and STOP bypass `UnoChannel` on purpose (Plan K7, review F12, R41):** DRIVE leaves through BodyLink's gate
+  (streamed, not acked, a new one every tick replaces the last), and STOP from its four places
+  (`DriveController::applyOwner` for LinkOwner's actions - a page's STOP, the deadman, an owner lost; `startOta`;
+  `MotionController` when a primitive ends; the Logo program's `stop_tank`) goes straight to `BodyLink::sendStop` -
+  a STOP must never wait behind the acked queue. Everything
+  else that asks the Uno for something goes through `UnoChannel`.
 - **Tank checks done 2026-10-23** (design-notes §122): the stand list of R15.11 passes, the floor list is covered by later runs, and the `CQ_WDT_TEST` watchdog check restarts the bridge with reason `task_wdt`.
 
 ## Revision 16 — Tank Logo on the bridge (Plan N3, Tank Logo LLD §20, design-notes §102-§105) — APPROVED (owner, 2026-10-19) — BUILT, stand-checked
@@ -5083,9 +5089,9 @@ classDiagram
   now, why)` and `end(tell, why, motion, now)` do today's steps in today's order; `id()`, `live()`. The pure core
   classes keep their own state (`DriveLease`, `MotionService`, `LinkOwner`); only the session writes to them for a
   lease. `LogoController` keeps the run and asks the session.
-- **`GamePort` and `RunPort`** (app/game_ports.h): Logo's seven game hooks become one `GamePort` (start, ready,
-  caught, end, backing, escaping, cap); Game's three calls into Logo become one `RunPort` (caught, kept_away,
-  end_run). Still captureless functions, still synchronous. `gameWired()` and the R39.2 wiring pin tests check
+- **`GamePort` and `RunPort`** (app/game_ports.h): Logo's game hooks become one `GamePort` (start, ready,
+  caught, end, backing, cap; ESCAPE's `escaping` mark is the lease's, on `LeasePort`); Game's three calls into Logo
+  become one `RunPort` (caught, kept_away, end_run). Still captureless functions, still synchronous. `gameWired()` and the R39.2 wiring pin tests check
   every pointer of both structs, so a missing one still refuses a game program (7060).
 - **Settings in three, one confirm desk:**
   - `ConfirmDesk` (app/confirm_desk.{h,cpp}): the one `ConfirmGate` and `ButtonRouter`, `ask(change, now)` (today's
@@ -5131,7 +5137,7 @@ classDiagram
     }
     class GamePort {
       <<hooks>>
-      start ready caught end backing escaping cap
+      start ready caught end backing cap
     }
     class RunPort {
       <<hooks>>
@@ -5175,7 +5181,7 @@ sequenceDiagram
     participant W as why (deadman / done / close / caught / STOP...)
     participant L as LogoController
     participant S as LeaseSession
-    participant G as GamePort.escaping
+    participant G as LeasePort.escaping
     participant H as SkillHub
     participant P as LeasePort.end_drive
     W->>L: the event
@@ -5206,3 +5212,30 @@ sequenceDiagram
   a word that ends done.
 - **Game ports:** a FACE / ESCAPE game program armed and refused without the engine (7061); caught from a held track.
 - **Settings:** a camera trim confirmed by one press, a WiFi double press, a calibration change, restart.
+
+### R41.7 As built (2026-12-27, branch `plan-k7-bridge-controllers`)
+The code is authoritative where it differs from R41.1-R41.6:
+- **Commits:** pins (`fae7de6`), traits + one set of question limits + one camera conversion (`be00ba9`), the lease
+  session (`28c34b4`), the game ports (`a7b053c`), settings in three (`5be2706`), these docs.
+- **Pins (on today's code first):** `test_k7_lease_end_pins` (13 ways a lease ends: the hooks' order, the frames to
+  the server, how the program ends), `test_act_traits` (every `ActKind` against today's six predicates), the settings
+  button pins in `test_settings_controller`. They stayed the same through every commit; a reorder of
+  `LeaseSession::end` makes the lease pins fail, and so does dropping one pointer from `GamePort::wired` for the game
+  test (both checked by mutation, then put back).
+- **The lease:** `LeaseSession::start(LeaseStart{fd, action, run}, now, why)` and `end(LeaseEndCall{tell, why,
+  motion}, now)` (structs: the four-parameter rule), `reset()` when a run starts. `LogoController::setLeasePort`
+  wires it; the R39.2 wiring pin covers `LeasePort`, `GamePort`, `RunPort`, `WifiController::Hooks` and
+  `CalibrationController::Hooks` through the host runner's `WiringView` (one pin for the wiring both sides share).
+- **Escaping on the lease:** `LeasePort.escaping` (not `GamePort`): it is a lease's start and end;
+  `gameWired() = m_game.wired() && lease escaping set`, so a missing one still refuses a game program (7060).
+- **Settings:** `SettingsController` owns the one `ConfirmDesk`, the `WifiController` and the `CalibrationController`
+  (`wifi()`, `calibration()`), so `link_task.cpp`, the host runner and `DriveController` build it as before. The
+  command router sends wifi_* / ap_password to `wifi()`, calib to `calibration()`; the developer switch rides on a
+  calib message, so the router sends a calib with `logo_lib` (and no reset, today's order) to
+  `SettingsController::onLogoLib`.
+- **The sim rounds** (`today.yaml --library both -j 4`, virtual time, the runner rebuilt each time): at the base and
+  after tasks 2, 3, 4 and 5, every case's row (`wall_s`, `slow` aside) and all 1 522 message and decision files the
+  same as the base.
+- **Size:** `pio run -e bridge` (the plan's `esp32s3` is the env `bridge`): flash 1 470 551 B → 1 471 623 B
+  (+1 072, 0.04 %), RAM 80 124 B → 80 172 B (+48). Native tests 1 302 → 1 321. No size-allow entry added or gone
+  stale.

@@ -5520,3 +5520,11 @@ Branch `dev-2`, each with a test seen failing first.
   7's approved change; F9 is done (R39).
 - **Asked of the owner:** the merge waits for a stand check of today's main first (it already holds bridge changes
   never flashed), so a failed check after K7 can be traced.
+- **Built 2026-12-27** on `plan-k7-bridge-controllers` (bridge LLD R41.7): the pins first, then the trait table with
+  one set of question limits and one camera conversion, the lease session, Logo and Game through `GamePort` /
+  `RunPort`, and settings in three around one `ConfirmDesk`. The pins stayed the same through every commit; the sim
+  round after each of the first four changes matched the base in every case row and all 1 522 message and decision
+  files; native tests 1 321; flash +1 072 B (0.04 %), RAM +48 B. Calls made: ESCAPE's `escaping` mark sits on the
+  lease's port, not the game's (it is the lease's start and end); `SettingsController` owns the desk and the two new
+  controllers, so the tank's link task builds it as before; the developer switch rides on a calib message and the
+  router sends it to settings. The merge waits for the owner's stand check of today's main (approved condition).

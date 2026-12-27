@@ -74,12 +74,12 @@ void LogoController::speedWhileGoing(const logo::Action& a, uint32_t now) {
 void LogoController::motion(const logo::Action& a, uint32_t now) {
   note(a);
   if (a.kind == logo::ActKind::kGo) m_go_speed = a.speed_pct;  // for STEP to drive on at the same speed
-  if (a.kind == logo::ActKind::kMove && a.dist_cm < 0 && m_h.game_backing != nullptr) {
-    m_h.game_backing(static_cast<int16_t>(-a.dist_cm));  // R34: back_ok asks the engine for this length
+  if (a.kind == logo::ActKind::kMove && a.dist_cm < 0 && m_game.backing != nullptr) {
+    m_game.backing(static_cast<int16_t>(-a.dist_cm));  // R34: back_ok asks the engine for this length
   }
   core::BridgeReason why = core::BridgeReason::kBodyOffline;
   logo::Action capped = a;  // review I7: within the game's cap, so the Uno's own cap never cuts unseen
-  const uint8_t cap = m_h.game_cap != nullptr ? m_h.game_cap() : 0;
+  const uint8_t cap = m_game.cap != nullptr ? m_game.cap() : 0;
   if (cap != 0 && capped.speed_pct > cap) capped.speed_pct = cap;
   if (!m_h.start_motion(m_fd, capped, now, why)) refused(why, now);
 }

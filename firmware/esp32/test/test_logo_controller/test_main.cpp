@@ -114,18 +114,22 @@ LogoController::Hooks allHooks() {
   };
   h.cpm = [] { return static_cast<uint16_t>(7514); };
   h.keep_go = [](uint32_t) { ++g_go_keeps; };
-  h.game_start = [](bool game, uint32_t) {
+  return h;
+}
+app::GamePort gamePort() {  // Plan K7: game mode's side, as GameController does it
+  app::GamePort h;
+  h.start = [](bool game, uint32_t) {
     g_game_seen = game;
     return g_game_refuse;
   };
-  h.game_ready = [] { return g_game_ready; };
-  h.game_caught = [] { return g_game_caught; };
-  h.game_end = [](uint32_t) {
+  h.ready = [] { return g_game_ready; };
+  h.caught = [] { return g_game_caught; };
+  h.end = [](uint32_t) {
     g_trace += "G ";
     ++g_game_ends;
   };
-  h.game_backing = [](int16_t cm) { g_game_backing = cm; };
-  h.game_cap = [] { return g_game_cap_fn != nullptr ? g_game_cap_fn() : static_cast<uint8_t>(0); };
+  h.backing = [](int16_t cm) { g_game_backing = cm; };
+  h.cap = [] { return g_game_cap_fn != nullptr ? g_game_cap_fn() : static_cast<uint8_t>(0); };
   return h;
 }
 app::LeasePort leasePort() {  // Plan K7: the lease's parts, as the motion layer and game mode do them
@@ -158,6 +162,7 @@ app::LeasePort leasePort() {  // Plan K7: the lease's parts, as the motion layer
 void hooks() {
   lc->setHooks(allHooks());
   lc->setLeasePort(leasePort());
+  lc->setGamePort(gamePort());
   lc->setSkillHub(&g_hub);
 }
 
@@ -1007,48 +1012,36 @@ void test_a_game_run_tells_game_mode_and_a_refusal_ends_it_with_the_code() {
   TEST_ASSERT_EQUAL(1, g_game_ends);
 }
 
-// Review 2026-12-25 F2: the game hooks fail closed - a game program on a bridge without them is refused with 7060
-// (never run as a non-game: no envelope, no keep-out); a program that is not a game does not need them.
-void test_a_game_program_without_its_game_hooks_is_refused_7060() {
-  void (*unwire[])(LogoController::Hooks&) = {
-      [](LogoController::Hooks& h) { h.game_start = nullptr; },
-      [](LogoController::Hooks& h) { h.game_ready = nullptr; },
-      [](LogoController::Hooks& h) { h.game_caught = nullptr; },
-      [](LogoController::Hooks& h) { h.game_end = nullptr; },
-      [](LogoController::Hooks& h) { h.game_backing = nullptr; },
-      [](LogoController::Hooks& h) { h.game_cap = nullptr; },
+// Review 2026-12-25 F2, Plan K7 (R41): the game fails closed - a game program on a bridge missing any GamePort
+// pointer or the lease's ESCAPE mark is refused with 7060 (never run as a non-game: no envelope, no keep-out); a
+// program that is not a game does not need them.
+void test_a_game_program_needs_every_game_pointer() {
+  void (*unwire[])(app::GamePort&, app::LeasePort&) = {
+      [](app::GamePort& g, app::LeasePort&) { g.start = nullptr; },
+      [](app::GamePort& g, app::LeasePort&) { g.ready = nullptr; },
+      [](app::GamePort& g, app::LeasePort&) { g.caught = nullptr; },
+      [](app::GamePort& g, app::LeasePort&) { g.end = nullptr; },
+      [](app::GamePort& g, app::LeasePort&) { g.backing = nullptr; },
+      [](app::GamePort& g, app::LeasePort&) { g.cap = nullptr; },
+      [](app::GamePort&, app::LeasePort& l) { l.escaping = nullptr; },
   };
   for (auto cut : unwire) {
     setUp();
-    LogoController::Hooks h = allHooks();
-    cut(h);
-    lc->setHooks(h);
+    app::GamePort g = gamePort();
+    app::LeasePort l = leasePort();
+    cut(g, l);
+    lc->setGamePort(g);
+    lc->setLeasePort(l);
     run("IF CAUGHT? [ BEEP ] FD 10");
     ticks(2);
     TEST_ASSERT_FALSE(lc->running());
     TEST_ASSERT_EQUAL(0, g_motions.size());
     TEST_ASSERT_TRUE(sent(4, "7060"));
   }
-  setUp();  // Plan K7: ESCAPE's mark is the lease's now - unwired, a game program is still refused
-  app::LeasePort lp = leasePort();
-  lp.escaping = nullptr;
-  lc->setLeasePort(lp);
-  run("IF CAUGHT? [ BEEP ] FD 10");
-  ticks(2);
-  TEST_ASSERT_FALSE(lc->running());
-  TEST_ASSERT_EQUAL(0, g_motions.size());
-  TEST_ASSERT_TRUE(sent(4, "7060"));
 }
 
 void test_a_non_game_program_runs_without_the_game_hooks() {
-  LogoController::Hooks h = allHooks();
-  h.game_start = nullptr;
-  h.game_ready = nullptr;
-  h.game_caught = nullptr;
-  h.game_end = nullptr;
-  h.game_backing = nullptr;
-  h.game_cap = nullptr;
-  lc->setHooks(h);
+  lc->setGamePort(app::GamePort());
   app::LeasePort lp = leasePort();
   lp.escaping = nullptr;
   lc->setLeasePort(lp);
@@ -1059,9 +1052,9 @@ void test_a_non_game_program_runs_without_the_game_hooks() {
 
 // A program that is not a game still asks game_start when it is wired (held: 7065), whatever else is missing.
 void test_a_non_game_program_still_asks_game_start_when_wired() {
-  LogoController::Hooks h = allHooks();
-  h.game_ready = nullptr;
-  lc->setHooks(h);
+  app::GamePort g = gamePort();
+  g.ready = nullptr;
+  lc->setGamePort(g);
   g_game_refuse = 7065;
   run("FD 10");
   ticks(2);
@@ -1352,7 +1345,7 @@ int main() {
   RUN_TEST(test_a_refused_skill_drive_is_7021_and_no_lease);
   RUN_TEST(test_skill_messages_without_a_program_are_dropped);
   RUN_TEST(test_a_game_run_tells_game_mode_and_a_refusal_ends_it_with_the_code);
-  RUN_TEST(test_a_game_program_without_its_game_hooks_is_refused_7060);
+  RUN_TEST(test_a_game_program_needs_every_game_pointer);
   RUN_TEST(test_a_non_game_program_runs_without_the_game_hooks);
   RUN_TEST(test_a_non_game_program_still_asks_game_start_when_wired);
   RUN_TEST(test_a_non_game_run_is_not_a_game);

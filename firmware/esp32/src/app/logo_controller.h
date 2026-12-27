@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app/game_ports.h"
 #include "app/lease_session.h"
 #include "app/replies.h"
 #include "app/telemetry_publisher.h"
@@ -46,15 +47,6 @@ class LogoController {
     bool (*uno_request)(const core::AckedOp& op) = nullptr;  // false: the queue is full (tried again next tick)
     uint16_t (*cpm)() = nullptr;
     void (*keep_go)(uint32_t now) = nullptr;  // LLD §22: a GO drives on while the program keeps it alive
-    // Plan G1 (bridge LLD R34): game mode. game_start: the run's checker flag; 0 to go, else the code it ends with
-    // (7060 / 7061). game_ready: false while arming (the program waits). game_caught: CAUGHT?. game_end: the run
-    // ended. game_backing: a backward move's length, before it starts (back_ok).
-    uint16_t (*game_start)(bool game, uint32_t now) = nullptr;
-    bool (*game_ready)() = nullptr;
-    bool (*game_caught)() = nullptr;
-    void (*game_end)(uint32_t now) = nullptr;
-    void (*game_backing)(int16_t cm) = nullptr;
-    uint8_t (*game_cap)() = nullptr;  // review I7: a game's moves at most this % (0: no game)
   };
   static constexpr uint32_t kSayPauseMs = 200;  // design-notes §102
   static constexpr uint32_t kPoseMs = 100;      // logo_pose at 10 Hz
@@ -66,6 +58,10 @@ class LogoController {
   void setHooks(const Hooks& h) { m_h = h; }
   // Plan K7 (bridge LLD R41): the lease's own parts - its drive, its holder, ESCAPE's mark (LeaseSession).
   void setLeasePort(const LeasePort& p) { m_lease.setPort(p); }
+  // Plan G1 (R34), K7 (R41): game mode's side - start (0 to go, else 7060 / 7061 / 7065), ready (false while arming:
+  // the program waits), caught (CAUGHT?), end, backing (a BK's length before it starts: back_ok), cap (review I7).
+  void setGamePort(const GamePort& p) { m_game = p; }
+  const GamePort& gamePort() const { return m_game; }  // R39.2: the wiring pin test
   const LeasePort& leasePort() const { return m_lease.port(); }  // R39.2: the wiring pin test
   const Hooks& hooks() const { return m_h; }  // R39.2: the wiring pin test
   void onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_t now);  // logo_run
@@ -155,6 +151,7 @@ class LogoController {
   uint8_t m_go_speed = 40;
   core::SkillHub* m_hub = nullptr;
   uint16_t m_run = 0;  // counts up at every run (skill_run, the engine's run frame)
+  GamePort m_game;              // game mode (R34), only through this port (R41)
   LeaseSession m_lease{m_out};  // the live lease: started and ended only through it (R41)
 };
 

@@ -89,13 +89,15 @@ bool startMotion(int fd, const logo::Action& a, uint32_t now, core::BridgeReason
   return H.start_motion != nullptr ? H.start_motion(fd, a, now, why) : P.motion->startLogo(fd, a, now, why);
 }
 
-void wireLogoGame(LogoController::Hooks& h) {  // R34: the run's game mode
-  h.game_start = [](bool game, uint32_t now) { return P.game->onRunStart(game, now); };
-  h.game_ready = [] { return P.game->ready(); };
-  h.game_caught = [] { return P.game->caught(); };
-  h.game_end = [](uint32_t now) { P.game->onRunEnd(now); };
-  h.game_backing = [](int16_t cm) { P.game->backing(cm); };
-  h.game_cap = [] { return P.game->gameCap(); };
+void wireLogoGame() {  // R34, R41: the run's game mode, through GamePort
+  app::GamePort g;
+  g.start = [](bool game, uint32_t now) { return P.game->onRunStart(game, now); };
+  g.ready = [] { return P.game->ready(); };
+  g.caught = [] { return P.game->caught(); };
+  g.end = [](uint32_t now) { P.game->onRunEnd(now); };
+  g.backing = [](int16_t cm) { P.game->backing(cm); };
+  g.cap = [] { return P.game->gameCap(); };
+  P.logo->setGamePort(g);
 }
 
 // Plan N3 (Tank Logo LLD §20.5): the running program's hooks into the drive, the motion service and the Uno.
@@ -114,8 +116,8 @@ void wireLogo() {
   h.uno_request = [](const core::AckedOp& op) { return P.uno->request(op); };
   h.cpm = [] { return P.motion->cpm(); };
   h.keep_go = [](uint32_t now) { P.motion->keepLogoGo(now); };
-  wireLogoGame(h);
   P.logo->setHooks(h);
+  wireLogoGame();
   // Plan Z2a (bridge LLD R26.4, R41): the skill's drive under the lease; the holder may move the camera until it ends.
   app::LeasePort lp;
   lp.start_drive = [](int fd, int32_t id, uint32_t now, core::BridgeReason& why) {
@@ -171,13 +173,15 @@ void wireGame() {
   g.tank_ms = [] { return P.tel->tankMs(); };
   g.queue_envelope = gameEnvelope;
   g.queue_sound = gameSound;
-  g.skill_kept_away = [](uint32_t now) { P.logo->onKeptAway(now); };
-  g.skill_caught = [](uint32_t now) { P.logo->onCaught(now); };
   g.motion_keep_away = [](uint32_t now) { P.motion->keepAway(now); };
-  g.end_run = [](uint16_t code, uint32_t now) { P.logo->endWith(code, now); };
   g.roll_cm = [] { return static_cast<uint16_t>(P.motion->rollMm() / 10); };
   g.sonar_mm = [] { return P.link->snapshot().fast.dist_mm; };
   P.game->setHooks(g);
+  app::RunPort r;  // R41: game mode reaches the running program only through this
+  r.caught = [](uint32_t now) { P.logo->onCaught(now); };
+  r.kept_away = [](uint32_t now) { P.logo->onKeptAway(now); };
+  r.end_run = [](uint16_t code, uint32_t now) { P.logo->endWith(code, now); };
+  P.game->setRunPort(r);
   P.game->setOut(P.out);
   P.game->setCap(ports::loadGameCap());
   P.link->setDriveGate(GameController::gateClamp, P.game);

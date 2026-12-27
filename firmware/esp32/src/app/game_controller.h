@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 
+#include "app/game_ports.h"
 #include "app/replies.h"
 #include "core/game_mode.h"
 #include "core/motion_service.h"
@@ -28,10 +29,7 @@ class GameController {
     uint32_t (*tank_ms)() = nullptr;                     // the Uno's clock for the pages' event
     bool (*queue_envelope)(uint8_t cap, uint8_t accel, uint8_t lock) = nullptr;  // false: the queue is full
     bool (*queue_sound)(uint8_t sound_id) = nullptr;     // through the Uno's acked queue
-    void (*skill_kept_away)(uint32_t now) = nullptr;     // a running skill word ends normally (design-notes §240)
-    void (*skill_caught)(uint32_t now) = nullptr;        // a running skill ends "caught"
     void (*motion_keep_away)(uint32_t now) = nullptr;    // any other running primitive ends as done
-    void (*end_run)(uint16_t code, uint32_t now) = nullptr;  // end the running program with this code
     uint16_t (*roll_cm)() = nullptr;                     // the learned roll-on after a stop (cm)
     uint16_t (*sonar_mm)() = nullptr;                    // the forward sonar now (core::kSonarClearMm: no echo; R34.11)
   };
@@ -51,6 +49,9 @@ class GameController {
 
   void setHooks(const Hooks& h) { m_h = h; }
   const Hooks& hooks() const { return m_h; }  // R39.2: the wiring pin test
+  // Plan K7 (R41): the running program, only through this port - caught, kept away, end the run (held, no cap).
+  void setRunPort(const RunPort& p) { m_run = p; }
+  const RunPort& runPort() const { return m_run; }  // R39.2: the wiring pin test
   void setOut(Replies* out) { m_out = out; }  // the engine's and the pages' messages
   void setCap(uint8_t pct) { m_cap = pct; }
   uint8_t cap() const { return m_cap; }
@@ -103,6 +104,7 @@ class GameController {
 
   core::GameMode m_mode;
   Hooks m_h;
+  RunPort m_run;
   Replies* m_out = nullptr;
   uint8_t m_cap = 0;
   uint32_t m_now = 0;

@@ -307,6 +307,8 @@ void test_the_wiring_sets_every_hook_and_the_drive_gate() {
   TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.events), "UnoEventRouter sinks");
   TEST_ASSERT_TRUE_MESSAGE(w.drive_gate, "the drive gate");
   TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.lease), "LeasePort (R41)");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.game_port), "GamePort (R41)");
+  TEST_ASSERT_EQUAL_MESSAGE(0, unsetSlots(w.run_port), "RunPort (R41)");
 }
 
 int main(int, char**) {

@@ -117,10 +117,10 @@ void GameController::transitions(uint32_t now) {
   if (s == m_last) return;
   m_last = s;
   sendEvent(-1);
-  if (m_h.end_run == nullptr) return;
-  if (s == core::GameState::kHeld) m_h.end_run(kErrNoNews, now);  // no person news: held (design-notes §236)
+  if (m_run.end_run == nullptr) return;
+  if (s == core::GameState::kHeld) m_run.end_run(kErrNoNews, now);  // no person news: held (design-notes §236)
   if (s == core::GameState::kOff && m_was_arming && m_mode.lastRefusal() == core::GameMode::Start::kNoCap) {
-    m_h.end_run(kErrNoCap, now);
+    m_run.end_run(kErrNoCap, now);
   }
   if (s != core::GameState::kArming) m_was_arming = false;
 }
@@ -226,13 +226,13 @@ core::PrimitiveEnd GameController::filterEnd(const core::PrimitiveEnd& e) const 
 
 // R34 S3: caught - everything stops, one beep; the program goes on.
 void GameController::caughtNow(uint32_t now) {
-  if (m_h.skill_caught != nullptr) m_h.skill_caught(now);          // a running skill ends "caught"
+  if (m_run.caught != nullptr) m_run.caught(now);          // a running skill ends "caught"
   if (m_h.motion_keep_away != nullptr) m_h.motion_keep_away(now);  // any other primitive ends as done
   if (m_h.queue_sound != nullptr) m_h.queue_sound(static_cast<uint8_t>(proto::SoundId::kBlip));
 }
 
 void GameController::keepAwayNow(uint32_t now) {
-  if (m_h.skill_kept_away != nullptr) m_h.skill_kept_away(now);
+  if (m_run.kept_away != nullptr) m_run.kept_away(now);
   if (m_h.motion_keep_away != nullptr) m_h.motion_keep_away(now);
 }
 

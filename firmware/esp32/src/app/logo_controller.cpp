@@ -60,7 +60,7 @@ void LogoController::onRun(int fd, int32_t id, uint32_t prog, bool step, uint32_
                                   m_out.clients().name(fd)));
   // R34: the lock, the cap. Review 2026-12-25 F2: fails closed - a game program without the game hooks is refused.
   const uint16_t refused = m_prog.game && !gameWired()       ? kErrNoGame
-                           : m_h.game_start != nullptr ? m_h.game_start(m_prog.game, now)
+                           : m_game.start != nullptr ? m_game.start(m_prog.game, now)
                                                        : 0;
   if (refused != 0) endWith(refused, now);
 }
@@ -83,9 +83,7 @@ void LogoController::onKeptAway(uint32_t now) {
 }
 
 bool LogoController::gameWired() const {
-  return m_h.game_start != nullptr && m_h.game_ready != nullptr && m_h.game_caught != nullptr &&
-         m_h.game_end != nullptr && m_h.game_backing != nullptr && m_lease.port().escaping != nullptr &&
-         m_h.game_cap != nullptr;
+  return m_game.wired() && m_lease.port().escaping != nullptr;
 }
 
 void LogoController::endWith(uint16_t code, uint32_t now) {
@@ -124,7 +122,7 @@ void LogoController::tick(uint32_t now) {
 // The program waits: SAY's pause, or (R34) game mode arming - nothing moves before the envelope is on the Uno.
 bool LogoController::holding(uint32_t now) const {
   if (static_cast<int32_t>(now - m_hold_until) < 0) return true;
-  return m_h.game_ready != nullptr && !m_h.game_ready();
+  return m_game.ready != nullptr && !m_game.ready();
 }
 
 // LLD §22: a GO drives on only while the program keeps it alive (the bridge stops it after 300 ms without). In
@@ -199,7 +197,7 @@ void LogoController::finish(const logo::RunOut& o, uint32_t now) {
     m_log.add(core::LogKind::kLists, static_cast<int32_t>(m_lists->longestUs()),
               static_cast<int32_t>(m_lists->collections()), "lists", m_tel.tankMs(), now);
   }
-  if (m_h.game_end != nullptr) m_h.game_end(now);
+  if (m_game.end != nullptr) m_game.end(now);
   m_fd = -1;
   m_wait_ack = m_has_pending = false;
   m_tone_n = m_tone_i = 0;
@@ -223,7 +221,7 @@ logo::RunTelem LogoController::telem() const {
   t.tilted = flag(s.fast.flags, proto::FastFlagBit::kTilted) || flag(s.fast.flags, proto::FastFlagBit::kLifted);
   t.battery_pct = s.slow_valid ? batteryPct(s.slow.batt_mv) : 100;
   t.pose = m_odo.pose();
-  t.caught = m_h.game_caught != nullptr && m_h.game_caught();
+  t.caught = m_game.caught != nullptr && m_game.caught();
   return t;
 }
 

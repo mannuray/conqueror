@@ -56,13 +56,17 @@ GameController::Hooks hooks() {
     rec.sound = id;
     return true;
   };
-  h.skill_kept_away = [](uint32_t) { ++rec.keep_away; };
-  h.skill_caught = [](uint32_t) { ++rec.caught; };
   h.motion_keep_away = [](uint32_t) { ++rec.motion; };
-  h.end_run = [](uint16_t code, uint32_t) { rec.ended = code; };
   h.roll_cm = [] { return static_cast<uint16_t>(3); };
   h.sonar_mm = [] { return rec.sonar_mm; };
   return h;
+}
+cq::app::RunPort runPort() {  // Plan K7: the running program's side, as LogoController does it
+  cq::app::RunPort r;
+  r.kept_away = [](uint32_t) { ++rec.keep_away; };
+  r.caught = [](uint32_t) { ++rec.caught; };
+  r.end_run = [](uint16_t code, uint32_t) { rec.ended = code; };
+  return r;
 }
 
 // What the engine / the pages were sent (the fake port records every reply).
@@ -88,6 +92,7 @@ int16_t askCm() {
 GameController made() {
   GameController g;
   g.setHooks(hooks());
+  g.setRunPort(runPort());
   g.setOut(&out);
   return g;
 }
@@ -146,6 +151,7 @@ void test_no_drive_gate_refuses_a_game() {
   GameController::Hooks h = hooks();
   h.drive_gated = nullptr;  // not wired at all
   g.setHooks(h);
+  g.setRunPort(runPort());
   TEST_ASSERT_EQUAL_UINT16(7060, g.onRunStart(true, 0));
   TEST_ASSERT_EQUAL(GameState::kOff, g.state());
   g.tick(5);
@@ -319,6 +325,7 @@ void test_the_game_cap_clamps_every_drive() {  // I7
   TEST_ASSERT_EQUAL_INT8(15, w);
   GameController off;
   off.setHooks(hooks());
+  off.setRunPort(runPort());
   int8_t v2 = 100, w2 = 20;
   TEST_ASSERT_TRUE(GameController::gateClamp(&off, v2, w2, proto::Source::kHuman));
   TEST_ASSERT_EQUAL_INT8(100, v2);  // no game: untouched
@@ -416,6 +423,7 @@ void test_an_old_answer_is_ignored() {
 void test_body_online_rearms_a_game_or_clears_when_off() {
   GameController off;
   off.setHooks(hooks());
+  off.setRunPort(runPort());
   off.onBodyOnline(5);
   off.tick(6);
   TEST_ASSERT_EQUAL(1, rec.env_n);  // the boot / reboot clear

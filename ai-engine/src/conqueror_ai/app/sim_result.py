@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 RESULT_FILE = "result.json"
+SLOW_TICK_S = 0.1  # a job of the engine's own CPU time this long is a slow tick (on the tank: a late frame)
 
 
 def _totals() -> dict[str, int]:
@@ -40,6 +41,26 @@ class SimResult:
         tmp = folder / (RESULT_FILE + ".tmp")
         tmp.write_text(json.dumps(asdict(self), indent=1))
         os.replace(tmp, folder / RESULT_FILE)
+
+
+@dataclass
+class SlowTicks:
+    """The engine's thinking in virtual time costs nothing, so a slow tick cannot end a word 7052 there: each
+    worker job's time is measured instead (Plan K6 trade-off). Counted by CPU time - a busy laptop that only
+    descheduled the engine shows in max_wall_ms, not in count."""
+
+    count: int = 0
+    max_ms: float = 0.0
+    max_wall_ms: float = 0.0
+
+    def add(self, wall_s: float, cpu_s: float) -> None:
+        self.max_ms = max(self.max_ms, round(cpu_s * 1000, 1))
+        self.max_wall_ms = max(self.max_wall_ms, round(wall_s * 1000, 1))
+        if cpu_s >= SLOW_TICK_S:
+            self.count += 1
+
+    def summary(self) -> dict[str, float]:
+        return {"count": self.count, "max_ms": self.max_ms, "max_wall_ms": self.max_wall_ms}
 
 
 def read_result(folder: Path) -> SimResult | None:

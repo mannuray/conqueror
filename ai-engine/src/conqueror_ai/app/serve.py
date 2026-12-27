@@ -362,6 +362,14 @@ def main(argv: list[str]) -> None:
     ap.add_argument("--sim-start", type=int, default=0, metavar="N", help="the room's start (-1: walled in)")
     ap.add_argument("--sim-thing", type=int, default=0, metavar="N", help="the thing's place (-1: outside)")
     ap.add_argument("--seed", type=int, default=0, help="the sim's dice and each word's seed")
+    ap.add_argument(
+        "--clock",
+        choices=("real", "virtual"),
+        default="real",
+        help="with --sim: virtual - the engine starts the laptop runner itself and owns the time (LLD §42)",
+    )
+    ap.add_argument("--sim-program", type=Path, metavar="FILE", help="with --clock virtual: the Logo program")
+    ap.add_argument("--sim-library", choices=("off", "on"), default="off", help="with --clock virtual")
     a = ap.parse_args(argv)
     if a.sim is not None:
         _sim(a)
@@ -407,19 +415,29 @@ def main(argv: list[str]) -> None:
 
 def _sim(a: argparse.Namespace) -> None:
     """--sim: the engine on a simulated room (AI engine LLD §31.4); never a real bridge, never a home."""
+    from conqueror_ai.adapters.runner_pipe import RunnerError
     from conqueror_ai.app.engine_kit import KitError
-    from conqueror_ai.app.sim_serve import run_sim, sim_host_ok
+    from conqueror_ai.app.sim_serve import VirtualCase, run_sim, run_sim_virtual, sim_host_ok
     from conqueror_ai.domain.sim_world import RoomError
 
-    if not sim_host_ok(a.host):
+    virtual = a.clock == "virtual"
+    if virtual and a.sim_program is None:
+        raise SystemExit("--clock virtual needs --sim-program FILE (the engine starts the runner itself)")
+    if not virtual and not sim_host_ok(a.host):
         raise SystemExit("--sim needs a loopback host (127.0.0.1, localhost or ::1)")
     if a.home is not None:
         raise SystemExit("--home is refused with --sim (a sim must not write a home)")
     try:
-        run_sim(a.sim, a.sim_start, a.sim_thing, a.seed, a.host, a.record, a.page_port or 0)
+        if virtual:
+            case = VirtualCase(
+                a.sim, a.sim_start, a.sim_thing, a.seed, a.record, a.sim_program, a.sim_library
+            )
+            run_sim_virtual(case)
+        else:
+            run_sim(a.sim, a.sim_start, a.sim_thing, a.seed, a.host, a.record, a.page_port or 0)
     except KeyboardInterrupt:
         print("\nstopped (Ctrl-C)")
-    except (RoomError, KitError) as e:  # a bad room or config: one line
+    except (RoomError, KitError, RunnerError) as e:  # a bad room or config, a stale or stuck runner: one line
         raise SystemExit(str(e)) from None
 
 

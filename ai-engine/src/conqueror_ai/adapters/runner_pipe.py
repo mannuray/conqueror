@@ -6,6 +6,7 @@ to read means no frame is coming. A runner without step mode (built before Plan 
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -14,6 +15,8 @@ import signal
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from websockets.exceptions import ConnectionClosed
 
 ROOT = Path(__file__).resolve().parents[4]
 RUNNER = ROOT / "tools" / "sim" / "bin" / "cq-logo-run"
@@ -52,6 +55,11 @@ class RunnerPipe:
         """The engine's link opens (host_link.py says the same when the engine's socket connects)."""
         self._write({"fd": ENGINE_FD, "open": True})
 
+    def close_link(self) -> None:
+        """The engine's link closes."""
+        if self.ended is None:
+            self._write({"fd": ENGINE_FD, "close": True})
+
     def send(self, text: str) -> None:
         """A frame from the engine, taken at the runner's current time."""
         if self.ended is None:
@@ -75,6 +83,10 @@ class RunnerPipe:
                 return texts
             if m.get("fd") == ENGINE_FD and "text" in m:
                 texts.append(str(m["text"]))
+
+    @property
+    def pid(self) -> int:
+        return self._proc.pid if self._proc is not None else 0
 
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
@@ -135,3 +147,58 @@ class RunnerPipe:
         if not isinstance(got, dict):
             raise RunnerError(f"not a runner line: {line[:120]!r}")
         return got  # pyright: ignore[reportUnknownVariableType]
+
+
+class _Abort:
+    def __init__(self, sock: PipeSocket) -> None:
+        self._sock = sock
+
+    def abort(self) -> None:
+        self._sock.end()
+
+
+class PipeSocket:
+    """The engine's link to the runner in virtual time, in place of the bridge's websocket: what SkillLink
+    uses of one (send, recv, reading frame by frame, close, transport.abort). The virtual loop's selector
+    delivers the runner's frames; the runner's end closes it."""
+
+    def __init__(self, pipe: RunnerPipe) -> None:
+        self.pipe = pipe
+        self._inbox: asyncio.Queue[str | None] = asyncio.Queue()
+        self._closed = False
+        self.transport = _Abort(self)
+
+    def deliver(self, texts: list[str]) -> None:
+        for t in texts:
+            self._inbox.put_nowait(t)
+
+    def end(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._inbox.put_nowait(None)
+
+    async def send(self, message: str) -> None:
+        if self._closed:
+            raise ConnectionClosed(None, None)
+        self.pipe.send(message)
+
+    async def recv(self) -> str:
+        t = await self._inbox.get()
+        if t is None:
+            self._inbox.put_nowait(None)  # every later read ends too
+            raise ConnectionClosed(None, None)
+        return t
+
+    def __aiter__(self) -> PipeSocket:
+        return self
+
+    async def __anext__(self) -> str:
+        try:
+            return await self.recv()
+        except ConnectionClosed:
+            raise StopAsyncIteration from None
+
+    async def close(self) -> None:
+        if not self._closed and self.pipe.ended is None:
+            self.pipe.close_link()
+        self.end()

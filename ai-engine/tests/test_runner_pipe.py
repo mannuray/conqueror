@@ -82,9 +82,12 @@ def test_the_deadman_ends_7052_at_300_virtual_ms(find_pipe: RunnerPipe) -> None:
     start = next(m for m in got if m.get("t") == "skill_start")
     find_pipe.send(json.dumps({"t": "skill_drive", "id": start["id"], "v": 20, "yaw_rate": 0}))
     drive_at = find_pipe.now_ms
+    texts: list[str] = []
     while find_pipe.ended is None and find_pipe.now_ms < drive_at + 2000:
-        find_pipe.step_to(find_pipe.now_ms + 10)
+        texts += find_pipe.step_to(find_pipe.now_ms + 10)
     assert find_pipe.ended is not None and find_pipe.ended["code"] == 7052, find_pipe.ended
+    ends = [json.loads(t) for t in texts if '"skill_end"' in t]
+    assert [e.get("why") for e in ends] == ["deadman"]  # the engine hears why, before the run's end line
     assert abs(find_pipe.now_ms - drive_at - 300) <= 20, find_pipe.now_ms - drive_at
 
 

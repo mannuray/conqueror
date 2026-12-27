@@ -14,7 +14,7 @@ ROWS = [
     ("find", "check", None, "toy", Thought("checking", "puzzled", "Is that the toy? Let me check.")),
     ("find", "chase", None, "toy", Thought("chasing", "excited", "I see the toy! Going to it.")),
     ("find", "recover", None, "toy", Thought("unsticking", "puzzled", "Oops - I'm getting myself unstuck.")),
-    ("wander", "drive", None, None, Thought("exploring", "curious", "I'm exploring the room.")),
+    ("wander", "drive", None, None, Thought("wandering", "curious", "I'm wandering about.")),
     ("explore", "start", None, None, Thought("exploring", "curious", "I'm exploring the room.")),
     ("wander", "recover", None, None, Thought("unsticking", "puzzled", "Oops - I'm getting myself unstuck.")),
     ("setxy", "drive", None, None, Thought("going", "busy", "I'm going there.")),
@@ -81,9 +81,9 @@ def test_why_counts_maybes() -> None:
 
 def test_why_for_wander_and_chase() -> None:
     assert why_lines("wander", None, "drive", SkillNotes(dest=(1.0, 0.0)), (0.0, 0.0), 5.0) == [
-        "I want to explore the room.",
+        "I want to wander about.",
         "I'm going to a place I haven't seen yet.",
-        "I've been exploring for 5 s.",
+        "I've been wandering for 5 s.",
     ]
     assert (
         why_lines("find", "toy", "chase", SkillNotes(), (0.0, 0.0), 2.0)[1]

@@ -204,3 +204,13 @@ def test_why_is_empty_before_the_first_tick() -> None:
     pub.word("escape", None, 1)
     why = [m for m in pub.greeting() if m["t"] == "why"]
     assert why == [{"t": "why", "lines": []}]
+
+
+def test_a_bridge_ended_game_is_ready() -> None:
+    """Plan K4 review focus 1: the bridge caught or held - the lease ends silently, the card is ready."""
+    pub = FeedPublisher(FakeServer(), lambda: THINGS)  # pyright: ignore[reportArgumentType]
+    pub.word("escape", None, 1)
+    pub.tick(1.0, None, None, "run", SkillNotes())  # pyright: ignore[reportArgumentType]
+    assert pub.greeting()[0]["say"] == "I'm running away!"
+    pub.word(None, None, None)
+    assert pub.greeting()[0]["say"] == "Ready to play!"

@@ -21,7 +21,8 @@ from conqueror_ai.app.seeing_pass import SeeingPass, write_pass
 from conqueror_ai.app.serve import ServeApp
 from conqueror_ai.app.words import SkillCall, skill_call
 from conqueror_ai.app.world import World
-from conqueror_ai.domain.drive.game_skills import EscapeSkill, FaceSkill, FollowSkill
+from conqueror_ai.domain.drive.escape import EscapeSkill
+from conqueror_ai.domain.drive.game_skills import FaceSkill, FollowSkill
 from conqueror_ai.domain.drive.skill import Result
 from tests.fake_bridge import FakeBridge
 from tests.test_person_test import box_at, cam_down

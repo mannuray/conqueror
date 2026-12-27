@@ -5429,3 +5429,8 @@ Branch `dev-2`, each with a test seen failing first.
 - **Correction to Spec 14's row (my recommendation):** `RoamSkill`'s mode string is left as it is. The review
   (A5) advises waiting: find / wander / explore are deleted once the Logo library is accepted (LLD §31.5), and
   SETXY then gets its own small class.
+- **Built 2026-12-27** on `plan-k3-escape-phases` (LLD §39.6): the phases are `Start`, `Watch`, `Back`, `Turn`,
+  `Run`, `Pass`, `Search` in `domain/drive/escape.py`, each owning its fields and its wall rule; what lasts
+  across them is `Runs`; the seven "unset" guards are gone; the four game skills' state words are StrEnums with
+  the same strings. The trace pin (19 scenarios, every tick) unchanged after every task. Pure refactor: no
+  tank check needed; the pending ESCAPE floor check with an adult runs the merged code.

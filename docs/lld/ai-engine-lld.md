@@ -6833,3 +6833,10 @@ sequenceDiagram
 - `ai.js` `AiCore.whatLine(m)`; `ai.html` calls it.
 - Pins: `tests/thinking_pins.py` (648 sentences, 72 Why? cases for FIND / EXPLORE / SETXY, unchanged after every
   task); `tests/notes_pins.py` (each word's logged notes after 15 ticks, from `debug()` on the base).
+- **Final review (2026-12-27):** two fixes, each with a test that failed first -
+  (I1) a word the bridge ends (caught, held, STOP, deadman) is cancelled before `_run`'s own reset, so `/ai`
+  kept the running sentence, Why? and the ROOM tab's notes - `WordSession.drop()` now resets the feed
+  (`tests/test_word_end_feed.py`, a real `skill_end` through the serve; the bug predates K4);
+  (I2) a game that loses the person said "I lost sight of the thing." - `WordTalk.failed`, the games' "lost" is
+  "I lost sight of you.". Left for the owner: what the card says after a program that ends on a move (it keeps
+  the move's sentence); minors: FOLLOW `watch` wording, APPROACH's Why? middle line.

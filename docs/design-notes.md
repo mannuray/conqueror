@@ -5454,4 +5454,5 @@ Branch `dev-2`, each with a test seen failing first.
   `SkillNotes`, `AiCore.whatLine`. FIND / EXPLORE / SETXY pinned byte-identical after every task. Calls made:
   a move's "keep its sentence" is a field of its row (tested against `WORDS`), CHECK got its own Why? line,
   the done sentence is a row field. No tank check for the engine part; the page line rides the pending bridge
-  flash and its stand check.
+  flash and its stand check. Final review: a bridge-ended word now resets `/ai` (it kept the running sentence),
+  a game that loses you says "I lost sight of you."; the card after a program that ends on a move is for the owner.

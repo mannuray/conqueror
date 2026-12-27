@@ -4745,6 +4745,15 @@ sequenceDiagram
   S-->>P: confirmed "logo_lib", calib {..., "logo_lib":true}
 ```
 
+### R37.6 The laptop runner's step mode (Plan K6, AI engine LLD §42; design-notes §325 — draft for the owner)
+- `cq-logo-run --step`: the clock is the engine's. At start the runner prints `{"fd":0,"step":1}`. It reads stdin
+  blocking (no `usleep`); a line `{"fd":0,"to_ms":T}` runs its loop in 2 ms steps (`bridgeStep(now)`, `flush`)
+  from its time to T, stopping at the first step that wrote a frame for the engine (fd 1), and answers
+  `{"fd":0,"at_ms":now}`. Engine frames that arrive between steps are taken at the runner's time. `nowMs()` and
+  the router's `nowUs()` read the step clock. Only `src/host/` changes: `core/`, `app/` and `logo/` (the 300 ms
+  lease deadman, the brake, the keep-out) are the tank's own code, untouched; nothing is flashed.
+- Without `--step` the runner is today's, on `steady_clock` (the real-time path, `host_link.py`).
+
 ## R38. Review fixes (2026-12-25, design-notes §316)
 
 - **A STOP before its socket's open is answered:** the help page's own socket sends hello + stop at once and the STOP

@@ -6932,3 +6932,118 @@ classDiagram
 - Guards: `tests/test_grid_pin.py` (16 digests of today's cells and centres over 5 000 points, unchanged; it
   fails when one copy's formula is changed), `tests/test_grid.py` (9), the sim and ESCAPE pins unchanged. Route
   planning time level (best 409 ms new vs 406 ms old on a 60-route, 120 000-lookup benchmark).
+
+## 42. The sim on its own clock (Spec 14 item 6; design-notes §325 — draft for the owner; Plan K6)
+
+### 42.1 Why (review logo-protocol-tools S1, S2)
+The sim runs in real time: the engine (`SimClock` = `time.monotonic`, asyncio's sleeps and timeouts) and the
+laptop Logo runner (`cq-logo-run`, `steady_clock`, a 2 ms `usleep` loop) both read the laptop's clock, joined by
+`host_link.py` over a TCP websocket. A busy laptop ends words 7052 that the tank would not (13 of 42 cases at load
+2.4-3.8, design-notes §302), so a round needs an idle laptop, 3 runs per case, a canary process and `stalled`
+bookkeeping, and takes 45 min (today's words) to 3 h (both). And `compare.py` reads results by regex from
+`engine.log` (S2): a reworded line turns a value into `None`, judged as a pass or a skip.
+
+### 42.2 What changes
+- **One owner of time: the engine.** In `--clock virtual` the engine starts `cq-logo-run --step` itself and talks
+  to it over the runner's stdin / stdout - no `host_link.py`, no socket. With a socket, "the loop is idle" does not
+  mean "no frame is coming", and a virtual `HELLO_WAIT_S` would fire falsely.
+- **`VirtualClockLoop`** (`app/virtual_loop.py`): a `SelectorEventLoop` whose `time()` is the virtual clock, with
+  a `StepSelector`. asyncio's own `sleep`, `wait_for`, `timeout` and `wait(timeout=)` then run on virtual time with
+  no edits. When the loop has nothing ready and would wait, the selector does not wait: it asks the runner to run
+  to the next timer's time, at most `STEP_MS` (10 ms) on, and stops early at the runner's first frame for the
+  engine. It sets the clock to the time the runner reached, and hands the runner's lines to the link through a
+  wake socket. With nothing to wait for and no runner, the clock jumps to the next timer.
+- **Worker threads run inline** in virtual mode (an inline default executor): a skill tick, a question's answer
+  and the ROOM tab's GO THERE spots (`asyncio.to_thread`) finish before time can move, so the clock never runs on
+  while one is still working. `TickGate` is unchanged (its lock is taken and freed inside the one call).
+- **The clock seam:** the direct `time.monotonic()` reads on the sim's path read the running loop's clock
+  through `app/clock.py` `now_s()` - `asyncio.get_running_loop().time()`, which on the real loop *is*
+  `time.monotonic()` (no change on the tank): `lease_driver`, `frame_pacer`, `skill_link`, `runner`,
+  `game_serve`, `asker`, `serve` (`skill_clock`, state), `feed`, `home`, `SimClock`. Wall dates stay wall dates
+  (the memory's `time.time()`, Talk's records).
+- **`RunnerPipe`** (`adapters/runner_pipe.py`): starts the runner with `--step`, refuses a runner that does not
+  answer `{"fd":0,"step":1}` at start (a stale `tools/sim/bin/cq-logo-run`), writes the engine's frames as
+  `{"fd":1,"text":...}` lines, reads the runner's lines. `SkillLink` gets a `connector` (default: today's
+  `websockets.connect`); `--clock virtual` passes a `RunnerPipe` connection with `send` / `recv` / `close`.
+- **A wall-clock watchdog:** a runner that has not answered a step within 10 real seconds ends the sim as a
+  harness failure (`sim: harness runner_stuck`), never as a 7052.
+- **Results as data (S2):** the engine writes `result.json` at the end - the runner's end line (code, seconds,
+  line, why), the run's totals (touches, visited) and every word's row (as `sim_result.json` today, including
+  words the bridge ends), and `slow_ticks` (below). `compare.py` reads it; a missing value is an `error` case,
+  never a pass or a skip.
+- **What virtual time cannot catch:** in virtual time the engine's thinking costs nothing, so the sim no longer
+  shows a slow tick ending a word 7052 on the tank (the 1.8 s ESCAPE case). Each tick's wall time is measured
+  (`time.perf_counter`, measurement only) and `slow_ticks` counts ticks over 100 ms with the longest; `table.md`
+  shows them. A 7052 in virtual time is always a real one.
+- **`compare.py --clock virtual`** (the new default): one run per case (the same seed gives the same run), cases
+  in parallel (`-j`, default the CPU count less one), no canary, no `stalled`. **`--clock real`** keeps today's
+  path (host_link, 3 runs, canary) for soak runs and the E2E test.
+- Supersedes the sim's real-time rule for the comparison (tools/sim/README "Real time", design-notes §302); the
+  real-time path stays.
+
+### 42.3 Classes
+
+```mermaid
+classDiagram
+    class VirtualClockLoop {
+      time() float
+      vt: float
+    }
+    class StepSelector {
+      select(timeout) events
+      runner: RunnerPipe | None
+      watchdog_s: float
+    }
+    class RunnerPipe {
+      start(program, library, stop_cm)
+      step_to(ms) list~str~ , reached_ms
+      send(text)
+      recv() str
+      close()
+    }
+    class SkillLink {
+      connector: Callable
+    }
+    class SimResult {
+      end: dict
+      totals: dict
+      words: list
+      slow_ticks: dict
+      write(path)
+    }
+    class clock {
+      now_s() float
+    }
+    VirtualClockLoop --> StepSelector
+    StepSelector --> RunnerPipe : step, lines
+    SkillLink --> RunnerPipe : connector (virtual)
+    SkillRunner ..> clock
+    LeaseDriver ..> clock
+    FramePacer ..> clock
+```
+
+### 42.4 One step
+
+```mermaid
+sequenceDiagram
+    participant L as VirtualClockLoop
+    participant S as StepSelector
+    participant R as cq-logo-run --step
+    participant K as SkillLink / skills
+    K->>L: await sleep / timeout (virtual)
+    L->>S: select(timeout = next timer - vt)
+    S->>R: {"fd":0,"to_ms": vt + min(timeout, 10 ms)}
+    R-->>S: frames for the engine (if any), then {"fd":0,"at_ms": T}
+    S->>L: vt = T, wake socket readable
+    L->>K: frames delivered, timers due at T fire
+    K->>R: drive / cam frames (written at once, stamped T by the runner)
+```
+
+### 42.5 Tests that guard it
+- **The same case twice, once with the CPU loaded**, gives the same frames and decisions (content, not only the
+  verdict; wall-time fields left out).
+- **No real clock read in a virtual run:** the engine's modules' `time.monotonic` raises; a run still ends.
+- **The deadman in virtual time:** an engine that stops sending gets 7052 at 300 virtual ms.
+- **The watchdog:** a runner that never answers ends `runner_stuck`, not 7052.
+- **A stale runner** (no `--step`) is refused at start.
+- **The real path unchanged:** the existing pacer, lease, link and host_link tests pass without edits.

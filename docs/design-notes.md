@@ -5476,3 +5476,20 @@ Branch `dev-2`, each with a test seen failing first.
   Final review: a diagonal block's name point moved (the block's middle took its cell from the grid) - fixed,
   places keeps its rounding there too; the reviewer's 480 placements now match the old code exactly.
 - Plan K5 merged into main 2026-12-27 (owner: "yes"). No tank check needed.
+
+## 325. Plan K6: the sim on its own clock (Spec 14 item 6) - draft for the owner 2026-12-27
+- **Why:** the sim runs in real time, so a busy laptop ends words 7052 that the tank would not; a round needs an
+  idle laptop, 3 runs per case and a canary, and takes 45 min to 3 h. Results are read from log lines by regex.
+- **Proposed (AI engine LLD §42, bridge LLD R37.6):** the engine owns the clock. In `--clock virtual` it starts
+  the laptop Logo runner itself with `--step` and talks over its stdin / stdout (no socket: an idle loop must
+  mean no frame is coming). asyncio's clock is virtual and moves only when the engine would wait, by stepping
+  the runner at most 10 ms at a time; worker-thread jobs run inline so time never moves during a tick. The
+  direct clock reads go through one `now_s()` (the loop's clock: the real clock on the tank). The runner change
+  is in `src/host/` only - the 300 ms deadman and the tank's code are untouched. Results go to `result.json`; a
+  missing value is an error. `compare.py` runs one run per case, in parallel; the real-time path stays for soak.
+- **The trade-off for the owner:** in virtual time the engine's thinking is free, so the sim no longer catches a
+  slow tick ending a word 7052 (like the 1.8 s ESCAPE case). Each tick's wall time is measured and slow ticks
+  (over 100 ms) are listed in the results; a 7052 in virtual time is always a real one.
+- Not promised: faster than real time (the engine's work per simulated second is measured in Task 5 first).
+- Supersedes the sim's real-time rule for the comparison (tools/sim/README, §302).
+- Plan: `docs/superpowers/plans/2026-12-27-plan-k6-sim-clock.md`.

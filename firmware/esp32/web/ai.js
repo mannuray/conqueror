@@ -149,12 +149,20 @@ var AiCore = (function () {
     return lines.join("\n") + "\n";
   }
 
+  // The card's second line (Plan K4, AI engine LLD §40.2): the thing looked for, the helper's trouble, "Ready for a
+  // job" only when ready - blank while a word with no thing runs (a game, WANDER), not "ready" while it drives.
+  function whatLine(m) {
+    if (m.word) return "Looking for: " + m.word;
+    if (m.health && m.health !== "ok") return m.health;
+    return !m.state || m.state === "ready" ? "Ready for a job" : "";
+  }
+
   return {
     PROTO: PROTO, PROTO_TEXT: PROTO_TEXT, findLine: findLine,
     wanderLine: wanderLine, exploreLine: exploreLine, typed: typed, unknownText: unknownText, teachCheck: teachCheck,
     Sayer: Sayer, cameraState: cameraState, protoOk: protoOk, sameFeed: sameFeed, squeeze: squeeze,
     pickVoice: pickVoice, isPerson: isPerson, marksColours: marksColours, unpackMarks: unpackMarks, drawsDepth: drawsDepth, pickLayer: pickLayer, layerHead: layerHead,
-    gameMoment: gameMoment, babyLine: babyLine
+    gameMoment: gameMoment, babyLine: babyLine, whatLine: whatLine
   };
 })();
 if (typeof module !== "undefined") module.exports = AiCore;

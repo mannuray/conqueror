@@ -271,3 +271,12 @@ test("the teach check keeps the generated name bounds", () => {
   assert.equal(A.teachCheck("cup", many(names)), null);
   assert.equal(A.teachCheck("cup", many(names + 1)), "At most " + names + " names.");
 });
+
+// Plan K4 (AI engine LLD §40.2): the card's second line is blank while a word with no thing runs (a game, WANDER).
+test("whatLine: the thing, the health, ready, else blank", () => {
+  assert.equal(A.whatLine({ word: "ball", state: "searching" }), "Looking for: ball");
+  assert.equal(A.whatLine({ health: "no depth", state: "running" }), "no depth");
+  assert.equal(A.whatLine({ health: "ok", state: "ready" }), "Ready for a job");
+  assert.equal(A.whatLine({}), "Ready for a job");
+  assert.equal(A.whatLine({ health: "ok", state: "running" }), "");
+});

@@ -5458,7 +5458,7 @@ Branch `dev-2`, each with a test seen failing first.
   a game that loses you says "I lost sight of you."; the card after a program that ends on a move is for the owner.
 - Plan K4 merged into main 2026-12-27 (owner: "yes"). Pending: the owner's call on the card after a program that ends on a move; the page line rides the bridge flash and its stand check.
 
-## 324. Plan K5: one grid (Spec 14 item 5) - draft for the owner 2026-12-27
+## 324. Plan K5: one grid (Spec 14 item 5) - approved 2026-12-27 (owner: "yes", incl. the edge tap)
 - **Found while planning:** the cell maths is copied in seven modules (RoomMap 4, CostMap 6, RouteGrid 2,
   trusted, places 3, map_view 2) plus four origin-0 "key" grids. Two formulas are in use: `floor((x + half) /
   cell)` (RoomMap, CostMap, RouteGrid, trusted) and `floor(x / cell + n / 2)` (places, map_view). They agree

@@ -6841,7 +6841,7 @@ sequenceDiagram
   "I lost sight of you.". Left for the owner: what the card says after a program that ends on a move (it keeps
   the move's sentence); minors: FOLLOW `watch` wording, APPROACH's Why? middle line.
 
-## 41. One grid (Spec 14 item 5; design-notes §324 — draft for the owner; Plan K5)
+## 41. One grid (Spec 14 item 5; design-notes §324 — approved 2026-12-27; Plan K5)
 
 ### 41.1 Why (review engine-domain A4)
 The same cell maths - a point to its cell, a cell to its centre, the corners, a coarser grid - is written out in

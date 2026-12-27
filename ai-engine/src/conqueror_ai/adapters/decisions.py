@@ -24,6 +24,7 @@ from conqueror_ai.domain.drive.costmap import CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.goal import TargetFix
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, TickSink
 from conqueror_ai.domain.objects import Glimpse
 from conqueror_ai.domain.person import PersonEst
@@ -206,11 +207,8 @@ class DecisionLog:
             self._f.write(json.dumps(self._head) + "\n")
             self._wrote_head = True
 
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None:
+    def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None:
         self._first()
-        notes = {k: v for k, v in debug.items() if k != "looked"}  # big; the viewer gets it live (Z8 minor 3)
         key = self._lines % KEYFRAME_TICKS == 0
         self._lines += 1
         line = {
@@ -218,7 +216,7 @@ class DecisionLog:
             "inp": _input_out(inp, self._layers, key),
             "out": _out_out(out),
             "state": state,
-            "debug": notes,
+            "debug": notes.log(),  # no `looked`: big; the viewer gets it live (Z8 minor 3)
         }
         self._f.write(json.dumps(line, default=str) + "\n")
 
@@ -274,7 +272,7 @@ def replay(
         if not t.has_found:
             out = replace(out, found=None)
         if view is not None:  # --replay --view: drawn as it goes
-            view.tick(t.now_s, t.inp, out, skill.state, skill.debug())
+            view.tick(t.now_s, t.inp, out, skill.state, skill.notes())
         if out != t.out:
             return ReplayReport(i, states, t.out, out)
     return ReplayReport(None, states)

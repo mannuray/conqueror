@@ -3,6 +3,7 @@ before the word table. The cases are recorded in `thinking_pins.py`."""
 
 from __future__ import annotations
 
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.thinking import _thought, why_lines  # pyright: ignore[reportPrivateUsage]
 from tests.thinking_pins import PIN_SAY, PIN_WHY
 
@@ -14,8 +15,8 @@ NOTES: dict[str, dict[str, object]] = {
 
 
 def why(word: str, state: str, notes: dict[str, object]) -> list[str]:
-    """The one place Plan K4's Task 2 changes when why_lines takes the state and typed notes."""
-    return why_lines(word, "ball", {**notes, "state": state}, (0.0, 0.0), 12.0)
+    """The recorded notes as SkillNotes (Plan K4 Task 2: why_lines takes the state and typed notes)."""
+    return why_lines(word, "ball", state, SkillNotes(**notes), (0.0, 0.0), 12.0)  # pyright: ignore[reportArgumentType]
 
 
 def test_today_sentences_are_kept() -> None:

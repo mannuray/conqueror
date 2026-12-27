@@ -36,7 +36,7 @@ def test_setxy_is_a_route_follower_with_a_stand() -> None:
     r.tick(0.0, make_input(at=(0.0, 0.0, 0.0), snap=snap, map_ok=True))
     assert r.state == "start" and r.follower.phase == Phase.START
     r.tick(1.1, make_input(at=(0.0, 0.0, 0.0), snap=snap, map_ok=True))
-    assert r.state == "drive" and r.debug()["route"] is not None
+    assert r.state == "drive" and r.notes().route is not None
 
 
 def test_retarget_keeps_the_speed_and_the_ways_out() -> None:

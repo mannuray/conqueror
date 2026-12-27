@@ -11,6 +11,7 @@ import numpy as np
 from conqueror_ai.adapters.decisions import LAYERS, DecisionLog, pack, read_decisions, replay, unpack
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.roam import RoamSkill
 from conqueror_ai.domain.drive.sim import SimRoom, SimTank
@@ -36,7 +37,7 @@ def logged_run(path: Path, seed: int = 3, ticks: int = 80) -> None:
         snap = room.snapshot(t_us, pose, False, True)
         inp = make_input(at=at, snap=snap, map_ok=True, area=(0.0, 0.0, 1.5), sonar_m=sim.sonar(at))
         out = skill.tick(k * 0.1, inp)
-        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        log.tick(k * 0.1, inp, out, skill.state, skill.notes())
         tank.step(out.cmd, 0.1)
     log.close()
 
@@ -73,8 +74,8 @@ class Changed:
     def cancel(self) -> SkillOut:
         return self.inner.cancel()
 
-    def debug(self) -> dict[str, object]:
-        return self.inner.debug()
+    def notes(self) -> SkillNotes:
+        return self.inner.notes()
 
 
 def test_a_changed_skill_shows_the_first_differing_tick(tmp_path: Path) -> None:
@@ -140,7 +141,7 @@ def test_a_find_replays_identically(tmp_path: Path) -> None:
             maybes=maybes,
         )
         out = skill.tick(k * 0.1, inp)
-        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        log.tick(k * 0.1, inp, out, skill.state, skill.notes())
         tank.step(out.cmd, 0.1)
         if out.result:
             break
@@ -171,7 +172,7 @@ def test_a_find_with_a_remembered_spot_replays_identically(tmp_path: Path) -> No
         pose = Pose(t_us, *tank.at, 0.0, 0.0)
         inp = make_input(at=tank.at, snap=room.snapshot(t_us, pose, False, True), map_ok=True)
         out = skill.tick(k * 0.1, inp)
-        log.tick(k * 0.1, inp, out, skill.state, skill.debug())
+        log.tick(k * 0.1, inp, out, skill.state, skill.notes())
         tank.step(out.cmd, 0.1)
     log.close()
     assert "identical" in replay_text(tmp_path)
@@ -194,9 +195,7 @@ def test_replay_view_draws_every_logged_tick(tmp_path: Path) -> None:
     drawn: list[float] = []
 
     class View:
-        def tick(
-            self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-        ) -> None:
+        def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None:
             drawn.append(now_s)
 
     assert replay(tmp_path / "decisions.jsonl", make, view=View()).first_diff is None
@@ -267,7 +266,7 @@ def test_layers_are_written_only_when_they_change_and_read_back_exactly(tmp_path
     inputs = _sim_inputs(KEYFRAME_TICKS + 30)
     log = DecisionLog(tmp_path / "decisions.jsonl", MISSION, 3)
     for k, inp in enumerate(inputs):
-        log.tick(k * 0.1, inp, SkillOut(Command(0.0, 0.0)), "s", {})
+        log.tick(k * 0.1, inp, SkillOut(Command(0.0, 0.0)), "s", SkillNotes())
     log.close()
     lines = [json.loads(x) for x in (tmp_path / "decisions.jsonl").read_text().splitlines()[1:]]
     assert all("bits" in ln["inp"]["snap"][n] for ln in (lines[0], lines[KEYFRAME_TICKS]) for n in LAYERS)
@@ -323,12 +322,12 @@ def test_a_log_from_before_found_replays_a_check_that_found(tmp_path: Path) -> N
         def cancel(self) -> SkillOut:
             return SkillOut(Command(0.0, 0.0))
 
-        def debug(self) -> dict[str, object]:
-            return {}
+        def notes(self) -> SkillNotes:
+            return SkillNotes()
 
     inp = make_input(at=(0.0, 0.0, 0.0), snap=None, map_ok=True)
     log = DecisionLog(tmp_path / "decisions.jsonl", MISSION, 1)
-    log.tick(0.0, inp, Finds().tick(0.0, inp), "check", {})
+    log.tick(0.0, inp, Finds().tick(0.0, inp), "check", SkillNotes())
     log.close()
     assert replay(tmp_path / "decisions.jsonl", lambda h, s: Finds()).first_diff is None
     lines = (tmp_path / "decisions.jsonl").read_text().splitlines()

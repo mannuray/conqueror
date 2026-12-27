@@ -5,9 +5,9 @@ Pure: no clock (the time running is handed in)."""
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass
 
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.phases import RoamState
 from conqueror_ai.generated.logo_wire import REASON_TEXT
 
@@ -79,32 +79,21 @@ class Thinking:
         return th, changed
 
 
-def _xy(v: object) -> tuple[float, float] | None:
-    if isinstance(v, Sequence) and len(v) >= 2:  # pyright: ignore[reportUnknownArgumentType]
-        a, b = v[0], v[1]  # pyright: ignore[reportUnknownVariableType]
-        if isinstance(a, int | float) and isinstance(b, int | float):
-            return float(a), float(b)
-    return None
-
-
-def _count(v: object) -> int:
-    return len(v) if isinstance(v, Sequence) else 0  # pyright: ignore[reportUnknownArgumentType]
-
-
 def why_lines(
     word: str,
     thing: str | None,
-    debug: dict[str, object],
+    state: str,
+    notes: SkillNotes,
     pose_xy: tuple[float, float] | None,
     elapsed_s: float,
 ) -> list[str]:
-    """Purpose, process, performance (§20.7) - only from what the skill's debug() reports."""
+    """Purpose, process, performance (§20.7): the phase from the runner's state, the rest from the skill's
+    notes (LLD §40.2)."""
     t = thing or "thing"
-    state = str(debug.get("state", ""))
     purpose = {"find": f"I want the {t}.", "setxy": "I want to get to the place you gave me."}.get(
         word, "I want to explore the room."
     )
-    spot = _xy(debug.get("check"))
+    spot = notes.check
     if state == RoamState.CHECK and spot is not None and pose_xy is not None:
         d = math.dist(spot, pose_xy)
         process = f"There might be a {t} {d:.1f} m away - I'm going to look closer."
@@ -114,7 +103,7 @@ def why_lines(
         process = "I got stuck, so I'm backing out."
     elif state == RoamState.START:
         process = "I'm looking round from where I stand."
-    elif debug.get("dest") is not None:
+    elif notes.dest is not None:
         process = (
             "I'm looking where I haven't looked yet."
             if word == "find"
@@ -124,8 +113,8 @@ def why_lines(
         process = "I'm thinking where to go next."
     secs = f"{elapsed_s:.0f} s"
     if word == "find":
-        done = _count(debug.get("ruled_out"))
-        performance = f"I've checked {done} of {done + _count(debug.get('pending'))} maybes in {secs}."
+        done = len(notes.ruled_out)
+        performance = f"I've checked {done} of {done + len(notes.pending)} maybes in {secs}."
     elif word == "setxy":
         performance = f"I've been going for {secs}."
     else:

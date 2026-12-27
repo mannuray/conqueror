@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from conqueror_ai.domain.broken import Broken
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
@@ -43,6 +43,7 @@ from conqueror_ai.domain.drive.game_skills import (
     wrap_deg,
 )
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.phases import EscapePhase
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.route import XY, RoutePlanner
@@ -503,5 +504,6 @@ class EscapeSkill(GameSkill):
         self._enter(Search(None if self.sight.xy is None else self.sight.heading(at)))
         return self.halt(self.cam_to(at, FACE_PAN_DEG))
 
-    def debug(self) -> dict[str, object]:
-        return {**super().debug(), "ran": self.runs.ran}
+    def notes(self) -> SkillNotes:
+        n = super().notes()
+        return replace(n, extra={**n.extra, "ran": self.runs.ran})

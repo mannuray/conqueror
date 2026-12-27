@@ -19,6 +19,7 @@ from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh, roll_out
 from conqueror_ai.domain.drive.footprint import Footprint
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.phases import FaceState, FollowState, OrbitState
 from conqueror_ai.domain.drive.planner import Planner
 from conqueror_ai.domain.drive.route import XY
@@ -354,8 +355,10 @@ class GameSkill:
             return None
         return self.out(Command(0.0, math.copysign(self.lim.spin_dps, err)))
 
-    def debug(self) -> dict[str, object]:
-        return {"state": self.state, "person": self.sight.xy, "unseen_s": round(self.sight.unseen_s, 2)}
+    def notes(self) -> SkillNotes:
+        return SkillNotes(
+            extra={"state": self.state, "person": self.sight.xy, "unseen_s": round(self.sight.unseen_s, 2)}
+        )
 
     def cancel(self) -> SkillOut:
         return self.end(Result.CANCELLED)

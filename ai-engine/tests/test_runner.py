@@ -7,6 +7,7 @@ from pathlib import Path
 
 from conqueror_ai.app.runner import SkillRunner
 from conqueror_ai.domain.drive.curves import STOP, Command
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.skill import Result, SkillInput, SkillOut, make_input
 from conqueror_ai.domain.ports import Driver
 from tests.test_drive_skill import open_snap
@@ -80,17 +81,15 @@ class Scripted:
     def cancel(self) -> SkillOut:
         return SkillOut(STOP, None, Result.CANCELLED)
 
-    def debug(self) -> dict[str, object]:
-        return {"state": self.state}
+    def notes(self) -> SkillNotes:
+        return SkillNotes(extra={"state": self.state})
 
 
 class Log:
     def __init__(self) -> None:
         self.lines: list[tuple[float, str]] = []
 
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None:
+    def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None:
         self.lines.append((now_s, state))
 
 
@@ -165,9 +164,7 @@ class FakeView:
     def __init__(self, order: list[str], fail: bool = False) -> None:
         self.order, self.fail = order, fail
 
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None:
+    def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None:
         self.order.append("view")
         if self.fail:
             raise RuntimeError("viewer closed")
@@ -195,7 +192,7 @@ async def test_the_view_is_called_after_the_command_is_sent() -> None:
     assert result == Result.DONE
 
 
-async def test_debug_is_asked_once_a_tick_and_the_log_leaves_the_looked_cells_out(tmp_path: Path) -> None:
+async def test_notes_are_asked_once_a_tick_and_the_log_leaves_the_looked_cells_out(tmp_path: Path) -> None:
     """Plan Z8 final review minor 3: debug() ran twice a tick, and the looked-at cells (up to ~700) went
     into every log line (~170 MB for 10 minutes); the viewer gets them live, a replay recomputes them."""
     import json
@@ -205,9 +202,9 @@ async def test_debug_is_asked_once_a_tick_and_the_log_leaves_the_looked_cells_ou
     class Counting(Scripted):
         asked = 0
 
-        def debug(self) -> dict[str, object]:
+        def notes(self) -> SkillNotes:
             Counting.asked += 1
-            return {"state": self.state, "looked": [(0.15, 0.15)] * 500}
+            return SkillNotes(looked=[(0.15, 0.15)] * 500, extra={"state": self.state})
 
     order: list[str] = []
     log = DecisionLog(tmp_path / "d.jsonl", {"action": "wander"}, 1)

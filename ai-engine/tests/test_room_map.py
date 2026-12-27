@@ -9,6 +9,7 @@ import pytest
 
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.depth import Marks
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.map_view import map_image
 from conqueror_ai.domain.room_map import RoomMap
 from conqueror_ai.domain.types import Pose
@@ -258,15 +259,14 @@ def test_the_overlay_paints_each_note() -> None:
     def px(x: float, y: float) -> tuple[int, int]:
         return n - 1 - int(np.floor(x / room.cell_m + n / 2)), n - 1 - int(np.floor(y / room.cell_m + n / 2))
 
-    notes = {
-        "route": [(0.0, -1.0), (0.0, -0.5)],
-        "dest": (0.0, -0.5),
-        "pending": [(0.5, 0.5)],
-        "ruled_out": [(-0.5, 0.0)],
-        "check": (0.0, 0.8),
-        "looked": [(1.05, 1.05)],
-        "state": "drive",
-    }
+    notes = SkillNotes(
+        route=[(0.0, -1.0), (0.0, -0.5)],
+        dest=(0.0, -0.5),
+        pending=[(0.5, 0.5)],
+        ruled_out=[(-0.5, 0.0)],
+        check=(0.0, 0.8),
+        looked=[(1.05, 1.05)],
+    )
     img = rm.skill_image(snap, notes)
     assert tuple(img[px(0.5, 0.5)]) == rm.PENDING
     assert tuple(img[px(-0.5, 0.0)]) == rm.RULED_OUT
@@ -275,9 +275,7 @@ def test_the_overlay_paints_each_note() -> None:
     assert tuple(img[px(0.0, -0.75)]) == rm.ROUTE
     looked = img[px(1.05, 1.05)]
     assert looked[1] > rm.SEEN[1] and tuple(looked) != tuple(rm.SEEN)  # a faint green over the seen grey
-    rm.skill_image(
-        snap, {"pending": [(10.0, 10.0)], "route": None, "dest": "nonsense"}
-    )  # off the map: ignored
+    rm.skill_image(snap, SkillNotes(pending=[(10.0, 10.0)]))  # off the map: ignored
 
 
 def test_seen_before_and_the_chase_target_are_shown() -> None:
@@ -290,7 +288,7 @@ def test_seen_before_and_the_chase_target_are_shown() -> None:
     snap = room.snapshot(0, None, False, True)
     img = rm.map_image(snap, room.seen_before)
     assert tuple(img[5, 5]) == rm.SEEN_BEFORE
-    img = rm.skill_image(snap, {"target": (0.5, 0.0)}, room.seen_before)
+    img = rm.skill_image(snap, SkillNotes(target=(0.5, 0.0)), room.seen_before)
     n = room.n
     r, c = n - 1 - int(np.floor(0.5 / room.cell_m + n / 2)), n - 1 - int(np.floor(0.0 / room.cell_m + n / 2))
     assert tuple(img[r, c]) == rm.TARGET

@@ -29,6 +29,7 @@ from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.goals import DestinationGoal, ExploreGoal, PointGoal, SearchGoal, WanderGoal
 from conqueror_ai.domain.drive.maybe_fix import maybe_fix
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.phases import RoamState
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.route import XY, RoutePlanner, aim_point
@@ -262,20 +263,22 @@ class RoamSkill:
         self.candidates.add((a[0] + (fix.x_m - a[0]) * k, a[1] + (fix.y_m - a[1]) * k))
         return None
 
-    def debug(self) -> dict[str, object]:
+    def notes(self) -> SkillNotes:
         c = self._check
-        return {
-            "state": self.state,
-            "dest": self.dest,
-            "route_len": None if self.route is None else len(self.route),
-            "route": self.route,
-            "pending": [p.spot for p in self.candidates.pending()],
-            "ruled_out": self.candidates.ruled_out(),
-            "check": None if c is None else c.spot,
-            "check_phase": None if c is None else c.phase,
-            "second": None if self._second is None else [math.degrees(b) for b in self._second.bearings],
-            "looked": self.search.looked_cells() if self.mode == "find" else [],
-        }
+        return SkillNotes(
+            dest=self.dest,
+            route=self.route,
+            pending=[p.spot for p in self.candidates.pending()],
+            ruled_out=self.candidates.ruled_out(),
+            check=None if c is None else c.spot,
+            looked=self.search.looked_cells() if self.mode == "find" else [],
+            extra={
+                "state": self.state,
+                "route_len": None if self.route is None else len(self.route),
+                "check_phase": None if c is None else c.phase,
+                "second": None if self._second is None else [math.degrees(b) for b in self._second.bearings],
+            },
+        )
 
     def cancel(self) -> SkillOut:
         return self.follower.cancel()

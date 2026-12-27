@@ -27,6 +27,7 @@ from conqueror_ai.domain.drive.goal import TargetFix
 from conqueror_ai.domain.drive.goals import frontier, reach_rule
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.maybe_fix import maybe_fix
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import TurnMeter
 from conqueror_ai.domain.drive.roam import SECOND_LOOK_GAP_S, nearer_candidate
@@ -289,19 +290,15 @@ class GotoMove(_Move):
             self.book.edges_reached.add(looked_key(self.to))
         return super()._end(word, cam, value)
 
-    def debug(self) -> dict[str, object]:
-        c = self.book.candidates  # the keys the viewer and the logs read, as when a RoamSkill drove it
-        return {
-            **self.follower.debug(),
-            "pending": [p.spot for p in c.pending()],
-            "ruled_out": c.ruled_out(),
-            "check": None,
-            "check_phase": None,
-            "second": None,
-            "looked": [],
-            "to": self.to,
-            "ended": self.ended,
-        }
+    def notes(self) -> SkillNotes:
+        c = self.book.candidates  # what the viewer and the logs read, as when a RoamSkill drove it
+        n = self.follower.notes()
+        return replace(
+            n,
+            pending=[p.spot for p in c.pending()],
+            ruled_out=c.ruled_out(),
+            extra={**n.extra, "to": self.to, "ended": self.ended},
+        )
 
     def _edge_candidate(self, fix: TargetFix | None) -> None:
         """The thing seen outside the play area: a candidate at the area's edge nearest it, EDGE_IN_M inside
@@ -425,8 +422,8 @@ class SpinMove(_Move):
     def state(self) -> str:
         return self.ended or "spin"
 
-    def debug(self) -> dict[str, object]:
-        return {"state": self.state, "deg": self.deg, "turned": self.meter.deg}
+    def notes(self) -> SkillNotes:
+        return SkillNotes(extra={"state": self.state, "deg": self.deg, "turned": self.meter.deg})
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
@@ -494,8 +491,8 @@ class LookStillMove(_Move):
     def state(self) -> str:
         return self.ended or "look"
 
-    def debug(self) -> dict[str, object]:
-        return {"state": self.state, "pan": self.pan_deg, "seen": self.seen}
+    def notes(self) -> SkillNotes:
+        return SkillNotes(extra={"state": self.state, "pan": self.pan_deg, "seen": self.seen})
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
@@ -559,8 +556,9 @@ class ApproachMove(_Move):
     def state(self) -> str:
         return self.ended or self.chase.state
 
-    def debug(self) -> dict[str, object]:
-        return {**self.chase.debug(), "ended": self.ended}
+    def notes(self) -> SkillNotes:
+        n = self.chase.notes()
+        return replace(n, extra={**n.extra, "ended": self.ended})
 
     def tick(self, now_s: float, inp: SkillInput) -> SkillOut:
         if self.ended is not None:
@@ -636,8 +634,10 @@ class CheckMove(_Move):
     def state(self) -> str:
         return self.ended or "check"
 
-    def debug(self) -> dict[str, object]:
-        return {"state": self.state, "check": self.spot, "hits": self.hits, "found": self.found}
+    def notes(self) -> SkillNotes:
+        return SkillNotes(
+            check=self.spot, extra={"state": self.state, "hits": self.hits, "found": self.found}
+        )
 
     def _found(self, now_s: float, at: XY) -> SkillOut:
         self.found = at

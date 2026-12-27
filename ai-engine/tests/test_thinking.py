@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.thinking import Thinking, Thought, why_lines
 
 ROWS = [
@@ -66,29 +67,25 @@ def test_battery_low_is_tired() -> None:
 
 
 def test_why_three_lines_for_check() -> None:
-    lines = why_lines("find", "toy", {"state": "check", "check": (1.2, 0.0)}, (0.0, 0.0), 3.0)
+    lines = why_lines("find", "toy", "check", SkillNotes(check=(1.2, 0.0)), (0.0, 0.0), 3.0)
     assert len(lines) == 3
     assert lines[0] == "I want the toy."
     assert lines[1] == "There might be a toy 1.2 m away - I'm going to look closer."
 
 
 def test_why_counts_maybes() -> None:
-    debug: dict[str, object] = {
-        "state": "drive",
-        "pending": [(1.0, 1.0)],
-        "ruled_out": [(2.0, 0.0), (0.5, 0.5)],
-    }
-    lines = why_lines("find", "toy", debug, (0.0, 0.0), 14.2)
+    notes = SkillNotes(pending=[(1.0, 1.0)], ruled_out=[(2.0, 0.0), (0.5, 0.5)])
+    lines = why_lines("find", "toy", "drive", notes, (0.0, 0.0), 14.2)
     assert lines[2] == "I've checked 2 of 3 maybes in 14 s."
 
 
 def test_why_for_wander_and_chase() -> None:
-    assert why_lines("wander", None, {"state": "drive", "dest": (1.0, 0.0)}, (0.0, 0.0), 5.0) == [
+    assert why_lines("wander", None, "drive", SkillNotes(dest=(1.0, 0.0)), (0.0, 0.0), 5.0) == [
         "I want to explore the room.",
         "I'm going to a place I haven't seen yet.",
         "I've been exploring for 5 s.",
     ]
     assert (
-        why_lines("find", "toy", {"state": "chase"}, (0.0, 0.0), 2.0)[1]
+        why_lines("find", "toy", "chase", SkillNotes(), (0.0, 0.0), 2.0)[1]
         == "I can see it, so I'm driving to it."
     )

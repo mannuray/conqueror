@@ -1,17 +1,16 @@
 """The room map as pictures (AI engine LLD §18.5, §20.7; review S-E8: the view, out of the map itself): the
-map's layers in colours, and a skill's notes over them (its debug keys: route, dest, pending, ruled_out,
+map's layers in colours, and a skill's notes over them (`SkillNotes`: route, dest, pending, ruled_out,
 check, target, looked) - for the viewer and the ROOM tab. Pure: no I/O."""
 
 from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Mapping, Sequence
-from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
 
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.room_map import MapSnapshot
 
 UNSEEN = (0, 0, 0)
@@ -49,34 +48,12 @@ def map_image(snap: MapSnapshot, seen_before: NDArray[np.bool_] | None = None) -
     return np.ascontiguousarray(img[::-1, ::-1])  # row n-1-ix, column n-1-iy
 
 
-def _points(v: object) -> list[tuple[float, float]]:
-    """Room points from a skill's debug value (one (x, y), or a list of them); anything else: none."""
-    if isinstance(v, tuple) and len(cast("tuple[object, ...]", v)) == 2:
-        items: list[object] = [v]
-    elif isinstance(v, list):
-        items = list(cast("list[object]", v))
-    else:
-        return []
-    out: list[tuple[float, float]] = []
-    for p in items:
-        if isinstance(p, (tuple, list)):
-            q = cast("Sequence[object]", p)
-            if len(q) == 2 and isinstance(q[0], (int, float)) and isinstance(q[1], (int, float)):
-                out.append((float(q[0]), float(q[1])))
-    return out
-
-
-def note_points(v: object) -> list[tuple[float, float]]:
-    """A skill's note as room points (the ROOM tab's why layer, LLD §23.2)."""
-    return _points(v)
-
-
 def skill_image(
-    snap: MapSnapshot, debug: Mapping[str, object], seen_before: NDArray[np.bool_] | None = None
+    snap: MapSnapshot, notes: SkillNotes, seen_before: NDArray[np.bool_] | None = None
 ) -> NDArray[np.uint8]:
     """The map picture with what the skill thinks (Plan Z8, LLD §20.7): the looked-at floor faintly green, the
     route a blue line, the destination, pending candidates yellow, ruled-out dark grey, the check magenta.
-    Points off the map, or notes of another shape, are left out."""
+    Points off the map are left out."""
     img = map_image(snap, seen_before).copy()
     n, cell = snap.seen.shape[0], snap.cell_m
 
@@ -86,25 +63,29 @@ def skill_image(
 
     k = round(LOOKED_HALF_M / cell)
     mask = np.zeros(img.shape[:2], np.bool_)  # one blend for all the looked-at cells (review minor 4)
-    for x, y in _points(debug.get("looked")):
+    for x, y in notes.looked:
         if (c := pix(x, y)) is not None:
             mask[max(0, c[0] - k) : c[0] + k, max(0, c[1] - k) : c[1] + k] = True
     img[mask] = (0.75 * img[mask].astype(np.float32) + 0.25 * np.array(LOOKED, np.float32)).astype(np.uint8)
-    route = _points(debug.get("route"))
+    route = list(notes.route or ())
     for (x0, y0), (x1, y1) in itertools.pairwise(route):
         steps = max(1, math.ceil(math.dist((x0, y0), (x1, y1)) / (cell / 2)))
         for i in range(steps + 1):
             if (c := pix(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)) is not None:
                 img[c] = ROUTE
-    notes = (
-        ("dest", DEST),
-        ("ruled_out", RULED_OUT),
-        ("pending", PENDING),
-        ("check", CHECK),
-        ("target", TARGET),
-    )
-    for key, colour in notes:
-        for x, y in _points(debug.get(key)):
-            if (c := pix(x, y)) is not None:
-                img[max(0, c[0] - 1) : c[0] + 2, max(0, c[1] - 1) : c[1] + 2] = colour
+    for (x, y), colour in _marks(notes):
+        if (c := pix(x, y)) is not None:
+            img[max(0, c[0] - 1) : c[0] + 2, max(0, c[1] - 1) : c[1] + 2] = colour
     return img
+
+
+def _marks(notes: SkillNotes) -> list[tuple[tuple[float, float], tuple[int, int, int]]]:
+    """The notes' spots with their colours, drawn in this order."""
+    groups = (
+        ([notes.dest], DEST),
+        (notes.ruled_out, RULED_OUT),
+        (notes.pending, PENDING),
+        ([notes.check], CHECK),
+        ([notes.target], TARGET),
+    )
+    return [(p, colour) for spots, colour in groups for p in spots if p is not None]

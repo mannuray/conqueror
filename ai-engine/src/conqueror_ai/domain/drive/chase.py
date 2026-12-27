@@ -9,6 +9,7 @@ from conqueror_ai.domain.drive.costmap import CostMap, CostSettings
 from conqueror_ai.domain.drive.costmaps import CostMaps
 from conqueror_ai.domain.drive.curves import STOP, Command, XYTh
 from conqueror_ai.domain.drive.goal import TargetFix, echo_is_target
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.planner import Planner, bearing_deg
 from conqueror_ai.domain.drive.recovery import ProgressWatch, Recovery, TurnMeter
 from conqueror_ai.domain.drive.route import RoutePlanner, aim_point
@@ -88,8 +89,8 @@ class ChaseSkill:
         """Where the thing was last approached (a lost chase leaves a candidate there, LLD §24 D)."""
         return self._target
 
-    def debug(self) -> dict[str, object]:
-        return {"state": self.state, "recovering": self._recovering, "target": self._target}
+    def notes(self) -> SkillNotes:
+        return SkillNotes(target=self._target, extra={"state": self.state, "recovering": self._recovering})
 
     def _costs_for(self, snap: MapSnapshot) -> CostMaps:
         """This tick's cost maps: those handed in (roam's, with its play area), else one set per snapshot."""

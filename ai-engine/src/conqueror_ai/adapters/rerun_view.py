@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.depth import AngleFix, Marks
+from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.skill import SkillInput, SkillOut
 from conqueror_ai.domain.map_view import map_image, skill_image
 from conqueror_ai.domain.room_map import MapSnapshot
@@ -104,11 +105,11 @@ class RerunView:
         rr.log("map/image", rr.Image(map_image(snap, seen_before)))
         rr.log("map/stale", rr.Scalars(1.0 if snap.stale else 0.0))
 
-    def skill(self, t_us: int, snap: MapSnapshot, debug: dict[str, object]) -> None:
+    def skill(self, t_us: int, snap: MapSnapshot, notes: SkillNotes, state: str) -> None:
         """What the skill thinks, over the map (Plan Z8, LLD §20.7): route, candidates, looked-at floor."""
         rr.set_time("bridge", duration=t_us / 1e6)
-        rr.log("map/skill", rr.Image(skill_image(snap, debug)))
-        rr.log("skill/state", rr.TextLog(str(debug.get("state", ""))))
+        rr.log("map/skill", rr.Image(skill_image(snap, notes)))
+        rr.log("skill/state", rr.TextLog(state))
 
 
 class SkillView:
@@ -117,9 +118,7 @@ class SkillView:
     def __init__(self, view: RerunView) -> None:
         self.view = view
 
-    def tick(
-        self, now_s: float, inp: SkillInput, out: SkillOut, state: str, debug: dict[str, object]
-    ) -> None:
+    def tick(self, now_s: float, inp: SkillInput, out: SkillOut, state: str, notes: SkillNotes) -> None:
         if inp.snap is not None:
             self.view.room_map(inp.snap.t_us, inp.snap)
-            self.view.skill(inp.snap.t_us, inp.snap, debug)
+            self.view.skill(inp.snap.t_us, inp.snap, notes, state)

@@ -5237,5 +5237,12 @@ The code is authoritative where it differs from R41.1-R41.6:
   after tasks 2, 3, 4 and 5, every case's row (`wall_s`, `slow` aside) and all 1 522 message and decision files the
   same as the base.
 - **Size:** `pio run -e bridge` (the plan's `esp32s3` is the env `bridge`): flash 1 470 551 B → 1 471 623 B
-  (+1 072, 0.04 %), RAM 80 124 B → 80 172 B (+48). Native tests 1 302 → 1 321. No size-allow entry added or gone
+  (+1 072, 0.04 %), RAM 80 124 B → 80 172 B (+48). Native tests 1 302 → 1 322. No size-allow entry added or gone
   stale.
+- **Final review (fresh reviewer):** ready to merge, no critical or important findings; every lease step, trait row
+  and settings path checked against the base code. One gap re-graded and fixed: the router's new routing of settings
+  messages had no test of its own (the settings tests copy its rule) - `test_settings_messages_reach_their_controllers`
+  in `test_command_router`, shown to fail when the reset check is dropped or `wifi_status` goes to the wrong
+  controller. Left for later: the Focus 4 pin has no double press across the split (`ButtonRouter` is unchanged and
+  its own test covers the toggle); `LeaseSession::start` unwired refuses as body offline (always wired; the base code
+  would have crashed); a possibly unused include in `lease_session.h`.

@@ -12,14 +12,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
-from websockets.asyncio.client import ClientConnection, connect
+from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.drive_link import SPEED_TABLE, SpeedTable, drive_msg
 from conqueror_ai.adapters.page_proto import PROTO as PAGE_PROTO
 from conqueror_ai.domain.drive.curves import Command
@@ -30,6 +30,29 @@ PARTS_MAX = SKILL_THINGS_PARTS  # skill_things' part / of, as the bridge takes t
 THING_MAX_BYTES = SKILL_THING_BYTES  # skill_failed's thing, as the bridge bounds it
 PING_S = 1.0
 HELLO_WAIT_S = 3.0
+
+
+class _Aborts(Protocol):
+    def abort(self) -> None: ...
+
+
+class LinkSocket(Protocol):
+    """What the link uses of its socket: the bridge's websocket, or the sim's pipe to the laptop runner in
+    virtual time (Plan K6, AI engine LLD §42.3)."""
+
+    async def send(self, message: str) -> None: ...
+
+    async def recv(self) -> str | bytes: ...
+
+    async def close(self) -> None: ...
+
+    def __aiter__(self) -> AsyncIterator[str | bytes]: ...
+
+    @property
+    def transport(self) -> _Aborts: ...
+
+
+Connector = Callable[[], Awaitable[LinkSocket]]
 
 
 class SkillBusy(Exception):
@@ -277,17 +300,18 @@ class SkillLink:
         """page_port: where this engine serves the /ai pages' AI feed (§22.1); the hello tells the bridge."""
         self.url = url
         self.page_port = page_port
+        self.connector: Connector = self._websocket  # the sim in virtual time puts its runner pipe here (K6)
         self.table: SpeedTable = SPEED_TABLE  # the words' cm/s -> drive_rate %, from drive.yaml (review F3)
         self.people = False  # the hello's `people`: the seeing test passed (LLD §28.6), set before connect
         self.things = things
         self.last_nack: str | None = None  # the reason of the bridge's latest nack (TOO_BIG, BAD_FIELD...)
-        self._ws: ClientConnection | None = None
+        self._ws: LinkSocket | None = None
         self._queue: asyncio.Queue[SkillEvent] = asyncio.Queue()
         self.silent_s = silent_s  # nothing heard from the bridge for this long: the link is lost
         self._tasks: list[asyncio.Task[None]] = []
         self._next_id = 0
         self._waiting: dict[int, asyncio.Future[dict[str, Any]]] = {}
-        self._heard_s = time.monotonic()
+        self._heard_s = now_s()
         self._lost = False
 
     @property
@@ -300,7 +324,7 @@ class SkillLink:
         ConnectionError."""
         things_parts(self.things)  # a list that cannot be sent is refused before connecting
         try:
-            ws = await connect(self.url, ping_interval=None, open_timeout=5)
+            ws = await self.connector()
         except WebSocketException as e:  # a refused or broken handshake: one error type for every caller
             raise ConnectionError(f"the bridge refused the link: {e}") from e
         try:
@@ -331,7 +355,7 @@ class SkillLink:
         except BaseException:
             await ws.close()
             raise
-        self._ws, self._lost, self._heard_s = ws, False, time.monotonic()
+        self._ws, self._lost, self._heard_s = ws, False, now_s()
         self._queue = asyncio.Queue()  # a new session: nothing from the old socket
         self._tasks = [asyncio.create_task(self._read(ws)), asyncio.create_task(self._pings(ws))]
         try:
@@ -437,13 +461,16 @@ class SkillLink:
         except ConnectionClosed as e:
             raise ConnectionError("the bridge link closed") from e
 
-    async def _read(self, ws: ClientConnection) -> None:
+    async def _websocket(self) -> LinkSocket:
+        return await connect(self.url, ping_interval=None, open_timeout=5)
+
+    async def _read(self, ws: LinkSocket) -> None:
         try:
             async for raw in ws:
                 m = _load(raw)
                 if m is None:
                     continue
-                self._heard_s = time.monotonic()
+                self._heard_s = now_s()
                 mid = m.get("id")
                 if m.get("t") == "ping":
                     await ws.send(json.dumps({"t": "pong", "t0": m.get("t0")}))
@@ -473,12 +500,12 @@ class SkillLink:
             if not fut.done():
                 fut.set_exception(ConnectionError("the bridge link closed"))
 
-    async def _pings(self, ws: ClientConnection) -> None:
+    async def _pings(self, ws: LinkSocket) -> None:
         with contextlib.suppress(ConnectionClosed):
             while True:
-                await ws.send(json.dumps({"t": "ping", "t0": round(time.monotonic() * 1000, 3)}))
+                await ws.send(json.dumps({"t": "ping", "t0": round(now_s() * 1000, 3)}))
                 await asyncio.sleep(min(PING_S, self.silent_s / 2))
-                if time.monotonic() - self._heard_s > self.silent_s:  # WiFi lost, the socket still open
+                if now_s() - self._heard_s > self.silent_s:  # WiFi lost, the socket still open
                     self._lose()
                     ws.transport.abort()
                     return

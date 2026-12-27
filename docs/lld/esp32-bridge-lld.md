@@ -4753,6 +4753,12 @@ sequenceDiagram
   the router's `nowUs()` read the step clock. Only `src/host/` changes: `core/`, `app/` and `logo/` (the 300 ms
   lease deadman, the brake, the keep-out) are the tank's own code, untouched; nothing is flashed.
 - Without `--step` the runner is today's, on `steady_clock` (the real-time path, `host_link.py`).
+- **As built (2026-12-27):** the greeting is `{"fd":0,"step":1,"at_ms":1000}` (the step clock starts at 1000 ms,
+  as the real one); the end line carries `"at_ms"` in step mode only; `host_bridge.cpp`'s microsecond clock (pong
+  times) reads the step clock under `bridgeStepClock(true)`; `--step` takes no value (`parseArgs` drops it before
+  reading the pairs). One 2 ms loop (`loopOnce`) serves both modes; only `src/host/` changed - nothing is flashed.
+  Measured through `RunnerPipe`: a FIND whose engine stops sending ends 7052 at 302 virtual ms (the first 2 ms step
+  past 300), and the engine hears `skill_end` `deadman` before the run's end line.
 
 ## R38. Review fixes (2026-12-25, design-notes §316)
 

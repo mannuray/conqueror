@@ -5,6 +5,7 @@ No real runs here (the real ones need a quiet laptop - tools/sim/README.md)."""
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -172,25 +173,41 @@ def test_the_table_has_a_pass_column() -> None:
     assert t.splitlines()[2].endswith("| pass |")
 
 
+def _result(folder: Path, words: list[dict[str, object]], touches: int, visited: int) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    body = {"words": words, "totals": {"touches": touches, "visited": visited}, "end": None, "slow_ticks": {}}
+    (folder / "result.json").write_text(json.dumps(body))
+
+
 def test_edges_left_minus_one_is_read(tmp_path: Path) -> None:
-    log = tmp_path / "engine.log"
-    log.write_text("sim: word 3 explore result done touches 0 visited 4 edges_left -1\n")
-    row = compare._row(_case("explore"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
-    compare._read_engine(log, row)  # pyright: ignore[reportPrivateUsage]
+    _result(tmp_path, [{"word": 3, "skill": "explore", "result": "done", "edges_left": -1}], 0, 4)
+    row = compare.new_row(_case("explore"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
+    assert compare.read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
     assert row["edges_left"] == -1
 
 
-def test_a_run_of_many_words_sums_and_keeps_a_bridge_ended_words_touches(tmp_path: Path) -> None:
-    log = tmp_path / "engine.log"
-    log.write_text(
-        "sim: word 1 goto result done touches 1 visited 4 edges_left 5\n"
-        "sim: total touches 1 visited 4\n"
-        "sim: word 2 goto result done touches 0 visited 3 edges_left 2\n"
-        "sim: total touches 3 visited 9\n"  # a third word the bridge ended: no word line, its touches counted
-    )
-    row = compare._row(_case("find"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
-    compare._read_engine(log, row)  # pyright: ignore[reportPrivateUsage]
+def test_a_run_of_many_words_takes_the_runs_totals(tmp_path: Path) -> None:
+    words: list[dict[str, object]] = [
+        {"word": 1, "skill": "goto", "result": "done", "edges_left": 5},
+        {"word": 2, "skill": "goto", "result": "done", "edges_left": 2},
+        {"word": 3, "skill": "goto", "result": "ended:deadman", "edges_left": 2},  # the bridge ended it
+    ]
+    _result(tmp_path, words, 3, 9)
+    row = compare.new_row(_case("find"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
+    assert compare.read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
     assert (row["touches"], row["visited"], row["edges_left"]) == (3, 9, 2)
+
+
+def test_a_missing_result_is_an_error(tmp_path: Path) -> None:
+    """Plan K6 (review S2): no result.json, or one without totals, is an error - never a pass or a skip."""
+    row = compare.new_row(_case("find"), "on", 1.0)  # pyright: ignore[reportPrivateUsage]
+    assert not compare.read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "result.json").write_text('{"words": []}')
+    assert not compare.read_result(tmp_path, row)  # pyright: ignore[reportPrivateUsage]
+    assert row["touches"] is None
+    case = compare.cases(compare.load_set(SET))[0]
+    got = compare.run_case(case, "off", tmp_path, wall_s=1.0, engine_cmd=["sleep", "999"])
+    assert got["why"] != ""
 
 
 def test_summary_takes_medians_the_common_code_and_the_most_touches() -> None:
@@ -227,3 +244,81 @@ def test_runs_go_in_their_own_folders(tmp_path: Path) -> None:
     row = compare.run_case(case, "off", tmp_path, wall_s=1.0, engine_cmd=["sleep", "999"], run=2)
     assert (tmp_path / case.name / "off" / "r2" / "program.logo").exists()
     assert row["run"] == 2
+
+
+# ---- Plan K6 Task 5: the round in virtual time (AI engine LLD §42.5)
+RUNNER = ROOT / "tools" / "sim" / "bin" / "cq-logo-run"
+
+
+def test_parallel_cases_keep_their_own_folders(tmp_path: Path) -> None:
+    """Two cases at once (-j 2): each its own folder, program and record - never one shared."""
+    todo = compare.cases(compare.load_set(SET))[:2]
+    rnd = compare.Round(tmp_path, jobs=2, engine=["sleep", "0.2"])
+    rows = compare.run_round(todo, ["off"], 1, rnd)
+    assert sorted(r["case"] for r in rows) == sorted(c.name for c in todo)
+    for c in todo:
+        assert (tmp_path / c.name / "off" / "program.logo").read_text() == c.program
+    cmds = [compare.virtual_cmd(c, "off", 0, tmp_path / c.name / "off") for c in todo]
+    records = [cmd[cmd.index("--record") + 1] for cmd in cmds]
+    assert len(set(records)) == 2
+    assert all(r["why"] == "no result" for r in rows)  # a stand-in engine wrote none: an error, never a pass
+
+
+def test_virtual_is_one_run_per_case_without_a_canary(tmp_path: Path) -> None:
+    assert compare.runs_for("virtual", None) == 1
+    case = compare.cases(compare.load_set(SET))[0]
+    cmd = compare.virtual_cmd(case, "on", 7, tmp_path)
+    assert cmd[cmd.index("--clock") + 1] == "virtual" and cmd[cmd.index("--sim-library") + 1] == "on"
+    assert cmd[cmd.index("--seed") + 1] == "7" and "--host" not in cmd
+    compare.run_round([case], ["off"], 1, compare.Round(tmp_path, engine=["true"]))
+    assert not list(tmp_path.rglob("canary.log")) and not list(tmp_path.rglob("r1"))
+
+
+def test_real_clock_keeps_three_runs_and_the_canary() -> None:
+    assert compare.runs_for("real", None) == 3
+    assert compare.runs_for("real", 1) == compare.runs_for("virtual", 1) == 1
+
+
+def test_a_virtual_case_runs(tmp_path: Path) -> None:
+    if not RUNNER.exists():
+        import pytest
+
+        pytest.skip("cq-logo-run not built (tools/sim/build_runner.sh)")
+    case = next(c for c in compare.cases(compare.load_set(SET)) if c.name == "open-find-s0-t0")
+    row = compare.run_virtual_case(case, "off", compare.Round(tmp_path))
+    assert row["code"] == 0 and row["why"] == "", row
+    assert row["slow"] is not None and row["touches"] == 0
+
+
+def test_a_relative_out_folder_reaches_the_engine_whole(tmp_path: Path) -> None:
+    """compare.py runs from the repo top, the engine in ai-engine/: the paths it gets are absolute."""
+    here = Path.cwd()
+    os.chdir(tmp_path)
+    try:
+        case = compare.cases(compare.load_set(SET))[0]
+        cmd = compare.virtual_cmd(case, "off", 0, Path("out") / case.name)
+    finally:
+        os.chdir(here)
+    assert Path(cmd[cmd.index("--sim-program") + 1]).is_absolute()
+    assert Path(cmd[cmd.index("--record") + 1]).is_absolute()
+
+
+def test_a_relative_out_folder_reaches_the_real_engine_whole(tmp_path: Path) -> None:
+    """The real-clock engine runs in ai-engine/ too: its --record folder is a whole path (review K6 I1)."""
+    here = Path.cwd()
+    os.chdir(tmp_path)
+    try:
+        case = compare.cases(compare.load_set(SET))[0]
+        cmd = compare._engine_cmd(case, 8765, 0, Path("out") / case.name)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        os.chdir(here)
+    assert Path(cmd[cmd.index("--record") + 1]).is_absolute()
+
+
+def test_each_row_is_kept_as_its_case_ends(tmp_path: Path) -> None:
+    """A round stopped part way keeps its finished rows: run_round writes each as it ends (review K6 I2)."""
+    todo = compare.cases(compare.load_set(SET))[:3]
+    rnd = compare.Round(tmp_path, jobs=2, engine=["sleep", "0.1"])
+    rows = compare.run_round(todo, ["off"], 1, rnd)
+    kept = [json.loads(line) for line in (tmp_path / "results.jsonl").read_text().splitlines()]
+    assert sorted(r["case"] for r in kept) == sorted(r["case"] for r in rows) == sorted(c.name for c in todo)

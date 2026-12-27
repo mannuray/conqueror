@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import math
-import time
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.home_store import HomeStore
 from conqueror_ai.app import paths
 from conqueror_ai.app.tick_gate import TickGate
@@ -123,7 +123,7 @@ class HomeKeeper:
     def after_word(self, move: bool) -> None:
         """After an old word, always; after a move at most every HOME_SAVE_S (a new run and the session's end
         save what the moves since learned)."""
-        now = time.monotonic()
+        now = now_s()
         if move and now - self._saved_s < HOME_SAVE_S:
             return
         if move:

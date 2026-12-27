@@ -7,13 +7,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
-import time
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.feed_server import FeedServer
 from conqueror_ai.app.room_feed import RoomFeed
 from conqueror_ai.app.runner import TickView
@@ -174,7 +174,7 @@ class FeedPublisher:
             self._pose, self._battery_low, self._health, self._pan = telemetry()
             if self.room is not None:  # the trail always; the map and room only for pages on ROOM
                 notes = self._notes if self._word is not None and self._result is None else None
-                await self.room.tick(time.monotonic(), self._pose, self.area, notes)
+                await self.room.tick(now_s(), self._pose, self.area, notes)
             if self.server.pages > 0:
                 self.server.send(self._status())
                 why = self._why()

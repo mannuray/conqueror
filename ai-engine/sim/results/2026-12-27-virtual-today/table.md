@@ -1,0 +1,44 @@
+| case | off |
+|---|---|
+| open-find-s0-t0 | 0 · 7.1 s, touches 0, visited 10, edges_left 1, slow 0 |
+| open-find-s0-t1 | 0 · 14.8 s, touches 0, visited 16, edges_left 1, slow 0 |
+| open-find-s1-t0 | 7054 · 57.5 s, touches 0, visited 30, edges_left 0, slow 0 |
+| open-find-s1-t1 | 7054 · 58.1 s, touches 0, visited 35, edges_left 0, slow 0 |
+| open-find-s2-t0 | 0 · 13.7 s, touches 0, visited 12, edges_left 2, slow 0 |
+| open-find-s2-t1 | 7054 · 82.5 s, touches 0, visited 43, edges_left 0, slow 0 |
+| open-find-s3-t0 | 0 · 9.3 s, touches 0, visited 10, edges_left 1, slow 0 |
+| open-find-s3-t1 | 0 · 8.9 s, touches 0, visited 9, edges_left 1, slow 0 |
+| open-outside | 7054 · 106.1 s, touches 0, visited 65, edges_left 0, slow 0 |
+| open-walled | 7024 · 0.1 s, touches 0, visited 1, edges_left 1, slow 0 |
+| open-wander-s0 | 0 · 60.1 s, touches 0, visited 70, edges_left 0, slow 0 |
+| open-explore-s0 | 0 · 14.5 s, touches 0, visited 9, edges_left 0, slow 0 |
+| open-wander-s1 | 0 · 60.1 s, touches 0, visited 57, edges_left 0, slow 0 |
+| open-explore-s1 | 0 · 11.7 s, touches 0, visited 7, edges_left 0, slow 0 |
+| boxes-find-s0-t0 | 0 · 40.5 s, touches 0, visited 19, edges_left 4, slow 0 |
+| boxes-find-s0-t1 | 7054 · 130.2 s, touches 0, visited 70, edges_left 0, slow 0 |
+| boxes-find-s1-t0 | 0 · 12.3 s, touches 0, visited 7, edges_left 4, slow 0 |
+| boxes-find-s1-t1 | 7054 · 79.7 s, touches 0, visited 37, edges_left 0, slow 0 |
+| boxes-find-s2-t0 | 7050 · 77.3 s, touches 0, visited 51, edges_left 0, slow 0 |
+| boxes-find-s2-t1 | 0 · 14.3 s, touches 0, visited 15, edges_left 3, slow 0 |
+| boxes-find-s3-t0 | 0 · 45.0 s, touches 0, visited 28, edges_left 2, slow 0 |
+| boxes-find-s3-t1 | 7054 · 78.4 s, touches 0, visited 38, edges_left 0, slow 0 |
+| boxes-outside | 7054 · 154.3 s, touches 0, visited 82, edges_left 0, slow 0 |
+| boxes-walled | 7050 · 15.2 s, touches 0, visited 1, edges_left 0, slow 0 |
+| boxes-wander-s0 | 0 · 60.1 s, touches 0, visited 56, edges_left 3, slow 0 |
+| boxes-explore-s0 | 0 · 81.1 s, touches 0, visited 58, edges_left 0, slow 0 |
+| boxes-wander-s1 | 0 · 60.1 s, touches 0, visited 65, edges_left 1, slow 0 |
+| boxes-explore-s1 | 7024 · 29.5 s, touches 0, visited 24, edges_left 1, slow 0, **expected 0** |
+| room2-find-s0-t0 | 0 · 65.6 s, touches 0, visited 44, edges_left 5, slow 0 |
+| room2-find-s0-t1 | 0 · 53.2 s, touches 0, visited 29, edges_left 6, slow 0 |
+| room2-find-s1-t0 | 0 · 7.7 s, touches 0, visited 11, edges_left 2, slow 0 |
+| room2-find-s1-t1 | 7050 · 165.6 s, touches 0, visited 115, edges_left 0, slow 0 |
+| room2-find-s2-t0 | 7054 · 175.4 s, touches 0, visited 119, edges_left 0, slow 0 |
+| room2-find-s2-t1 | 0 · 64.2 s, touches 0, visited 45, edges_left 3, slow 0 |
+| room2-find-s3-t0 | 7054 · 122.9 s, touches 0, visited 56, edges_left 0, slow 0 |
+| room2-find-s3-t1 | 7050 · 86.8 s, touches 0, visited 63, edges_left 0, slow 0 |
+| room2-outside | 7054 · 190.6 s, touches 0, visited 140, edges_left 0, slow 0 |
+| room2-walled | 7050 · 12.4 s, touches 0, visited 1, edges_left 0, slow 0 |
+| room2-wander-s0 | 0 · 60.1 s, touches 0, visited 80, edges_left 4, slow 0 |
+| room2-explore-s0 | 0 · 136.3 s, touches 0, visited 113, edges_left 0, slow 0 |
+| room2-wander-s1 | 0 · 60.1 s, touches 0, visited 74, edges_left 0, slow 0 |
+| room2-explore-s1 | 0 · 80.4 s, touches 0, visited 73, edges_left 0, slow 0 |

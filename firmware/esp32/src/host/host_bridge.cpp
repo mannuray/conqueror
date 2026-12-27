@@ -38,7 +38,11 @@ namespace cq {
 namespace host {
 namespace {
 
+bool g_step_clock = false;  // --step: pong times from the step clock (R37.6)
+uint32_t g_now = 0;         // the time of the last begin / step
+
 uint64_t nowUs() {
+  if (g_step_clock) return static_cast<uint64_t>(g_now) * 1000u;
   return static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
           .count());
@@ -81,7 +85,6 @@ struct Parts {
   HostBody body;
 };
 Parts* P = nullptr;
-uint32_t g_now = 0;
 
 const core::LockPort& thingsLock() {  // one thread on the laptop: always free
   static const core::LockPort port{[](void*, uint32_t) { return true; }, [](void*) {}, nullptr};
@@ -209,6 +212,7 @@ bool bridgeSetLibrary(bool on) {
 bool bridgeEngineReady() { return P->skills.server() >= 0 && P->skills.things().size() > 0; }
 bool bridgeBodyReady() { return P->link.synced() && P->link.snapshot().fast_valid; }
 bool bridgeRunning() { return P->logo.running(); }
+void bridgeStepClock(bool on) { g_step_clock = on; }
 HostBody& bridgeBody() { return P->body; }
 WiringView bridgeWiring() {
   return {&P->game.hooks(), &P->logo.hooks(), &P->router.gameHooks(), &P->motion.hooks(), &P->settings.hooks(),

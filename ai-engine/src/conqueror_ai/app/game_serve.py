@@ -10,10 +10,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
-import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.app.questions import SEEN_S
 from conqueror_ai.app.world import World
 from conqueror_ai.domain.drive.escape import EscapeSkill
@@ -140,10 +140,10 @@ class PersonStream:
                 await self._wait(PERSON_POLL_S)
                 continue
             fresh = self.world.person.last_us != last_us
-            if fresh or time.monotonic() - last_s >= PERSON_EVERY_S - 1e-3:
-                last_us, last_s = self.world.person.last_us, time.monotonic()
+            if fresh or now_s() - last_s >= PERSON_EVERY_S - 1e-3:
+                last_us, last_s = self.world.person.last_us, now_s()
                 await self._send_now(now, fresh)
-            await self._wait(PERSON_EVERY_S - (time.monotonic() - last_s))
+            await self._wait(PERSON_EVERY_S - (now_s() - last_s))
 
     async def _send_now(self, now: float, fresh: bool) -> None:
         note = close_note(self.world.person.latest(round(now * 1e6))) if fresh else None

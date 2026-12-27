@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, TextIO
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.adapters.skill_link import AnswerValue, Area, Ask, Look, Run, SkillLink
 from conqueror_ai.app import word_questions as wq
 from conqueror_ai.app.game_serve import back_ok, is_person, person_answer
@@ -133,8 +134,8 @@ class Asker:
     async def _run_ready(self, run: int) -> bool:
         """The run's frame is known - for the run just started, after waiting up to FRAME_WAIT_S for its first
         pose (Plan S2, found by the sim: the library asks ~10 ms after `skill_run`). Another run: at once."""
-        t_end = time.monotonic() + FRAME_WAIT_S
-        while not self.book.ready(run) and run == self.book.run and time.monotonic() < t_end:
+        t_end = now_s() + FRAME_WAIT_S
+        while not self.book.ready(run) and run == self.book.run and now_s() < t_end:
             await asyncio.sleep(FRAME_POLL_S)
         return self.book.ready(run)
 
@@ -192,7 +193,7 @@ class Asker:
             await (self._answer(ev, True) if same_run else self._failed(ev, "stale"))
             return
         now = self.clock.bridge_now_s()
-        snap = wq.snapshot_of(self.world, now, time.monotonic() - self.clock.t0)
+        snap = wq.snapshot_of(self.world, now, now_s() - self.clock.t0)
         book = await wq.copy_book(self.book, self.gate)
         value = await asyncio.to_thread(wq.answer, ev.q, arg, snap, book)
         await self._answer(ev, value)

@@ -9,7 +9,6 @@ import asyncio
 import contextlib
 import json
 import random
-import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,13 +17,17 @@ from typing import Any
 from websockets.exceptions import InvalidURI
 from websockets.uri import parse_uri
 
-from conqueror_ai.adapters.skill_link import End, SimCam, SkillEvent, SkillLink, Start
+from conqueror_ai.adapters.clock import now_s
+from conqueror_ai.adapters.runner_pipe import PipeSocket, RunnerPipe
+from conqueror_ai.adapters.skill_link import End, LinkSocket, SimCam, SkillEvent, SkillLink, Start
 from conqueror_ai.app.asker import quietly
 from conqueror_ai.app.perception import task_failure
 from conqueror_ai.app.picture_board import PictureBoard
 from conqueror_ai.app.run_book import RunBook
 from conqueror_ai.app.serve import ServeApp
+from conqueror_ai.app.sim_result import SimResult, SlowTicks
 from conqueror_ai.app.tick_gate import TickGate
+from conqueror_ai.app.virtual_loop import StepSelector, run_virtual
 from conqueror_ai.app.word_questions import answer, snapshot_of
 from conqueror_ai.app.world import GatedPicture, PersonSight, World, taken_at
 from conqueror_ai.domain.camera import CameraModel
@@ -60,10 +63,10 @@ class SimClock:
     """The sim's one clock: seconds since it started (real time, design-notes §279.3)."""
 
     def __init__(self) -> None:
-        self.t0 = time.monotonic()
+        self.t0 = now_s()
 
     def __call__(self) -> float:
-        return time.monotonic() - self.t0
+        return now_s() - self.t0
 
 
 def write_result(folder: Path, row: dict[str, Any]) -> None:
@@ -125,6 +128,8 @@ class SimLink(SkillLink):
                 self.skills[ev.id] = ev.skill
             elif isinstance(ev, End):
                 self.sim.set_cmd(STOP, self.clock())
+                if ev.id in self.skills:  # the bridge ended it: its row says why (Plan K6, review S2)
+                    self.on_end(ev.id, self.skills.pop(ev.id), f"ended:{ev.why}")
             yield ev
 
 
@@ -234,6 +239,8 @@ class Sim:
     link: SimLink
     engine: World
     clock: SimClock
+    result: SimResult
+    record: Path | None = None
 
 
 def _edges_left(world: World, clock: SimClock) -> int:
@@ -259,34 +266,37 @@ def build_sim(
     world = kit.world(True)
     clock = SimClock()
     touched = {"n": 0, "visited": 0}
+    result = SimResult()
 
-    def on_end(id: int, skill: str, result: str) -> None:
+    def on_end(id: int, skill: str, result_of: str) -> None:
         touches, visited = sim.touches - touched["n"], len(sim.visited) - touched["visited"]
         touched["n"], touched["visited"] = sim.touches, len(sim.visited)
         edges = _edges_left(world, clock)
         print(
-            f"sim: word {id} {skill} result {result} touches {touches} visited {visited} edges_left {edges}"
+            f"sim: word {id} {skill} result {result_of} touches {touches} visited {visited}",
+            f"edges_left {edges}",
         )
+        row: dict[str, object] = {
+            "word": id,
+            "skill": skill,
+            "result": result_of,
+            "touches": touches,
+            "visited": visited,
+            "edges_left": edges,
+            "seconds": round(clock(), 1),
+        }
+        result.word(row)
+        result.set_totals(sim.touches, len(sim.visited))
         if record is not None:
-            write_result(
-                record,
-                {
-                    "word": id,
-                    "skill": skill,
-                    "result": result,
-                    "touches": touches,
-                    "visited": visited,
-                    "edges_left": edges,
-                    "seconds": round(clock(), 1),
-                },
-            )
+            write_result(record, row)
+            result.write(record)
 
     link = SimLink(f"ws://{host}/ws", names.wire(), sim, clock, on_end)
     link.table = kit.table  # the words drive with drive.yaml's table, as on the tank (review F3)
     feed = make_feed(page_port, names.page_list) if page_port else None
     perception = SimPerception(sim, world, link, clock)
     app = ServeApp(link, perception, world, names, None, record, feed=feed, models=NoTeach())
-    return Sim(app, sim, link, world, clock)
+    return Sim(app, sim, link, world, clock, result, record)
 
 
 TOTALS_EVERY_S = (
@@ -298,17 +308,86 @@ def totals_line(world: SimWorld) -> str:
     return f"sim: total touches {world.touches} visited {len(world.visited)}"
 
 
-async def _with_totals(sim: Sim) -> None:
+async def _with_totals(sim: Sim, stop: asyncio.Event | None = None) -> None:
     async def totals() -> None:
         while True:
             await asyncio.sleep(TOTALS_EVERY_S)
             print(totals_line(sim.world), flush=True)
+            sim.result.set_totals(sim.world.touches, len(sim.world.visited))
+            if sim.record is not None:
+                sim.result.write(sim.record)
 
     task = asyncio.create_task(totals())
     try:
-        await sim.app.run(asyncio.Event())
+        await sim.app.run(stop or asyncio.Event())
     finally:
         task.cancel()
+
+
+END_GRACE_S = 0.5  # after the runner's end: the engine reads its last frames (a skill_end's why), then stops
+
+
+@dataclass(frozen=True)
+class VirtualCase:
+    """One sim run in virtual time (`--clock virtual`, AI engine LLD §42)."""
+
+    room: str
+    start: int
+    thing: int | None
+    seed: int
+    record: Path | None
+    program: Path
+    library: str = "off"
+
+
+def run_sim_virtual(case: VirtualCase) -> None:
+    """The engine starts the laptop runner itself (step mode) and owns the time: the run is the same whatever
+    else the laptop does. A stale or stuck runner raises RunnerError after the results are written."""
+    pipe = RunnerPipe.for_program(case.program, case.library)
+    pipe.start()
+    print(f"sim: runner pid {pipe.pid}", flush=True)
+    slow = SlowTicks()
+    try:
+        run_virtual(lambda sel: _virtual_main(sel, pipe, case, slow), pipe, on_job=slow.add)
+    finally:
+        pipe.close()
+
+
+async def _virtual_main(sel: StepSelector, pipe: RunnerPipe, case: VirtualCase, slow: SlowTicks) -> None:
+    sim = build_sim(room_path(case.room), case.start, case.thing, case.seed, "virtual", case.record, 0)
+    sock = PipeSocket(pipe)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def ended() -> None:  # the runner's end line, or a stuck runner
+        sock.end()
+        loop.call_later(END_GRACE_S, stop.set)
+
+    async def connector() -> LinkSocket:
+        if pipe.ended is not None or not sel.stepping():
+            raise ConnectionError("the laptop runner has ended")
+        pipe.open()
+        return sock
+
+    sel.on_frames, sel.on_end = sock.deliver, ended
+    sim.link.connector = connector
+    print(
+        f"sim: room {sim.world.spec.name} start {case.start} thing {case.thing} seed {case.seed} virtual time"
+    )
+    await _with_totals(sim, stop)
+    _finish(sim, pipe.ended, sel.error, slow)
+
+
+def _finish(sim: Sim, end: dict[str, object] | None, error: BaseException | None, slow: SlowTicks) -> None:
+    """The run's last results: a word the run's end cut off gets its row, then the end and the totals."""
+    for id, skill in list(sim.link.skills.items()):
+        sim.link.on_end(id, skill, "ended:run_end")
+    sim.link.skills.clear()
+    sim.result.end = end if end is not None else {"error": str(error) if error is not None else "no end line"}
+    sim.result.set_totals(sim.world.touches, len(sim.world.visited))
+    sim.result.slow_ticks = slow.summary()
+    if sim.record is not None:
+        sim.result.write(sim.record)
 
 
 def run_sim(

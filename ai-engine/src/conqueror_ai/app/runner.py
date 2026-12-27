@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
+from conqueror_ai.adapters.clock import now_s
 from conqueror_ai.app.tick_gate import TickGate
 from conqueror_ai.domain.drive.curves import Command
 from conqueror_ai.domain.drive.skill import Result, Skill, SkillInput, SkillOut, TickSink
@@ -100,7 +101,7 @@ class SkillRunner:
                 if (failed := self.perception.failure()) is not None:
                     return Result.FAILED, failed
                 await self.perception.next_picture(self.tick_s)
-                now = time.monotonic()
+                now = now_s()
                 state = self.perception.state(now)
                 if state == "waiting":
                     continue

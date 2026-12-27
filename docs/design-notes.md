@@ -5456,3 +5456,4 @@ Branch `dev-2`, each with a test seen failing first.
   the done sentence is a row field. No tank check for the engine part; the page line rides the pending bridge
   flash and its stand check. Final review: a bridge-ended word now resets `/ai` (it kept the running sentence),
   a game that loses you says "I lost sight of you."; the card after a program that ends on a move is for the owner.
+- Plan K4 merged into main 2026-12-27 (owner: "yes"). Pending: the owner's call on the card after a program that ends on a move; the page line rides the bridge flash and its stand check.

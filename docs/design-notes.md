@@ -5435,3 +5435,18 @@ Branch `dev-2`, each with a test seen failing first.
   the same strings. The trace pin (19 scenarios, every tick) unchanged after every task. Pure refactor: no
   tank check needed; the pending ESCAPE floor check with an adult runs the merged code.
 - Plan K3 merged into main 2026-12-27 (owner: "yes"). No tank check needed; the pending ESCAPE floor check with an adult runs this code.
+
+## 323. Plan K4: what `/ai` says, word by word, and typed skill notes (Spec 14 item 4) - draft for the owner 2026-12-27
+- **Found while planning:** not only FACE / ESCAPE / FOLLOW say "I'm exploring the room." - WANDER and every
+  move word (GOTO*, APPROACH, SPIN, LOOKSTILL, CHECK) fall into the same `else` (`thinking.py`). The page's
+  second line says "Ready for a job" whenever the status has no thing, so also during every game.
+- **Proposed:** one `WORD_TALK` table (AI engine LLD §40.3: word × state word → state, mood, sentence; Why?
+  purpose / process / time) with a neutral "I'm busy." default; FIND / EXPLORE / SETXY / RECOVER pinned
+  unchanged; the sentence and Why? both from the runner's `state`; `SkillNotes` (typed fields with readers,
+  `extra` for log-only keys) instead of `debug()`; the `ai.html` second line blank while a thing-less word runs
+  (rides the already pending bridge flash).
+- **Calls in the design:** ESCAPE's back / turn / run share one sentence and a finished move keeps its running
+  sentence, because the page speaks every new sentence (the library's FIND is many moves); no `{thing}` in the
+  new sentences (the games and LOOKFOR moves have none); moods only from the page's eight faces; the log leaves
+  out `None` notes (nobody reads the log's `debug` but people).
+- Plan: `docs/superpowers/plans/2026-12-27-plan-k4-what-ai-says.md`.

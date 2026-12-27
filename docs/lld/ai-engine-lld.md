@@ -6654,3 +6654,164 @@ the "never towards them" check).
   mutations). Fixed: "the pass once per ESCAPE" had no test that could fail - `test_a_finished_pass_is_never_
   tried_again`. Left: the end messages ("no way past", "no way to run", ...) are not pinned (the pin records
   no detail; checked by reading).
+
+## 40. What `/ai` says, word by word, and typed skill notes (Spec 14 item 4; design-notes §323 — draft for the owner; Plan K4)
+
+### 40.1 Why
+- **The sentence is wrong for most words (review engine-domain A1).** `thinking._thought` and `why_lines`
+  switch only on `find` and `setxy`. Every other word falls into "I'm exploring the room." with purpose "I want
+  to explore the room.": FACE, ESCAPE and FOLLOW, which a child plays with, and WANDER plus the moves GOTO /
+  GOTO_NEAR / GOTO_FOR / APPROACH / SPIN / LOOKSTILL / CHECK, which the Logo programs and the library use.
+- **`Skill.debug()` is an untyped dict with four readers (A3).** `room_feed`, `map_view`, `thinking` and the
+  decisions log read keys by string; a renamed key silently blanks the ROOM tab or Why? and pyright cannot see it.
+- **The page's second line is wrong too.** `ai.html` shows "Looking for: X" when the status has a word, else
+  "Ready for a job" - also while a game or WANDER is driving.
+
+### 40.2 What changes
+1. **One table, `WORD_TALK`, in `domain/thinking.py`:** word → `WordTalk(purpose, run, phases, process, spent)`.
+   `run` is the default `Say(state, mood, sentence)`; `phases` overrides it per state word; `process` is the
+   Why? middle line per state word; `spent` the third line. An unknown word gets `BUSY` ("I'm busy.", purpose
+   "I'm doing what you asked."), never "exploring". FIND keeps its own code (candidates, "maybes"); its
+   sentences and lines are pinned unchanged, as are EXPLORE's, SETXY's and the RECOVER line.
+2. **One source for the phase:** the sentence and Why? both use the runner's `state` (`skill.state`, which the
+   feed already gets on every tick). Today Why? read `debug["state"]`, which for GOTO / APPROACH could differ
+   (the follower's phase without the `ended` word).
+3. **`SkillNotes`** (`domain/drive/notes.py`), a frozen slotted dataclass: the fields with readers typed -
+   `dest`, `route`, `pending`, `ruled_out`, `check`, `looked`, `target` - and `extra: Mapping[str, object]` for
+   the keys only the log reads (`ran`, `person`, `unseen_s`, `deg`, `turned`, `hits`, `found`, `pan`, `seen`,
+   `recovering`, `ended`, `to`, `check_phase`, `second`, `route_len`, `state`). `Skill.notes() -> SkillNotes`
+   replaces `debug()`; `SkillNotes.log() -> dict` is what `decisions.jsonl` writes (no `looked`, as today;
+   `None` fields left out - no reader of the log reads `debug`, only people). "No notes yet" is `None`, never an
+   empty `SkillNotes` (a dataclass is always truthy: `feed._why` must stay empty before the first tick).
+4. **`ai.html`:** the second line says "Looking for: X" with a thing, the health text when not ok, "Ready for a
+   job" only when the state is `ready`, else nothing. A bridge flash (already pending) carries it.
+
+### 40.3 The sentences (moods only from the page's eight faces: happy excited curious puzzled busy sad tired thinking)
+
+| Word | State words | state / mood | Sentence |
+|---|---|---|---|
+| find | (unchanged) | | "I'm looking round for the {thing}." etc. |
+| explore | any | exploring / curious | "I'm exploring the room." (unchanged) |
+| setxy, goto, goto_near, goto_for | any | going / busy | "I'm going there." |
+| wander | any | wandering / curious | "I'm wandering about." |
+| approach | any | going / busy | "I'm going up to it." |
+| spin | any | turning / busy | "I'm turning round." |
+| lookstill | any | looking / curious | "I'm having a look." |
+| check | any | checking / puzzled | "I'm checking a spot." |
+| face | start, look | looking / curious | "Where are you? I'm looking for you." |
+| face | watch | watching / happy | "I'm watching you." |
+| face | turn | turning / busy | "I'm turning to face you." |
+| escape | start, watch | watching / excited | "I'm watching you... come and get me!" |
+| escape | back, turn, run | running / excited | "I'm running away!" |
+| escape | pass | dodging / excited | "I'm going round you!" |
+| escape | search | looking / puzzled | "Where did you go?" |
+| follow | start, watch | looking / curious | "I'm looking for you." |
+| follow | near | waiting / happy | "You're close - I'm waiting." |
+| follow | follow | following / excited | "I'm following you!" |
+| any roam / goto | recover | unsticking / puzzled | "Oops - I'm getting myself unstuck." (unchanged) |
+| unknown | any | busy / busy | "I'm busy." |
+
+- **Few sentences on purpose:** the page speaks every new sentence (`Sayer`), so ESCAPE's back / turn / run share
+  one, and a **finished move** (`WordSpec.move`) keeps its running sentence instead of "Done!" - the library's
+  FIND is many short moves and would otherwise chatter "Done!" between them. A failure still speaks.
+- **No `{thing}` in the new sentences:** the games and LOOKFOR moves have no word of their own (`_thing_of`
+  gives `None`), so a template would say "the thing".
+- **Truthful in every moment:** no "I see you" in a phase that does not mean the person is in view. When the
+  bridge catches or holds, it ends the lease and the card goes back to "Ready to play!"; the GAMES card says
+  "CAUGHT!" / "HOLDING STILL" (unchanged).
+
+Why? lines (purpose / process by state word / spent):
+- face: "I want to keep looking at you." / look "I can't see you, so I'm looking round.", watch "I can see you.",
+  turn "You moved, so I'm turning to you." / "I've been playing for N s."
+- escape: "I want to stay away from you." / watch "I'm waiting for you to come close.", back "You came close, so
+  I'm backing away.", turn "I'm turning to run.", run "I'm running where it's open.", pass "There's no room
+  behind me, so I'm going round you.", search "I lost you, so I'm looking round." / playing.
+- follow: "I want to follow you." / watch "I'm looking for you.", near "You're close enough, so I'm staying
+  here.", follow "You moved away, so I'm going after you." / playing.
+- wander: "I want to wander about." / today's dest line / "I've been wandering for N s."
+- goto*, setxy: "I want to get to the place you gave me." / today's lines / "I've been going for N s."
+- approach "I want to get close to it.", spin "I want to turn round.", lookstill "I want to have a look round.",
+  check "I want to check a spot." / "I'm thinking where to go next." unless a dest / "I've been going for N s."
+
+### 40.4 Classes
+
+```mermaid
+classDiagram
+    class Say {
+      <<frozen>>
+      state: str
+      mood: str
+      text: str
+    }
+    class WordTalk {
+      <<frozen>>
+      purpose: str
+      run: Say
+      phases: Mapping~str, Say~
+      process: Mapping~str, str~
+      spent: str
+      say(state) Say
+    }
+    class Thinking {
+      update(word, phase, result, thing, battery_low, learning) (Thought, bool)
+    }
+    class SkillNotes {
+      <<frozen, slots>>
+      dest: Point | None
+      route: list~Point~ | None
+      pending: list~Point~
+      ruled_out: list~Point~
+      check: Point | None
+      looked: list~Point~
+      target: Point | None
+      extra: Mapping~str, object~
+      log() dict
+    }
+    class Skill {
+      <<protocol>>
+      state: str
+      tick(now_s, inp) SkillOut
+      cancel() SkillOut
+      notes() SkillNotes
+    }
+    class FeedPublisher {
+      tick(now_s, inp, out, state, notes)
+    }
+    Thinking --> WordTalk : WORD_TALK[word]
+    WordTalk --> Say
+    Skill --> SkillNotes
+    FeedPublisher --> Thinking
+    FeedPublisher ..> SkillNotes : why_lines(word, thing, state, notes)
+    RoomFeed ..> SkillNotes
+    MapView ..> SkillNotes
+    DecisionLog ..> SkillNotes : log()
+```
+
+### 40.5 One tick to the page
+
+```mermaid
+sequenceDiagram
+    participant R as SkillRunner
+    participant S as Skill
+    participant F as FeedPublisher
+    participant T as Thinking / WORD_TALK
+    participant P as /ai page
+    R->>S: tick(now, inp)
+    R->>S: state, notes()
+    R->>F: tick(now, inp, out, state, notes)
+    F->>T: update(word, state, result, thing)
+    T-->>F: Thought(state, mood, say)
+    F->>P: status {mood, say, state}
+    F->>T: why_lines(word, thing, state, notes, pose, elapsed)
+    F->>P: why [purpose, process, spent] (when changed)
+```
+
+### 40.6 Tests that guard it
+- A pin written first on today's code: `_thought` and `why_lines` for find, explore and setxy over every
+  `RoamState` / `Phase` and every result, unchanged after every task.
+- A pin of each skill family's logged notes (the non-`None` keys and values), unchanged except `looked` (never
+  logged) and `None` values (left out).
+- Every key of `WORDS` has a `WORD_TALK` row; every non-final `EscapePhase` / `FaceState` / `FollowState`
+  member has a sentence and a process line; every mood is one of `ai.html`'s `MOUTH` keys (read from the page).
+- No new sentence contains `{thing}`; a finished move says its running sentence; Why? is empty before the first
+  tick.

@@ -11,6 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from conqueror_ai.domain.drive.notes import SkillNotes
+from conqueror_ai.domain.grid import Grid
 from conqueror_ai.domain.room_map import MapSnapshot
 
 UNSEEN = (0, 0, 0)
@@ -41,8 +42,7 @@ def map_image(snap: MapSnapshot, seen_before: NDArray[np.bool_] | None = None) -
     img[snap.blocked & ~snap.high] = LOW
     img[snap.high] = HIGH
     if snap.pose is not None and math.isfinite(snap.pose.x_m) and math.isfinite(snap.pose.y_m):
-        ix = int(np.floor(snap.pose.x_m / snap.cell_m + n / 2))
-        iy = int(np.floor(snap.pose.y_m / snap.cell_m + n / 2))
+        ix, iy = Grid.of(n, snap.cell_m).cell(snap.pose.x_m, snap.pose.y_m)
         if 0 <= ix < n and 0 <= iy < n:  # off the map: no marker (a negative slice end would wrap round)
             img[max(0, ix - 1) : ix + 2, max(0, iy - 1) : iy + 2] = TANK
     return np.ascontiguousarray(img[::-1, ::-1])  # row n-1-ix, column n-1-iy
@@ -56,9 +56,10 @@ def skill_image(
     Points off the map are left out."""
     img = map_image(snap, seen_before).copy()
     n, cell = snap.seen.shape[0], snap.cell_m
+    grid = Grid.of(n, cell)  # the one cell maths (Plan K5)
 
     def pix(x: float, y: float) -> tuple[int, int] | None:
-        ix, iy = math.floor(x / cell + n / 2), math.floor(y / cell + n / 2)
+        ix, iy = grid.cell(x, y)
         return (n - 1 - ix, n - 1 - iy) if 0 <= ix < n and 0 <= iy < n else None
 
     k = round(LOOKED_HALF_M / cell)

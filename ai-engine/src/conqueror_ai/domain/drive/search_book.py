@@ -12,6 +12,7 @@ from typing import Any
 
 from conqueror_ai.domain.drive.candidates import Candidate, Candidates
 from conqueror_ai.domain.drive.curves import XYTh
+from conqueror_ai.domain.grid import cell_key
 from conqueror_ai.domain.memory import Remembered
 from conqueror_ai.domain.objects import Glimpse
 from conqueror_ai.domain.reach import SAME_SPOT_M, SURE_REACH_M
@@ -30,7 +31,7 @@ GLIMPSE_KNOWN_M = 4.0  # a glimpse toward a spot being checked, or a candidate t
 
 
 def looked_key(p: XY) -> Cell:
-    return math.floor(p[0] / LOOKED_M), math.floor(p[1] / LOOKED_M)
+    return cell_key(p, LOOKED_M)
 
 
 @dataclass
@@ -123,7 +124,7 @@ class VisitLog:
 
     @staticmethod
     def key(p: XY) -> Cell:
-        return math.floor(p[0] / VISIT_CELL_M), math.floor(p[1] / VISIT_CELL_M)
+        return cell_key(p, VISIT_CELL_M)
 
     def visit(self, at: XY, t: float) -> None:
         """The tank is at `at` at time t (the skills' clock)."""

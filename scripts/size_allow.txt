@@ -276,7 +276,6 @@ ai-engine/src/conqueror_ai/domain/drive/route_follower.py:waypoints@params  # ba
 ai-engine/src/conqueror_ai/domain/drive/route.py:route  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/sim.py:marks  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/skill.py:make_input@params  # baseline 2026-12-24
-ai-engine/src/conqueror_ai/domain/drive/trusted.py:_strip@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/drive/trusted.py:ok@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/home.py:from_run@params  # baseline 2026-12-24
 ai-engine/src/conqueror_ai/domain/http.py:feed  # baseline 2026-12-24

@@ -42,9 +42,8 @@ class RouteGrid:
 
     def __init__(self, cost: CostMap, half_w: float) -> None:
         k = max(1, round(GRID_M / cost.cell_m))
-        self.k, self.g = k, cost.n // k
-        self.cell_m = cost.cell_m * k
-        self.half_m = cost.half_m
+        self.k, self.grid = k, cost.grid.coarsen(k)  # the one cell maths (Plan K5)
+        self.g, self.cell_m, self.half_m = self.grid.n, self.grid.cell_m, self.grid.half_m
         g = self.g
         d = cost.dist[: g * k, : g * k].reshape(g, k, g, k).min(axis=(1, 3))
         cc = cost.centre_cost(half_w)[: g * k, : g * k].reshape(g, k, g, k).max(axis=(1, 3))
@@ -104,11 +103,10 @@ class RouteGrid:
         return f
 
     def of(self, x: float, y: float) -> tuple[int, int] | None:
-        i, j = math.floor((x + self.half_m) / self.cell_m), math.floor((y + self.half_m) / self.cell_m)
-        return (i, j) if 0 <= i < self.g and 0 <= j < self.g else None
+        return self.grid.on_map(x, y)
 
     def centre(self, i: int, j: int) -> XY:
-        return ((i + 0.5) * self.cell_m - self.half_m, (j + 0.5) * self.cell_m - self.half_m)
+        return self.grid.centre(i, j)
 
     def cell(self, x: float, y: float) -> tuple[int, int]:
         """The grid cell of a room point (to read `costs()` / `reachable()`); ValueError off the map."""

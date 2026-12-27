@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 
 from conqueror_ai.domain.camera import FloatArray
 from conqueror_ai.domain.depth import MapSettings, Marks
+from conqueror_ai.domain.grid import Grid
 from conqueror_ai.domain.types import Pose
 
 Layer = Literal["low", "high"]
@@ -55,6 +56,7 @@ class RoomMap:
         self.cell_m = self.settings.cell_m
         self.n = round(self.settings.size_m / self.cell_m)
         self.half_m = self.settings.size_m / 2
+        self.grid = Grid(self.n, self.cell_m, self.half_m)  # the one cell maths (Plan K5)
         self.low = np.zeros((self.n, self.n), np.float32)
         self.high = np.zeros((self.n, self.n), np.float32)
         self.seen = np.zeros((self.n, self.n), np.bool_)
@@ -73,8 +75,7 @@ class RoomMap:
         """The unique flat cell indices (ix * n + iy) of room points; points outside the map are dropped."""
         if len(xy) == 0:
             return np.zeros(0, np.intp)
-        ij = np.floor((np.asarray(xy, np.float64) + self.half_m) / self.cell_m)
-        inside = np.all((ij >= 0) & (ij < self.n), axis=1)
+        ij, inside = self.grid.cells(xy)
         ij = ij[inside].astype(np.intp)
         return np.unique(ij[:, 0] * self.n + ij[:, 1])
 
@@ -114,8 +115,7 @@ class RoomMap:
     def _near(self, cells: NDArray[np.intp], from_xy: tuple[float, float] | None) -> NDArray[np.intp]:
         if from_xy is None or len(cells) == 0:
             return cells
-        cx = (cells // self.n + 0.5) * self.cell_m - self.half_m
-        cy = (cells % self.n + 0.5) * self.cell_m - self.half_m
+        cx, cy = self.grid.centres(cells // self.n), self.grid.centres(cells % self.n)
         return cells[np.hypot(cx - from_xy[0], cy - from_xy[1]) <= FREE_FROM_M]
 
     def body_over(self, pose: Pose, front_m: float, rear_m: float, half_w_m: float, t_us: int) -> bool:
@@ -134,10 +134,7 @@ class RoomMap:
         )
         cand = self.cells(xy)
         ix, iy = cand // self.n, cand % self.n
-        corners = (
-            [(ix + a) * self.cell_m - self.half_m for a in (0, 1)],
-            [(iy + b) * self.cell_m - self.half_m for b in (0, 1)],
-        )
+        corners = ([self.grid.corners(ix + a) for a in (0, 1)], [self.grid.corners(iy + b) for b in (0, 1)])
         whole = np.ones(len(cand), np.bool_)
         for cx in corners[0]:
             for cy in corners[1]:
@@ -167,11 +164,8 @@ class RoomMap:
         """True for a blocked cell, and everywhere outside the map (its edge is a soft fence)."""
         if not (math.isfinite(x) and math.isfinite(y)):
             return True  # a broken position: nothing is known free there
-        ix, iy = (
-            int(np.floor((x + self.half_m) / self.cell_m)),
-            int(np.floor((y + self.half_m) / self.cell_m)),
-        )
-        if not (0 <= ix < self.n and 0 <= iy < self.n):
+        ix, iy = self.grid.cell(x, y)
+        if not self.grid.inside(ix, iy):
             return True
         b = self.settings.blocked
         return bool(self.low[ix, iy] > b or self.high[ix, iy] > b)

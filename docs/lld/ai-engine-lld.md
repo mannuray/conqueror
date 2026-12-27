@@ -6907,3 +6907,28 @@ classDiagram
 - The existing pins (`test_sim_pin`, `test_escape_pin`) and the route, cost-map, places and room-feed tests
   unchanged.
 - `Grid` itself: cell / centre round trip, `coarsen` against `RouteGrid`'s today, `inside` at 0 and n.
+
+### 41.5 As built (2026-12-27, Plan K5)
+- `domain/grid.py`: `Grid(n, cell_m, half_m)` with `of`, `cell`, `on_map` (the cell or None, one call - the
+  lookups made per route step), `floors` (raw cells, vectorised), `cells` (cells with 0 off the map, and the
+  on-map mask; a non-number point is off the map, without a cast warning), `centre`, `centres`, `corners` (cell
+  edges), `inside`, `coarsen`; `cell_key(p, size_m)` for the origin-0 key grids. (The plan's `cells -> IntArray`
+  and `corner(i)` became `cells -> (cells, mask)` plus `floors`, and `corners`: the cost map needs both the
+  mask and raw cells.)
+- `RoomMap`, `CostMap`, `RouteGrid` (`cost.grid.coarsen(k)`) own a `grid`; `trusted._strip(pose, back_m, lim,
+  grid)` (4 parameters: its size exception removed); the map picture and the looked-at / visited keys use it.
+- **Ruling: places keeps its own centre rounding.** `places._centres(cells, g)` keeps today's
+  `(i - n/2 + 0.5) * cell` floats; places takes only the point -> cell from the grid. A name's point and a GO
+  THERE spot are rounded to the cm and cell centres sit on a half cm (-3.0250000000000004 reports -3.03, the
+  grid's -3.025 reports -3.02), and a distance exactly on a bound (30 cm) keeps the pairwise floats' rounding.
+  With the grid's centres, 15 GO THERE test cases moved - by 1 cm, some by a whole cell - which this plan rules
+  out. Cost: a change to the map's origin must touch `places._centres` too (the grid pin and the places tests
+  flag it). A block's middle (a mean of those centres, often on a cell corner) takes its cell with the
+  same rounding (`_cell_of_mean`): with the grid's, a diagonal block's name point moved up to ~3.5 cm (final
+  review; 213 of 480 test placements).
+- The one behaviour change, as approved: the map picture draws the tank on the grid's cell when it sits exactly
+  on a cell edge (16 of the 161 edges were one cell off); a tap exactly on an edge still names the same block
+  (the tap's window is 15 cm wide).
+- Guards: `tests/test_grid_pin.py` (16 digests of today's cells and centres over 5 000 points, unchanged; it
+  fails when one copy's formula is changed), `tests/test_grid.py` (9), the sim and ESCAPE pins unchanged. Route
+  planning time level (best 409 ms new vs 406 ms old on a 60-route, 120 000-lookup benchmark).

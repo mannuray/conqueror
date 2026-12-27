@@ -28,6 +28,7 @@ from conqueror_ai.domain.drive.search_book import (
     VisitLog,
     looked_key,
 )
+from conqueror_ai.domain.grid import cell_key
 
 REACHED_M = 0.4  # a destination this near counts as reached
 
@@ -186,7 +187,7 @@ class ExploreGoal:
 
     @staticmethod
     def _key(p: XY) -> tuple[int, int]:
-        return math.floor(p[0] / VISITED_M), math.floor(p[1] / VISITED_M)
+        return cell_key(p, VISITED_M)
 
     def destination(self, now_s: float, at: XYTh, cost: CostMap, planner: RoutePlanner) -> XY | None:
         """The cheapest reachable frontier; None (and done) when none is left."""

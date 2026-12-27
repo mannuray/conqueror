@@ -316,3 +316,31 @@ def test_the_driven_cells_are_the_whole_body_and_a_new_sighting_wins() -> None:
     room.hit(room.cells(np.array([(0.0, 0.11)])), "low")  # seen there after: the sighting wins
     later = room.snapshot(0, None, False, True)
     assert later.driven is not None and not later.driven[at(room, 0.0, 0.11)]
+
+
+def test_the_tank_marker_takes_the_shared_grid() -> None:
+    """Plan K5: the map picture finds the tank's cell with the one grid - a tank exactly on a cell edge where
+    the old `x / cell + n / 2` formula gave the cell before (16 of the 161 edges) is drawn where the cost map
+    and the routes put it."""
+    import math
+
+    from conqueror_ai.domain.map_view import TANK
+
+    room = RoomMap()
+    g = room.grid
+    k = next(
+        k
+        for k in range(40, 120)
+        if math.floor(float(g.corners(k)) / g.cell_m + g.n / 2) != g.cell(float(g.corners(k)), 0)[0]
+    )
+    x = float(g.corners(k))
+    img = map_image(room.snapshot(0, Pose(0, x, 0.32, 0.0, 0.0, 0.0), False, True))
+    ix, iy = g.cell(x, 0.32)
+    col = g.n - 1 - iy
+    assert [tuple(img[g.n - 1 - (ix + d), col]) == TANK for d in (-2, -1, 0, 1, 2)] == [
+        False,
+        True,
+        True,
+        True,
+        False,
+    ]

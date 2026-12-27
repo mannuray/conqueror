@@ -19,6 +19,7 @@ from conqueror_ai.domain.depth import Marks
 from conqueror_ai.domain.drive.curves import Command, XYTh
 from conqueror_ai.domain.drive.limits import Limits
 from conqueror_ai.domain.drive.sim import Box, SimRoom, SimTank
+from conqueror_ai.domain.grid import cell_key
 from conqueror_ai.domain.objects import GATE_DPS, Glimpse, Located
 from conqueror_ai.generated.bridge_limits import RATE_DEADMAN_MS
 
@@ -282,7 +283,7 @@ class SimWorld:
         touching = self.room.body_gap(self.tank.at, self.lim) < TOUCH_M
         self.touches += touching and not self._touching
         self._touching = touching
-        self.visited.add((math.floor(self.tank.at[0] / VISIT_M), math.floor(self.tank.at[1] / VISIT_M)))
+        self.visited.add(cell_key((self.tank.at[0], self.tank.at[1]), VISIT_M))
 
     def step(self, now_s: float) -> SimPicture:
         cmd = self._command(now_s)

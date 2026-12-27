@@ -103,8 +103,7 @@ class RouteGrid:
         return f
 
     def of(self, x: float, y: float) -> tuple[int, int] | None:
-        ij = self.grid.cell(x, y)
-        return ij if self.grid.inside(*ij) else None
+        return self.grid.on_map(x, y)
 
     def centre(self, i: int, j: int) -> XY:
         return self.grid.centre(i, j)

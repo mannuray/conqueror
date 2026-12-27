@@ -315,3 +315,21 @@ def _timed(ps: Places, sn: MapSnapshot, place: Place) -> float:
     t = time.perf_counter()
     ps.go_spot(sn, place, POSE0)
     return time.perf_counter() - t
+
+
+def test_a_tap_on_a_cell_edge_takes_the_shared_rule() -> None:
+    """Plan K5: a tap exactly on a cell edge names the block the one grid's cell is in (the tap's window is
+    TAP_M wide, so the old formula's cell before names it too - this guards that it still does)."""
+    from conqueror_ai.domain.grid import Grid
+
+    g = Grid.of(N, CELL)
+    k = next(
+        k
+        for k in range(1, N)
+        if math.floor(float(g.corners(k)) / CELL + N / 2) != g.cell(float(g.corners(k)), 0)[0]
+    )
+    x = float(g.corners(k))
+    i, j = g.cell(x, 0.32)
+    p = Places().name_at(snap([(i, j)]), x, 0.32, "edge")
+    assert isinstance(p, Place)
+    assert (p.x_m, p.y_m) == (round(g.centre(i, j)[0], 2), round(g.centre(i, j)[1], 2))

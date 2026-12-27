@@ -67,8 +67,7 @@ class CostMap:
         return cast("T", self._memo[key])
 
     def cell_of(self, x: float, y: float) -> tuple[int, int] | None:
-        ij = self.grid.cell(x, y)
-        return ij if self.grid.inside(*ij) else None
+        return self.grid.on_map(x, y)
 
     def centre(self, ix: int, iy: int) -> tuple[float, float]:
         return self.grid.centre(ix, iy)

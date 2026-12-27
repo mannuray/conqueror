@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from conqueror_ai.domain.grid import Grid
 from conqueror_ai.domain.person_guard import PERSON_WORDS
 from conqueror_ai.domain.room_map import MapSnapshot
 from conqueror_ai.domain.types import Pose
@@ -62,22 +63,30 @@ Cells = NDArray[np.intp]  # (k, 2): ix, iy
 Dist = NDArray[np.float64]
 
 
-def _centres(cells: Cells, cell_m: float, n: int) -> NDArray[np.float64]:
-    return (cells.astype(np.float64) - n / 2 + 0.5) * cell_m
+def _grid(snap: MapSnapshot) -> Grid:
+    return Grid.of(snap.blocked.shape[0], snap.cell_m)  # the one cell maths (Plan K5)
+
+
+def _centres(cells: Cells, g: Grid) -> Dist:
+    """Cell centres as places has always worked them out - not `Grid.centres`, whose last digit differs: a
+    name's point and a GO THERE spot are rounded to the cm and the centres sit on a half cm, and a distance
+    exactly on a bound keeps these floats' rounding - so the names and spots stay today's (Plan K5 ruling,
+    AI engine LLD §41.5). The cell a point is in comes from the grid."""
+    return (cells.astype(np.float64) - g.n / 2 + 0.5) * g.cell_m
 
 
 def _block_at(snap: MapSnapshot, x: float, y: float) -> Cells | None:
     """The blocked cells joined (8 neighbours) to the blocked cell nearest (x, y) within TAP_M of its edge."""
     n, cell = snap.blocked.shape[0], snap.cell_m
     reach = math.ceil((TAP_M + cell) / cell)
-    cx, cy = math.floor(x / cell + n / 2), math.floor(y / cell + n / 2)
+    cx, cy = _grid(snap).cell(x, y)
     i0, i1, j0, j1 = max(0, cx - reach), min(n, cx + reach + 1), max(0, cy - reach), min(n, cy + reach + 1)
     if i0 >= i1 or j0 >= j1:
         return None
     near = np.argwhere(snap.blocked[i0:i1, j0:j1]) + np.array([i0, j0])
     if near.size == 0:
         return None
-    d = np.hypot(*(_centres(near, cell, n) - np.array([x, y])).T)
+    d = np.hypot(*(_centres(near, _grid(snap)) - np.array([x, y])).T)
     k = int(np.argmin(d))
     if d[k] > TAP_M + cell / 2:
         return None
@@ -100,37 +109,36 @@ def _block_at(snap: MapSnapshot, x: float, y: float) -> Cells | None:
 
 
 @dataclass(frozen=True)
-class _Grid:
-    """Where a grid of cells lies in the map: its first cell, the map's size and cell."""
+class _Window:
+    """Where a window of cells lies in the map: its first cell, and the map's grid."""
 
     at: tuple[int, int]
-    n: int
-    cell_m: float
+    grid: Grid
 
 
-def _dist_m(targets: NDArray[np.bool_], grid: _Grid, bounds: Sequence[float]) -> Dist:
+def _dist_m(targets: NDArray[np.bool_], win: _Window, bounds: Sequence[float]) -> Dist:
     """Each cell's distance (centre to centre, m) to the nearest target cell, exactly as the pairwise
     distances gave it: one exact Euclidean distance transform, O(cells) (review 2026-12-25 P2.1: the pairwise
-    distances took up to 171 ms next to walls). `grid`: where `targets` lies in the map. A distance that is a
+    distances took up to 171 ms next to walls). `win`: where `targets` lies in the map. A distance that is a
     bound exactly (6 cells = 30 cm) keeps the pairwise floats' own rounding, so the spots are today's."""
     dt = cv2.distanceTransform(np.where(targets, 0, 1).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
     d2 = np.rint(dt.astype(np.float64) ** 2).astype(np.int64)  # whole cells squared
-    d = np.sqrt(d2) * grid.cell_m
+    d = np.sqrt(d2) * win.grid.cell_m
     for bound in bounds:
-        t2 = (bound / grid.cell_m) ** 2
+        t2 = (bound / win.grid.cell_m) ** 2
         if abs(t2 - round(t2)) < 1e-6:
             tie = np.argwhere(d2 == round(t2))
-            d[tie[:, 0], tie[:, 1]] = _pairwise(tie, targets, round(t2), grid)
+            d[tie[:, 0], tie[:, 1]] = _pairwise(tie, targets, round(t2), win)
     return d
 
 
-def _pairwise(cells: Cells, targets: NDArray[np.bool_], t2: int, grid: _Grid) -> Dist:
+def _pairwise(cells: Cells, targets: NDArray[np.bool_], t2: int, win: _Window) -> Dist:
     """The pairwise distance (its floats) from each cell to its nearest targets, all t2 cells squared away."""
-    at, n, cell_m = np.array(grid.at), grid.n, grid.cell_m
+    at, g = np.array(win.at), win.grid
     r = math.isqrt(t2)
     offs = [(a, b) for a in range(-r, r + 1) for b in range(-r, r + 1) if a * a + b * b == t2]
     out = np.full(len(cells), np.inf)
-    here = _centres(cells + at, cell_m, n)
+    here = _centres(cells + at, g)
     for a, b in offs:
         to = cells + np.array([a, b])
         inside = (
@@ -138,7 +146,7 @@ def _pairwise(cells: Cells, targets: NDArray[np.bool_], t2: int, grid: _Grid) ->
         )
         hit = np.zeros(len(cells), np.bool_)
         hit[inside] = targets[to[inside, 0], to[inside, 1]]
-        there = _centres(to[hit] + at, cell_m, n)
+        there = _centres(to[hit] + at, g)
         d = np.hypot(here[hit, 0] - there[:, 0], here[hit, 1] - there[:, 1])
         out[hit] = np.minimum(out[hit], d)
     return out
@@ -160,11 +168,11 @@ class Places:
         block = _block_at(snap, x, y)
         if block is None:
             return Refusal(NO_BLOCK)
-        n, cell = snap.blocked.shape[0], snap.cell_m
-        mx, my = _centres(block, cell, n).mean(axis=0)
-        mi, mj = math.floor(mx / cell + n / 2), math.floor(my / cell + n / 2)
+        g = _grid(snap)
+        mx, my = _centres(block, g).mean(axis=0)
+        mi, mj = g.cell(float(mx), float(my))
         if not np.any((block[:, 0] == mi) & (block[:, 1] == mj)):  # the middle is off the block (an L)
-            c = _centres(block, cell, n)
+            c = _centres(block, g)
             mx, my = c[int(np.argmin(np.hypot(c[:, 0] - mx, c[:, 1] - my)))]
         p = Place(
             max((q.id for q in self._places), default=0) + 1, clean, round(float(mx), 2), round(float(my), 2)
@@ -206,7 +214,7 @@ def go_spots(snap: MapSnapshot, place: Place) -> NDArray[np.float64] | None:
     i1, j1 = min(n, int(block[:, 0].max()) + pad + 1), min(n, int(block[:, 1].max()) + pad + 1)
     k0, l0 = max(0, i0 - clear), max(0, j0 - clear)  # the others count this much beyond the window
     k1, l1 = min(n, i1 + clear), min(n, j1 + clear)
-    wide = _Grid((k0, l0), n, cell)
+    wide = _Window((k0, l0), _grid(snap))
     mine = np.zeros((k1 - k0, l1 - l0), np.bool_)
     mine[block[:, 0] - k0, block[:, 1] - l0] = True
     win = np.s_[i0 - k0 : i1 - k0, j0 - l0 : j1 - l0]  # the window inside the wider one
@@ -221,7 +229,7 @@ def go_spots(snap: MapSnapshot, place: Place) -> NDArray[np.float64] | None:
         ok &= _dist_m(others, wide, (GO_CLEAR_M,))[win] >= GO_CLEAR_M
     if not ok.any():
         return None
-    return _centres(np.argwhere(ok) + np.array([i0, j0]), cell, n)
+    return _centres(np.argwhere(ok) + np.array([i0, j0]), _grid(snap))
 
 
 def nearest_spot(

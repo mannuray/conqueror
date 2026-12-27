@@ -60,3 +60,10 @@ def test_coarsen_keeps_whole_cells() -> None:
 def test_cell_key_is_origin_zero() -> None:
     assert cell_key((0.0, 0.0), 0.3) == (0, 0)
     assert cell_key((-0.01, 0.31), 0.3) == (-1, 1)
+
+
+def test_on_map_cell_is_cell_when_inside() -> None:
+    rng = np.random.default_rng(4)
+    for x, y in rng.uniform(-4.3, 4.3, (2000, 2)).tolist():
+        ij = G.cell(x, y)
+        assert G.on_map(x, y) == (ij if G.inside(*ij) else None)

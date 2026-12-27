@@ -1,5 +1,5 @@
 """Trusted floor (AI engine LLD §28.4, Spec 10 S7): a game backs only over floor the map saw free lately, from
-near, with no low / high mark since - the bridge's back_ok question (R34.2) and ESCAPE's backing."""
+near, with no low / high mark since - the bridge's back_ok question (R34.2)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ from numpy.typing import NDArray
 
 from conqueror_ai.domain.drive.curves import XYTh
 from conqueror_ai.domain.drive.limits import Limits
+from conqueror_ai.domain.grid import Grid
 from conqueror_ai.domain.room_map import MapSnapshot, RoomMap
 
 MAX_AGE_S = 5.0  # first guess from the map settings, to check on the floor
-STEP_M = 0.02  # the swept strip sampled ~2 cm apart (cells are 10 cm)
+STEP_M = 0.02  # the swept strip sampled ~2 cm apart (cells are 5 cm)
 COAST_M = 0.05  # the roll after the stop at v_min: the strip is this much longer (final review M4)
 
 
@@ -37,7 +38,7 @@ class TrustedFloor:
             free_us, blocked = room.free_us, room.blocked
         else:
             return False
-        cells = _strip(pose, back_m, lim or Limits(), room.cell_m, free_us.shape[0])
+        cells = _strip(pose, back_m, lim or Limits(), Grid.of(free_us.shape[0], room.cell_m))
         if cells is None:
             return False  # part of the path is off the map
         free = free_us.reshape(-1)[cells]
@@ -46,7 +47,7 @@ class TrustedFloor:
         return bool(np.all(fresh) and not np.any(blocked.reshape(-1)[cells]))
 
 
-def _strip(pose: XYTh, back_m: float, lim: Limits, cell_m: float, n: int) -> NDArray[np.intp] | None:
+def _strip(pose: XYTh, back_m: float, lim: Limits, grid: Grid) -> NDArray[np.intp] | None:
     """The flat cells of the strip behind the rear edge, `back_m` long, the body's width; None off the map."""
     x, y, th = pose
     us = np.arange(-(lim.body_rear_m + back_m + COAST_M), -lim.body_rear_m + 1e-9, STEP_M)
@@ -54,7 +55,7 @@ def _strip(pose: XYTh, back_m: float, lim: Limits, cell_m: float, n: int) -> NDA
     gu, gv = np.meshgrid(us, vs)
     c, s = math.cos(th), math.sin(th)
     xy = np.stack([x + gu.ravel() * c - gv.ravel() * s, y + gu.ravel() * s + gv.ravel() * c], 1)
-    ij = np.floor((xy + n * cell_m / 2) / cell_m).astype(np.intp)
-    if not np.all((ij >= 0) & (ij < n)):
+    ij, inside = grid.cells(xy)
+    if not np.all(inside):
         return None
-    return np.unique(ij[:, 0] * n + ij[:, 1])
+    return np.unique(ij[:, 0] * grid.n + ij[:, 1]).astype(np.intp)

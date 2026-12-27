@@ -19,6 +19,7 @@ from conqueror_ai.domain.drive.notes import SkillNotes
 from conqueror_ai.domain.drive.route import RouteGrid
 from conqueror_ai.domain.drive.search_book import VisitLog, looked_key
 from conqueror_ai.domain.drive.trusted import _strip  # pyright: ignore[reportPrivateUsage]
+from conqueror_ai.domain.grid import Grid
 from conqueror_ai.domain.places import _block_at, _centres  # pyright: ignore[reportPrivateUsage]
 from conqueror_ai.domain.room_map import Pose, RoomMap
 from tests.grid_pins import PINS
@@ -88,7 +89,7 @@ def measure() -> dict[str, str]:
     out["route.of"] = dg(rof)
     out["route.centre"] = dg([None if ij is None else grid.centre(*ij) for ij in rof])
     poses = rng.uniform([-4.0, -4.0, -math.pi], [4.0, 4.0, math.pi], (50, 3))
-    strips = [_strip((float(a), float(b), float(t)), 0.3, Limits(), r.cell_m, r.n) for a, b, t in poses]
+    strips = [_strip((float(a), float(b), float(t)), 0.3, Limits(), r.grid) for a, b, t in poses]
     out["trusted._strip"] = dg([None if s is None else s.tolist() for s in strips])
     explore_key = ExploreGoal._key  # pyright: ignore[reportPrivateUsage]
     out["keys"] = dg([looked_key(p) for p in p2], [VisitLog.key(p) for p in p2], [explore_key(p) for p in p2])
@@ -96,7 +97,9 @@ def measure() -> dict[str, str]:
     blocks = [_block_at(snap, x, y) for x, y in off[:600]]
     out["places._block_at"] = dg([None if b is None else b.tolist() for b in blocks])
     ij = np.argwhere(snap.blocked)
-    out["places._centres"] = dg(np.round(_centres(ij, snap.cell_m, snap.blocked.shape[0]), 9).tolist())
+    out["places._centres"] = dg(
+        np.round(_centres(ij, Grid.of(snap.blocked.shape[0], snap.cell_m)), 9).tolist()
+    )
     img = map_view.skill_image(snap, SkillNotes(pending=off[:800]))
     out["map_view"] = dg(img.tobytes())
     return out

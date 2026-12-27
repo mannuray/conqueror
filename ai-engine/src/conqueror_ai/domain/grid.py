@@ -33,6 +33,11 @@ class Grid:
         """The cell of a point, on the map or not (see `inside`)."""
         return math.floor((x + self.half_m) / self.cell_m), math.floor((y + self.half_m) / self.cell_m)
 
+    def on_map(self, x: float, y: float) -> tuple[int, int] | None:
+        """The cell of a point on the map, else None - one call, for the lookups made per route step."""
+        i, j = math.floor((x + self.half_m) / self.cell_m), math.floor((y + self.half_m) / self.cell_m)
+        return (i, j) if 0 <= i < self.n and 0 <= j < self.n else None
+
     def floors(self, xy: ArrayLike) -> IntArray:
         """`cell` for (..., 2) points, on the map or not."""
         return np.floor((np.asarray(xy, np.float64) + self.half_m) / self.cell_m).astype(np.int64)

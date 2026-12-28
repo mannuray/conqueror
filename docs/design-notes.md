@@ -5520,3 +5520,22 @@ Branch `dev-2`, each with a test seen failing first.
   7's approved change; F9 is done (R39).
 - **Asked of the owner:** the merge waits for a stand check of today's main first (it already holds bridge changes
   never flashed), so a failed check after K7 can be traced.
+
+## 327. A JEPA experiment beside the main engine - parked for later (owner, 2026-12-28)
+- **Owner:** the robot is for fun, experimenting and learning, so an alternate engine or experiment is welcome even
+  if it never beats the main one. Mark it for the future, after the current work (K7's merge and the tank checks).
+- **What JEPA is:** Joint Embedding Predictive Architecture (LeCun, Meta): predict the summary (embedding) of what
+  is hidden or comes next, not its pixels. V-JEPA 2 (2025) has an action-conditioned form that plans robot moves.
+- **Agreed so far (no design yet):**
+  - Safety stays outside any engine: the bridge / Uno own the deadman, keep-out, obstacle brake and STOP; any
+    engine drives only through the drive lease, so an experiment cannot weaken them. The 30 cm / 50 cm rules stay
+    geometric, never a model's guess.
+  - Path planning stays with the route planner (ms, logged, body-clear); JEPA would be slower and opaque there.
+  - Where it might help: seeing the person steadily, and guessing where they will go (ESCAPE / FOLLOW, today a
+    constant-velocity guess, Plan G5). Decide from the people-game floor checks whether seeing or guessing fails.
+  - Plug points: one more model in the model process (Spec 12 `Models` port); the sim and `--record` for data.
+  - Laptop limit: a mid-size frozen encoder plus a small trained head on the M1; no full V-JEPA 2 training.
+- **Two shapes, recommendation first:** (1) a "what does the tank imagine?" toy - predict what the camera sees
+  after a move and compare with what it really sees, shown on a page, never drives; (2) later, a second engine
+  that drives one word (e.g. FOLLOW) behind a switch like `logo_lib`, with floor checks.
+- **Next step when picked up:** brainstorm what the owner pictures the tank doing, then a spec (design first).
